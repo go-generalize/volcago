@@ -259,8 +259,13 @@ func findDirectives(root, binDir string, roots []string) ([]directive, error) {
 		if d.IsDir() && d.Name() == "vendor" {
 			return filepath.SkipDir
 		}
-		if !d.Type().IsRegular() || !strings.HasSuffix(path, ".go") {
+		if !strings.HasSuffix(path, ".go") || d.IsDir() {
 			return nil
+		}
+		// go generate and the build follow a symbolic link to a Go file, so it would escape the
+		// checks here, on any platform.
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("%s is not a regular file", path)
 		}
 		src, err := os.ReadFile(path)
 		if err != nil {
