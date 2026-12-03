@@ -23,18 +23,19 @@ git() {
 	command git -c core.quotePath=false "$@"
 }
 
-# is_generated FILE: whether the first line of FILE is a volcago or MockGen header.
+# is_generated FILE: whether FILE is a regular file whose first line is a volcago or MockGen header.
 is_generated() {
 	local first
+	[ -f "$1" ] && [ ! -L "$1" ] || return 1
 	first="$(head -n 1 -- "$1" 2>/dev/null)" || return 1
 	[ "$first" = "$volcago_header" ] || [ "$first" = "$mockgen_header" ]
 }
 
-# generated_files DIR: the generated Go files under the modules in DIR, relative to DIR.
+# generated_files DIR: the generated files, of any name, under the modules in DIR, relative to DIR.
 generated_files() {
 	local dir="$1" m f
 	for m in "${modules[@]}"; do
-		find "$dir/$m" -name '*.go' -type f -print0 | while IFS= read -r -d '' f; do
+		find "$dir/$m" -type f -print0 | while IFS= read -r -d '' f; do
 			if is_generated "$f"; then
 				printf '%s\n' "${f#"$dir"/}"
 			fi
@@ -85,7 +86,7 @@ file_mode() {
 on_exit() {
 	local status=$?
 	set +e
-	[ -n "${tmp-}" ] && rm -f -- "$tmp"
+	[ -n "${scratch-}" ] && rm -rf -- "$scratch"
 	[ -n "$stage" ] && rm -rf -- "$stage"
 	[ -n "${mocks_list-}" ] && rm -f -- "$mocks_list"
 	[ -n "${outputs_list-}" ] && rm -f -- "$outputs_list"
@@ -102,12 +103,18 @@ if ! command -v flock >/dev/null; then
 	echo "gen_samples: flock is required (util-linux; on macOS: brew install flock)" >&2
 	exit 1
 fi
-lock_path="$(git -C "$root" rev-parse --path-format=absolute --git-dir)/volcago-gen-samples.lock"
-exec 9>>"$lock_path"
+git_dir="$(git -C "$root" rev-parse --path-format=absolute --git-dir)"
+exec 9>>"$git_dir/volcago-gen-samples.lock"
 if ! flock -n 9; then
 	echo "gen_samples: another run is in progress" >&2
 	exit 1
 fi
+
+# Publishing writes each file here first, then moves it into place. What an interrupted run left
+# here is removed.
+scratch="$git_dir/volcago-gen-samples.tmp"
+rm -rf -- "$scratch"
+mkdir -- "$scratch"
 
 cd "$root"
 
@@ -129,16 +136,17 @@ golden() {
 baseline="$(fingerprint)"
 baseline_inputs="$(fingerprint inputs)"
 
-
 stage="$(mktemp -d)"
 
 # Copy the working tree (tracked and untracked files, not ignored ones) and the tools.
+# Deleted files are still listed by git; tar gets only the paths that exist.
 git ls-files -z --cached --others --exclude-standard |
-	tar --null -T - --ignore-failed-read -cf - 2>/dev/null | tar -xf - -C "$stage"
+	while IFS= read -r -d '' f; do
+		if [ -e "$f" ] || [ -L "$f" ]; then printf '%s\0' "$f"; fi
+	done | tar --null -T - -cf - | tar -xf - -C "$stage"
 cp -R bin "$stage/bin"
 
-# The copy must hold the inputs as they were recorded. tar skips files that disappear while it
-# reads them.
+# The copy must hold the inputs as they were recorded.
 while IFS=$'\t' read -r f sum; do
 	[ "$f" != HEAD ] || continue
 	if [ "$sum" = missing ]; then
@@ -209,30 +217,46 @@ while IFS= read -r f; do
 	fi
 done <<<"$new_files"$'\n'"$removed_files"
 
-# Publish: remove the files that are no longer generated, then write every file next to its target
-# and rename it, so that no file is left half written. An existing file keeps its mode. Removing
-# first, and mocks before the files whose directives name them, lets a run after an interruption
-# find the files that are left to remove.
+# owned PATH: checks, right before PATH is changed, that no component of it is a symbolic link and
+# that it is absent or a generated file.
+owned() {
+	if has_symlink "$1" || { { [ -e "$1" ] || [ -L "$1" ]; } && ! is_generated "$1"; }; then
+		echo "gen_samples: $1 changed during the run; run make gen_samples again" >&2
+		exit 1
+	fi
+}
+
+# Publish: remove the files that are no longer generated, then write every file in the scratch
+# directory and move it into place, so that no file is left half written. An existing file keeps
+# its mode, and a file that is absent is created with a hard link, which never replaces a file
+# that appeared meanwhile. Removing first, and mocks before the files whose directives name them,
+# lets a run after an interruption find the files that are left to remove.
 publishing=1
 for header in "$mockgen_header" "$volcago_header"; do
 	while IFS= read -r f; do
 		if [ -n "$f" ] && [ "$(head -n 1 -- "$f")" = "$header" ]; then
+			owned "$f"
 			rm -f -- "$f"
 		fi
 	done <<<"$removed_files"
 done
+tmp="$scratch/file"
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	mkdir -p "$(dirname -- "$f")"
-	tmp="$(mktemp "$(dirname -- "$f")/.gen_samples.XXXXXX")"
 	cp -- "$stage/$f" "$tmp"
-	# mktemp creates the file for the owner only. A new file gets the mode of the generated one.
+	owned "$f"
 	if [ -e "$f" ]; then
 		chmod "$(file_mode "$f")" "$tmp"
+		mv -f -- "$tmp" "$f"
 	else
 		chmod "$(file_mode "$stage/$f")" "$tmp"
+		if ! ln -- "$tmp" "$f"; then
+			echo "gen_samples: could not create $f; run make gen_samples again" >&2
+			exit 1
+		fi
+		rm -f -- "$tmp"
 	fi
-	mv -f -- "$tmp" "$f"
 done <<<"$new_files"
 
 # The published files come from the inputs that were copied.
