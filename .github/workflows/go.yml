@@ -66,3 +66,18 @@ jobs:
       - name: Run tests
         run: |
           make test TEST_OPT='-tags="emulator"'
+
+  golden-macos:
+    # The generated samples must not depend on the platform that generates them.
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - name: Compare the samples with the generator output
+        run: go test ./generator -run '^TestGolden$' -count=1 -v
