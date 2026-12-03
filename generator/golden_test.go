@@ -20,7 +20,6 @@ import (
 )
 
 var (
-	update       = flag.Bool("update", false, "rewrite the generated files of the fixtures")
 	validateOnly = flag.Bool("validate-only", false, "only check the directives and where they write")
 )
 
@@ -42,7 +41,7 @@ type directive struct {
 }
 
 // TestGolden renders every `//go:generate volcago` directive of the fixtures and compares the result with the
-// files in the repository. With -update it writes them instead.
+// files in the repository. make gen_samples regenerates them.
 func TestGolden(t *testing.T) {
 	// The roots are resolved before rendering changes the working directory.
 	roots := make([]string, 0, len(goldenRoots))
@@ -154,14 +153,6 @@ func TestGolden(t *testing.T) {
 	}
 
 	for _, path := range paths {
-		if *update {
-			// Same mode as pkg/gocodegen.GenerateTo.
-			if err := os.WriteFile(path, rendered[path], 0774); err != nil {
-				t.Fatalf("failed to write %s: %+v", path, err)
-			}
-			continue
-		}
-
 		b, err := os.ReadFile(path)
 		if err != nil {
 			t.Errorf("%s (from %s): %+v", path, writers[path], err)
