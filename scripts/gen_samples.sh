@@ -340,6 +340,18 @@ displace() {
 # existing file keeps its mode. Every change checks its target against the state at the start of
 # the run. Removing first, and mocks before the files whose directives name them, lets a run after
 # an interruption find the files that are left to remove.
+# Mocks are removed before the files whose directives name them. The order comes from the headers
+# as they are now; displace checks each file against the start of the run.
+removal_order="$(
+	for header in "$mockgen_header" "$volcago_header"; do
+		while IFS= read -r f; do
+			[ -n "$f" ] || continue
+			first="$(header_of "$f")" || exit 1
+			if [ "$first" = "$header" ]; then printf '%s\n' "$f"; fi
+		done <<<"$removed_files"
+	done
+)"
+
 publishing=1
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
@@ -351,14 +363,11 @@ while IFS= read -r f; do
 		chmod "$(file_mode "$stage/$f")" "$scratch/$f"
 	fi
 done <<<"$new_files"
-for header in "$mockgen_header" "$volcago_header"; do
-	while IFS= read -r f; do
-		if [ -n "$f" ] && [ "$(header_of "$f")" = "$header" ]; then
-			displace "$f"
-			rm -f -- "$aside"
-		fi
-	done <<<"$removed_files"
-done
+while IFS= read -r f; do
+	[ -n "$f" ] || continue
+	displace "$f"
+	rm -f -- "$aside"
+done <<<"$removal_order"
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	mkdir -p "$(dirname -- "$f")"
@@ -379,4 +388,18 @@ if [ "$(fingerprint inputs | without_outputs)" != "$(without_outputs <<<"$baseli
 	echo "gen_samples: an input changed while publishing" >&2
 	exit 1
 fi
+
+# The working tree must hold exactly what was published.
+while IFS= read -r f; do
+	if [ -n "$f" ] && { [ -e "$f" ] || [ -L "$f" ]; }; then
+		echo "gen_samples: $f appeared again while publishing; run make gen_samples again" >&2
+		exit 1
+	fi
+done <<<"$removed_files"
+while IFS= read -r f; do
+	if [ -n "$f" ] && ! { [ ! -L "$f" ] && cmp -s -- "$stage/$f" "$f"; }; then
+		echo "gen_samples: $f changed while publishing; run make gen_samples again" >&2
+		exit 1
+	fi
+done <<<"$new_files"
 publishing=""
