@@ -1,0 +1,44 @@
+# AGENTS.md
+
+Guidance for coding agents and contributors working on volcago.
+
+## What this repository is
+
+volcago is a code generator: it reads a Go struct and writes a Cloud Firestore repository for it (`*_gen.go`).
+
+| Path | Role |
+|---|---|
+| `cmd/volcago` | CLI entry point (flags → `generator.GenerateOption`) |
+| `generator` | Parses the struct with go-easyparser and builds the template parameters |
+| `generator/templates` | Templates for the generated code (embedded with `go:embed`) |
+| `generator/testfiles` | Input structs and their generated output, used by the tests |
+| `examples` | Generated code published as examples |
+| `pkg` | Small helpers used by the generator |
+
+## Commands
+
+```sh
+make build                 # build ./bin/volcago
+make bootstrap             # install the pinned mockgen into ./bin
+make bootstrap_golangci_lint
+make test                  # unit tests
+make lint                  # installs the pinned golangci-lint, then runs it (config: .github/.golangci.yml)
+make gen_samples           # regenerate examples and generator/testfiles
+```
+
+Tests that talk to Firestore need the emulator and the `emulator` build tag:
+
+```sh
+gcloud beta emulators firestore start --host-port=localhost:8000
+FIRESTORE_EMULATOR_HOST=localhost:8000 TZ=Asia/Tokyo make test TEST_OPT='-tags="emulator"'
+```
+
+The emulator tests do not clean up their data. Restart the emulator before running them again.
+
+## Rules
+
+- Never edit `*_gen.go` or files under `mock/` by hand. Change the templates or the generator, then run `make gen_samples` and commit the regenerated files together with the change. CI fails when the committed output differs from a fresh `make gen_samples`.
+- Keep changes to the generated code intentional. A refactoring of the generator must leave `make gen_samples` without a diff. A change to the generated code needs a test under `generator/testfiles/auto/tests` or `generator/testfiles/not_auto/tests` that shows the new behavior.
+- The CLI flags, the generated API and the `generator` and `pkg` packages are public. Breaking changes go to v2 only.
+- Keep `go.mod` buildable with the two supported Go releases (stable and oldstable); CI tests both.
+- Commit messages use a type prefix such as `fix:`, `feat:`, `update:`, `refactor:`, `chore:`, `ci:` or `docs:`. Discussion of design decisions belongs in the issue or the pull request, not in files in the repository.

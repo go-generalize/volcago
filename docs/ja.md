@@ -9,6 +9,8 @@ go installでも可能↓
 $ go install github.com/go-generalize/volcago/cmd/volcago@latest
 ```
 
+`go install` には Go 1.26 以降が必要。それより古い Go ではリリースのバイナリか `@v1.12.0` を使う。
+
 # 使用方法
 
 ```go

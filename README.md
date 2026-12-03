@@ -11,6 +11,8 @@ Also, possible with `go install` ↓
 $ go install github.com/go-generalize/volcago/cmd/volcago@latest
 ```
 
+`go install` needs Go 1.26 or later. With an older Go, use the release binary or `@v1.12.0`.
+
 # Usage
 
 ```go
