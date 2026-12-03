@@ -84,9 +84,10 @@ fingerprint() {
 	printf 'HEAD\t%s\t-\n' "$(git rev-parse HEAD)"
 	{
 		git ls-files -z --cached --others --exclude-standard | tr '\0' '\n'
-		# Go reads ignored Go files too, a model in an ignored directory for example.
+		# Go reads ignored Go files too, a model in an ignored directory for example, and the
+		# files that make module boundaries.
 		git ls-files -z --others --ignored --exclude-standard -- "${modules[@]}" | tr '\0' '\n' |
-			{ grep '\.go$' || true; }
+			{ grep -E '\.go$|(^|/)go\.(mod|sum|work|work\.sum)$' || true; }
 		generated_files "$root"
 	} | sort -u | while IFS= read -r f; do
 		if [ -f "$f" ]; then
@@ -453,6 +454,15 @@ while IFS= read -r f; do
 	fi
 done <<<"$new_files"$'\n'"$removed_files"
 
+# same_head: stops unless HEAD is the commit that the run started from. A branch switch can leave
+# a file with the same contents that the new branch still needs.
+same_head() {
+	if [ "$(git rev-parse HEAD)" != "$(head -n 1 <<<"$baseline" | cut -f 2)" ]; then
+		echo "gen_samples: HEAD changed during the run; run make gen_samples again" >&2
+		exit 1
+	fi
+}
+
 # record NAME VALUE: writes VALUE to the recovery file NAME, through a new file and a rename.
 record() {
 	local tmp
@@ -466,6 +476,7 @@ record() {
 # directory if something else took its place meanwhile, and stops.
 displace() {
 	local f="$1" want keep
+	same_head
 	if has_symlink "$f"; then
 		echo "gen_samples: $f goes through a symbolic link now; run make gen_samples again" >&2
 		exit 1
@@ -506,7 +517,6 @@ removal_order="$(
 	done
 )"
 
-publishing=1
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	mkdir -p "$scratch/$(dirname -- "$f")"
@@ -517,6 +527,12 @@ while IFS= read -r f; do
 		chmod "$(file_mode "$stage/$f")" "$scratch/$f"
 	fi
 done <<<"$new_files"
+# Nothing has changed yet. The last chance to stop cleanly if the working tree did.
+if [ "$(fingerprint)" != "$baseline" ]; then
+	echo "gen_samples: the working tree changed during the run; not publishing" >&2
+	exit 1
+fi
+publishing=1
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	displace "$f"
@@ -540,6 +556,7 @@ while IFS= read -r f; do
 	elif [ -e "$f" ] || [ -L "$f" ]; then
 		displace "$f"
 	fi
+	same_head
 	if has_symlink "$f" || ! link_exact "$scratch/$f" "$f"; then
 		echo "gen_samples: could not create $f; run make gen_samples again" >&2
 		exit 1
