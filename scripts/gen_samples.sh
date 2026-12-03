@@ -194,7 +194,9 @@ done
 scratch="$(mktemp -d "$root/.gen_samples.tmp.XXXXXX")"
 
 # Publishing moves a file aside before it replaces or removes it, to "$aside", and records what the
-# file should hold. A file left there by an interrupted run is removed only if it holds that.
+# file should hold. A file left there by an interrupted run is used only if it holds that: it goes
+# back to its path if nothing took its place, as handwritten code may need it to load the package,
+# and is removed otherwise. This run then replaces or removes it again.
 recovery="$root/.gen_samples.displaced"
 aside="$recovery/file"
 # Only this script writes there, so anything but plain files in a plain directory is foreign.
@@ -208,6 +210,12 @@ done
 if [ -e "$aside" ]; then
 	if [ -f "$recovery/sum" ] && [ -f "$aside" ] && [ ! -L "$aside" ] &&
 		[ "$(cksum <"$aside")" = "$(cat -- "$recovery/sum")" ]; then
+		target="$(cat -- "$recovery/path" 2>/dev/null)" || target=
+		case "/$target/" in */../* | */./* | //*) target= ;; esac
+		if [ -n "$target" ] && in_modules "$target" && [ ! -e "$root/$target" ] && [ ! -L "$root/$target" ] &&
+			[ -d "$root/$(dirname -- "$target")" ] && ! (cd "$root" && has_symlink "$target"); then
+			link_exact "$aside" "$root/$target" || true
+		fi
 		rm -f -- "$aside"
 	else
 		echo "gen_samples: an interrupted run left $aside, which may hold an edit of $(cat -- "$recovery/path" 2>/dev/null); move it away and run again" >&2
@@ -286,6 +294,14 @@ fi
 generated_files "$stage" | while IFS= read -r f; do
 	if ! grep -qxF -- "$stage/$f" "$outputs_list" || grep -qxF -- "$stage/$f" "$mocks_list"; then
 		rm -- "./$f"
+	fi
+done
+# A directory at an output path may hold only the files removed above. The generators write a file
+# there, so it goes.
+cat -- "$outputs_list" "$mocks_list" | while IFS= read -r f; do
+	if [ -d "$f" ] && [ ! -L "$f" ] && ! find "$f" -depth -type d -exec rmdir -- {} + 2>/dev/null; then
+		echo "gen_samples: ${f#"$stage"/} is a directory with files that no directive writes; move them away first" >&2
+		exit 1
 	fi
 done
 # The CLI does not create the output directory, and the copy has no empty directories.
