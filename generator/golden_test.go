@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -501,28 +502,43 @@ func isToolCommand(command, name, dir, binDir string) bool {
 
 // checkMockgenDestination checks that a mockgen directive writes inside roots.
 func checkMockgenDestination(args []string, dir string, roots []string) (string, error) {
-	for i, arg := range args {
-		var dest string
-		switch {
-		case arg == "-destination" && i+1 < len(args):
-			dest = args[i+1]
-		case strings.HasPrefix(arg, "-destination="):
-			dest = strings.TrimPrefix(arg, "-destination=")
-		default:
-			continue
-		}
-
-		// mockgen opens dest as written. Without "..", cleaning the path keeps every component, so
-		// the symbolic links that insideAny resolves are the ones that mockgen follows.
-		if filepath.IsAbs(dest) || slices.Contains(strings.Split(filepath.ToSlash(dest), "/"), "..") ||
-			!insideAny(filepath.Join(dir, dest), roots) {
-			return "", fmt.Errorf("mockgen writes %s, outside the fixtures", dest)
-		}
-
-		return filepath.Join(dir, dest), nil
+	// Parse the arguments the way mockgen does, with package flag. Only the flags that the
+	// generated code passes are accepted, each once, so the destination checked here is the one
+	// that mockgen uses.
+	fs := flag.NewFlagSet("mockgen", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	var source, dest onceString
+	fs.Var(&source, "source", "")
+	fs.Var(&dest, "destination", "")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || !dest.set {
+		return "", fmt.Errorf("mockgen directive must be -source FILE -destination FILE: %q", args)
 	}
 
-	return "", fmt.Errorf("mockgen directive without -destination: %q", args)
+	// mockgen opens the destination as written. Without "..", cleaning the path keeps every
+	// component, so the symbolic links that insideAny resolves are the ones that mockgen follows.
+	if filepath.IsAbs(dest.value) || slices.Contains(strings.Split(filepath.ToSlash(dest.value), "/"), "..") ||
+		!insideAny(filepath.Join(dir, dest.value), roots) {
+		return "", fmt.Errorf("mockgen writes %s, outside the fixtures", dest.value)
+	}
+
+	return filepath.Join(dir, dest.value), nil
+}
+
+// onceString is a flag value that may be set only once.
+type onceString struct {
+	value string
+	set   bool
+}
+
+func (s *onceString) String() string { return s.value }
+
+func (s *onceString) Set(v string) error {
+	if s.set {
+		return fmt.Errorf("set more than once")
+	}
+	s.value, s.set = v, true
+
+	return nil
 }
 
 // mockDestinations returns the files that the mockgen directives in content, the generated file
