@@ -389,13 +389,11 @@ if [ "$(fingerprint inputs | without_outputs)" != "$(without_outputs <<<"$baseli
 	exit 1
 fi
 
-# The working tree must hold exactly what was published.
-while IFS= read -r f; do
-	if [ -n "$f" ] && { [ -e "$f" ] || [ -L "$f" ]; }; then
-		echo "gen_samples: $f appeared again while publishing; run make gen_samples again" >&2
-		exit 1
-	fi
-done <<<"$removed_files"
+# The working tree must hold exactly the generated files of the copy, with the same contents.
+if [ "$(generated_files "$root")" != "$new_files" ]; then
+	echo "gen_samples: the generated files changed while publishing; run make gen_samples again" >&2
+	exit 1
+fi
 while IFS= read -r f; do
 	if [ -n "$f" ] && ! { [ ! -L "$f" ] && cmp -s -- "$stage/$f" "$f"; }; then
 		echo "gen_samples: $f changed while publishing; run make gen_samples again" >&2
