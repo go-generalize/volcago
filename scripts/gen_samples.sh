@@ -306,6 +306,8 @@ removed_files="$(
 	done
 )"
 
+: >"$scratch/.probe"
+
 # Check the working tree before changing anything: no path goes through a symlink, and every
 # file to replace is a generated file.
 while IFS= read -r f; do
@@ -355,6 +357,17 @@ while IFS= read -r f; do
 	if [ ! -w "$p" ] || [ ! -x "$p" ]; then
 		echo "gen_samples: $p is not writable; not publishing" >&2
 		exit 1
+	fi
+	# Publishing creates files with hard links from the scratch directory. Try one in each
+	# directory, as a file system can refuse them even on the same device.
+	if ! grep -qxF -- "$p" <<<"${probed-}"; then
+		probe="$p/.gen_samples-probe.$$"
+		if ! ln -- "$scratch/.probe" "$probe" 2>/dev/null; then
+			echo "gen_samples: cannot create hard links in $p; not publishing" >&2
+			exit 1
+		fi
+		rm -f -- "$probe"
+		probed="${probed-}$p"$'\n'
 	fi
 	# Files are moved into place from the scratch directory, which needs one file system.
 	if [ "$(device "$f")" != "$(device "$scratch")" ]; then
