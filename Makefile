@@ -41,11 +41,13 @@ build:
 	go build -buildvcs=false -o $(BIN)/volcago ./cmd/volcago
 
 # The go:generate volcago directives in examples and generator/testfiles are the source of
-# truth. TestGolden renders them in memory; -update writes the files. Then only the mockgen
-# directives in the generated files run.
+# truth. TestGolden renders them in memory and -update writes the files. Then go generate runs
+# the same directives with the built CLI, which must write the same files (CI checks that the
+# tree stays clean), and finally only the mockgen directives in the generated files.
 MOCKGEN_DIRECTIVE := ^//go:generate ([^[:space:]]*/)?mockgen[[:space:]]
 
 .PHONY: gen_samples
-gen_samples: bootstrap
+gen_samples: build bootstrap
 	go test ./generator -run '^TestGolden$$' -count=1 -update
+	for m in $(SUB_MODULES); do (cd $$m && go generate -skip '$(MOCKGEN_DIRECTIVE)' ./...) || exit 1; done
 	for m in $(SUB_MODULES); do (cd $$m && go generate -run '$(MOCKGEN_DIRECTIVE)' ./...) || exit 1; done
