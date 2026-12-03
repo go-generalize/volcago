@@ -331,16 +331,40 @@ func checkPortable(path string, src []byte) error {
 	return nil
 }
 
+// isGenerateLine reports whether go generate takes line as a directive.
+func isGenerateLine(line []byte) bool {
+	return bytes.HasPrefix(line, []byte("//go:generate ")) || bytes.HasPrefix(line, []byte("//go:generate\t"))
+}
+
 // hasGenerateDirective reports whether src has a line that go generate takes as a directive.
 func hasGenerateDirective(src []byte) bool {
 	for line := range bytes.Lines(src) {
-		text, ok := bytes.CutPrefix(line, []byte("//go:generate"))
-		if ok && len(text) > 0 && (text[0] == ' ' || text[0] == '\t') {
+		if isGenerateLine(line) {
 			return true
 		}
 	}
 
 	return false
+}
+
+// checkDirectiveLines fails on a directive that go generate does not run: one without a newline
+// at the end of the file, or one longer than the 4096 bytes that go generate reads at once.
+func checkDirectiveLines(src []byte) error {
+	n := 0
+	for line := range bytes.Lines(src) {
+		n++
+		if !isGenerateLine(line) {
+			continue
+		}
+		if !bytes.HasSuffix(line, []byte("\n")) {
+			return fmt.Errorf("line %d: go generate needs a newline after the directive", n)
+		}
+		if len(line) > 4096 {
+			return fmt.Errorf("line %d: the directive is longer than go generate reads", n)
+		}
+	}
+
+	return nil
 }
 
 // generateFiles returns the Go files that `go generate ./...`, run in root, reads: the files of the
@@ -392,6 +416,9 @@ func readDirectives(path, binDir string, roots []string) ([]directive, error) {
 		generated  bool // whether the file starts with the volcago header
 	)
 	generated = hasGeneratedHeader(src)
+	if err := checkDirectiveLines(src); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
 	sc := bufio.NewScanner(bytes.NewReader(src))
 	sc.Buffer(nil, len(src)+1) // a line may be as long as the file
 	for line := 1; sc.Scan(); line++ {
@@ -814,6 +841,9 @@ func mockDestinations(path string, content []byte, binDir string, roots []string
 		pkg   = packageName(path, content)
 	)
 	dir := filepath.Dir(path)
+	if err := checkDirectiveLines(content); err != nil {
+		return nil, err
+	}
 	sc := bufio.NewScanner(bytes.NewReader(content))
 	sc.Buffer(nil, len(content)+1) // a line may be as long as the file
 	for line := 1; sc.Scan(); line++ {
@@ -891,5 +921,17 @@ func TestCheckPathChars(t *testing.T) {
 	}
 	if err := checkPathChars("examples/日本語/x_gen.go"); err != nil {
 		t.Errorf("checkPathChars: %+v", err)
+	}
+}
+
+func TestCheckDirectiveLines(t *testing.T) {
+	long := "//go:generate volcago -c " + strings.Repeat("x", 4096) + " Task\n"
+	for _, src := range []string{"package x\n\n//go:generate volcago Task", "package x\n\n" + long} {
+		if checkDirectiveLines([]byte(src)) == nil {
+			t.Errorf("checkDirectiveLines(%.40q...) = nil, want an error", src)
+		}
+	}
+	if err := checkDirectiveLines([]byte("package x\n\n//go:generate volcago Task\n// no newline")); err != nil {
+		t.Errorf("checkDirectiveLines: %+v", err)
 	}
 }
