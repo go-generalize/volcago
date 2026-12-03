@@ -17,7 +17,10 @@ import (
 	"github.com/go-generalize/volcago/internal/cliflags"
 )
 
-var update = flag.Bool("update", false, "rewrite the generated files of the fixtures")
+var (
+	update       = flag.Bool("update", false, "rewrite the generated files of the fixtures")
+	validateOnly = flag.Bool("validate-only", false, "only check the directives and where they write")
+)
 
 // goldenAppVersion is the version that a local build of cmd/volcago (make build) writes in the header.
 const goldenAppVersion = "(devel)"
@@ -29,9 +32,10 @@ const commandName = "volcago"
 var goldenRoots = []string{"testfiles", "../examples"}
 
 type directive struct {
-	pos  string // file:line
-	dir  string // absolute directory of the source file; go generate runs there
-	args []string
+	pos        string // file:line
+	dir        string // absolute directory of the source file; go generate runs there
+	args       []string
+	mockOutput string // the -mock-output value, set by renderDirective
 }
 
 // TestGolden renders every `//go:generate volcago` directive of the fixtures and compares the result with the
@@ -67,7 +71,8 @@ func TestGolden(t *testing.T) {
 	rendered := make(map[string][]byte) // absolute path -> content
 	writers := make(map[string]string)  // absolute path -> the first directive that rendered it
 
-	for _, d := range directives {
+	for i := range directives {
+		d := &directives[i]
 		files, err := renderDirective(t, d)
 		if err != nil {
 			t.Fatalf("%s: %+v", d.pos, err)
@@ -79,6 +84,14 @@ func TestGolden(t *testing.T) {
 				path = filepath.Join(d.dir, path)
 			}
 			path = filepath.Clean(path)
+
+			if !insideAny(path, roots) {
+				t.Fatalf("%s writes %s, outside %v", d.pos, path, goldenRoots)
+			}
+			// The mockgen directive in the generated code writes the mock relative to the output dir.
+			if mock := filepath.Join(filepath.Dir(path), d.mockOutput); !insideAny(mock, roots) {
+				t.Fatalf("%s writes a mock to %s, outside %v", d.pos, mock, goldenRoots)
+			}
 
 			if prev, ok := rendered[path]; ok {
 				if !bytes.Equal(prev, f.Content) {
@@ -103,7 +116,7 @@ func TestGolden(t *testing.T) {
 		}
 	}
 
-	if t.Failed() {
+	if t.Failed() || *validateOnly {
 		return
 	}
 
@@ -206,7 +219,7 @@ func readDirectives(path string) ([]directive, error) {
 }
 
 // renderDirective renders a directive the way cmd/volcago does when go generate runs it in d.dir.
-func renderDirective(t *testing.T, d directive) ([]generator.RenderedFile, error) {
+func renderDirective(t *testing.T, d *directive) ([]generator.RenderedFile, error) {
 	t.Helper()
 
 	fs := flag.NewFlagSet(commandName, flag.ContinueOnError)
@@ -214,6 +227,11 @@ func renderDirective(t *testing.T, d directive) ([]generator.RenderedFile, error
 	if err := fs.Parse(d.args); err != nil {
 		return nil, err
 	}
+	// make gen_samples runs the directives in a copy of the tree, so they must not write outside it.
+	if filepath.IsAbs(*flags.OutputDir) || filepath.IsAbs(*flags.MockOutputPath) {
+		return nil, fmt.Errorf("output paths must be relative: %q", d.args)
+	}
+	d.mockOutput = *flags.MockOutputPath
 	if *flags.ShowVersion {
 		return nil, fmt.Errorf("-v prints the version and generates nothing: %q", d.args)
 	}
@@ -373,4 +391,16 @@ func TestSplitDirective(t *testing.T) {
 			t.Errorf("splitDirective(%q) succeeded; go generate rejects it", in)
 		}
 	}
+}
+
+// insideAny reports whether path is in one of the directories in roots.
+func insideAny(path string, roots []string) bool {
+	for _, root := range roots {
+		rel, err := filepath.Rel(root, path)
+		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return true
+		}
+	}
+
+	return false
 }
