@@ -165,7 +165,9 @@ on_exit() {
 	if ! $published; then
 		restore
 	fi
-	[ -n "$backup" ] && rm -rf -- "$backup"
+	# Retire the backup with one rename before deleting it, so that --recover never sees it half
+	# deleted.
+	[ -n "$backup" ] && mv -- "$backup" "$backup.done.$$" && rm -rf -- "$backup.done.$$"
 	[ -n "$stage" ] && rm -rf -- "$stage"
 	if [ -n "$recovering" ]; then
 		rm -f -- "$recovering"
@@ -316,6 +318,20 @@ removed_files="$(
 		fi
 	done
 )"
+
+# Untracked volcago files that no directive generates any more are left to the maintainer.
+orphans="$(
+	git ls-files --others --exclude-standard -- "${modules[@]}" | while IFS= read -r f; do
+		if [ -f "$f" ] && [ "$(head -n 1 -- "$f")" = "$volcago_header" ] &&
+			! grep -qxF -- "$f" <<<"$new_files"; then
+			printf '  %s\n' "$f"
+		fi
+	done
+)"
+if [ -n "$orphans" ]; then
+	printf 'gen_samples: no directive generates these untracked files; remove them first:\n%s\n' "$orphans" >&2
+	exit 1
+fi
 
 # Check the working tree before changing anything: no path goes through a symlink, and every
 # file to replace is a generated file.
