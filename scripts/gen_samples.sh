@@ -156,8 +156,11 @@ probe_dir() {
 # check_acl PATH: on macOS, stops if PATH has an access control list. One can deny removing or
 # renaming a file that the permission bits and the probes here allow.
 check_acl() {
-	if [ "$(uname -s)" = Darwin ] && [ "$(ls -ld -- "$1" | cut -c 11)" = "+" ]; then
-		echo "gen_samples: $1 has an access control list; remove it (chmod -N) to publish" >&2
+	local out
+	[ "$(uname -s)" = Darwin ] || return 0
+	# ls -lde prints each entry of the list on a line of its own, after the line of the file.
+	if ! out="$(ls -lde -- "$1")" || [ "$(wc -l <<<"$out")" -ne 1 ]; then
+		echo "gen_samples: $1 has an access control list, or it cannot be read; remove it (chmod -N) to publish" >&2
 		exit 1
 	fi
 }
