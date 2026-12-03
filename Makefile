@@ -28,7 +28,7 @@ code_clean:
 lint: lint_golangci_lint
 
 .PHONY: lint_golangci_lint
-lint_golangci_lint:
+lint_golangci_lint: bootstrap_golangci_lint
 	$(BIN)/golangci-lint run --config=.github/.golangci.yml ./...
 
 .PHONY: build
