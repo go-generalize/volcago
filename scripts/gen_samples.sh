@@ -65,6 +65,11 @@ in_modules() {
 	return 1
 }
 
+# in_modules_root DIR: whether DIR is a module itself or outside the modules.
+in_modules_root() {
+	! in_modules "$1"
+}
+
 # fingerprint [inputs]: the commit and, one line per path, the content of every input and
 # generated file of the working tree, or with "inputs", of every file that is not generated.
 fingerprint() {
@@ -77,7 +82,8 @@ fingerprint() {
 		if [ "${1-}" = inputs ] && in_modules "$f" && is_generated "$f"; then
 			continue
 		elif [ -f "$f" ]; then
-			printf '%s\t%s\n' "$f" "$(cksum <"$f")"
+			sum="$(cksum <"$f")" || exit 1
+			printf '%s\t%s\n' "$f" "$sum"
 		else
 			printf '%s\tmissing\n' "$f"
 		fi
@@ -264,7 +270,8 @@ done <"$mocks_list"
 # with a generated header in the working tree, tracked, untracked or ignored: they belong to this
 # script, and a branch switch can leave ignored mocks whose generated files are gone.
 cd "$root"
-if [ "$(fingerprint)" != "$baseline" ]; then
+current="$(fingerprint)"
+if [ "$current" != "$baseline" ]; then
 	echo "gen_samples: the working tree changed during the run; not publishing" >&2
 	exit 1
 fi
@@ -285,15 +292,23 @@ while IFS= read -r f; do
 		echo "gen_samples: $f goes through a symbolic link; not publishing" >&2
 		exit 1
 	fi
-	if [ -e "$f" ] && { [ ! -f "$f" ] || ! is_generated "$f"; }; then
+	# A directory at the path of a new file goes away if it holds only files that are removed.
+	if [ -d "$f" ] && [ ! -L "$f" ]; then
+		while IFS= read -r -d '' g; do
+			if ! grep -qxF -- "$g" <<<"$removed_files"; then
+				echo "gen_samples: $f is a directory with other files; not publishing" >&2
+				exit 1
+			fi
+		done < <(find "$f" ! -type d -print0)
+	elif [ -e "$f" ] && { [ ! -f "$f" ] || ! is_generated "$f"; }; then
 		echo "gen_samples: $f exists and is not a generated file; not publishing" >&2
 		exit 1
 	fi
 	# A new file needs directories on its path, and something else there would stop publishing
-	# halfway.
+	# halfway, unless it is a generated file that is removed before anything is written.
 	p="$(dirname -- "$f")"
 	while [ "$p" != "." ]; do
-		if { [ -e "$p" ] || [ -L "$p" ]; } && [ ! -d "$p" ]; then
+		if { [ -e "$p" ] || [ -L "$p" ]; } && [ ! -d "$p" ] && ! grep -qxF -- "$p" <<<"$removed_files"; then
 			echo "gen_samples: $p is in the way of $f; not publishing" >&2
 			exit 1
 		fi
@@ -302,7 +317,9 @@ while IFS= read -r f; do
 	# Publishing changes the directory that holds the path, or creates it in the nearest one that
 	# exists.
 	p="$(dirname -- "$f")"
-	while [ ! -e "$p" ]; do p="$(dirname -- "$p")"; done
+	while [ ! -e "$p" ] || { [ ! -d "$p" ] && grep -qxF -- "$p" <<<"$removed_files"; }; do
+		p="$(dirname -- "$p")"
+	done
 	if [ ! -w "$p" ] || [ ! -x "$p" ]; then
 		echo "gen_samples: $p is not writable; not publishing" >&2
 		exit 1
@@ -382,6 +399,9 @@ while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	displace "$f"
 	rm -f -- "$aside"
+	# Remove the directories that this leaves empty, up to the module.
+	d="$(dirname -- "$f")"
+	while ! in_modules_root "$d" && rmdir -- "$d" 2>/dev/null; do d="$(dirname -- "$d")"; done
 done <<<"$removal_order"
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
@@ -399,13 +419,15 @@ while IFS= read -r f; do
 done <<<"$new_files"
 
 # The published files come from the inputs that were copied.
-if [ "$(fingerprint inputs | without_outputs)" != "$(without_outputs <<<"$baseline_inputs")" ]; then
+current="$(fingerprint inputs)"
+if [ "$(without_outputs <<<"$current")" != "$(without_outputs <<<"$baseline_inputs")" ]; then
 	echo "gen_samples: an input changed while publishing" >&2
 	exit 1
 fi
 
 # The working tree must hold exactly the generated files of the copy, with the same contents.
-if [ "$(generated_files "$root")" != "$new_files" ]; then
+current="$(generated_files "$root")"
+if [ "$current" != "$new_files" ]; then
 	echo "gen_samples: the generated files changed while publishing; run make gen_samples again" >&2
 	exit 1
 fi
