@@ -32,13 +32,14 @@ is_generated() {
 }
 
 # header_of FILE: the volcago or MockGen header if FILE starts with it, byte for byte, followed by
-# LF or CRLF, or nothing. It fails if FILE cannot be read.
+# LF, CRLF or the end of the file (as Go's line scanner reads it), or nothing. It fails if FILE cannot be read.
 header_of() {
 	local h
 	head -c 1 -- "$1" >/dev/null || return 1
 	for h in "$volcago_header" "$mockgen_header"; do
 		if cmp -s -n "$((${#h} + 1))" -- "$1" <(printf '%s\n' "$h") ||
-			cmp -s -n "$((${#h} + 2))" -- "$1" <(printf '%s\r\n' "$h"); then
+			cmp -s -n "$((${#h} + 2))" -- "$1" <(printf '%s\r\n' "$h") ||
+			cmp -s -- "$1" <(printf '%s' "$h") || cmp -s -- "$1" <(printf '%s\r' "$h"); then
 			printf '%s' "$h"
 			return 0
 		fi
@@ -155,6 +156,7 @@ on_exit() {
 	local status=$?
 	set +e
 	[ -n "${scratch-}" ] && rm -rf -- "$scratch"
+	[ -n "${probe-}" ] && rm -f -- "$probe"
 	[ -n "$stage" ] && rm -rf -- "$stage"
 	[ -n "${mocks_list-}" ] && rm -f -- "$mocks_list"
 	[ -n "${outputs_list-}" ] && rm -f -- "$outputs_list"
@@ -177,6 +179,11 @@ if ! flock -n 9; then
 	echo "gen_samples: another run is in progress" >&2
 	exit 1
 fi
+
+# Remove the empty probe files that an interrupted run left; see the hard link check below.
+for m in "${modules[@]}"; do
+	find "$root/$m" -type f -empty -name '.gen_samples-probe.[0-9]*' -exec rm -f -- {} +
+done
 
 # The script handles paths as lines and tab-separated fields, so no path under the modules may
 # contain a newline, a tab or a backslash.
@@ -367,6 +374,7 @@ while IFS= read -r f; do
 			exit 1
 		fi
 		rm -f -- "$probe"
+		probe=""
 		probed="${probed-}$p"$'\n'
 	fi
 	# Files are moved into place from the scratch directory, which needs one file system.
