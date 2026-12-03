@@ -194,9 +194,7 @@ done
 scratch="$(mktemp -d "$root/.gen_samples.tmp.XXXXXX")"
 
 # Publishing moves a file aside before it replaces or removes it, to "$aside", and records what the
-# file should hold. A file left there by an interrupted run is used only if it holds that: it goes
-# back to its path if nothing took its place, as handwritten code may need it to load the package,
-# and is removed otherwise. This run then replaces or removes it again.
+# file should hold. A file left there by an interrupted run is removed only if it holds that.
 recovery="$root/.gen_samples.displaced"
 aside="$recovery/file"
 # Only this script writes there, so anything but plain files in a plain directory is foreign.
@@ -210,16 +208,6 @@ done
 if [ -e "$aside" ]; then
 	if [ -f "$recovery/sum" ] && [ -f "$aside" ] && [ ! -L "$aside" ] &&
 		[ "$(cksum <"$aside")" = "$(cat -- "$recovery/sum")" ]; then
-		target="$(cat -- "$recovery/path" 2>/dev/null)" || target=
-		case "/$target/" in */../* | */./* | //*) target= ;; esac
-		# Without its directory, the file was removed as stale or replaced by a file at the directory.
-		if [ -n "$target" ] && in_modules "$target" && [ ! -e "$root/$target" ] && [ ! -L "$root/$target" ] &&
-			[ -d "$root/$(dirname -- "$target")" ]; then
-			if (cd "$root" && has_symlink "$target") || ! link_exact "$aside" "$root/$target"; then
-				echo "gen_samples: could not put $aside back to $target; fix that, or move it away, and run again" >&2
-				exit 1
-			fi
-		fi
 		rm -f -- "$aside"
 	else
 		echo "gen_samples: an interrupted run left $aside, which may hold an edit of $(cat -- "$recovery/path" 2>/dev/null); move it away and run again" >&2
@@ -260,14 +248,14 @@ baseline_inputs="$(inputs_of <<<"$baseline")"
 # The physical path, as go reports the files that it loads by it.
 stage="$(cd "$(mktemp -d)" && pwd -P)"
 
-# Copy the files that were recorded (tracked and untracked files, not ignored ones, and the
+# Copy the inputs that were recorded (tracked and untracked files, not ignored ones, without the
 # generated files) and the tools. The copy is checked against the record below.
 while IFS=$'\t' read -r f sum _; do
 	if [ "$f" != HEAD ] && [ "$sum" != missing ] && [ "$sum" != directory ]; then printf '%s\0' "$f"; fi
-done <<<"$baseline" | tar --null -T - -cf - | tar -xf - -C "$stage"
+done <<<"$baseline_inputs" | tar --null -T - -cf - | tar -xf - -C "$stage"
 cp -R bin "$stage/bin"
 
-# The copy must hold the files as they were recorded.
+# The copy must hold the inputs as they were recorded.
 while IFS=$'\t' read -r f sum _; do
 	[ "$f" != HEAD ] || continue
 	if [ "$sum" = directory ]; then
@@ -280,42 +268,26 @@ while IFS=$'\t' read -r f sum _; do
 	fi
 	echo "gen_samples: $f changed while it was copied; not publishing" >&2
 	exit 1
-done <<<"$baseline"
+done <<<"$baseline_inputs"
 
 # Regenerate in the copy, with the tools of the copy.
 cd "$stage"
 export PATH="$stage/bin:$PATH"
 
+# Regeneration reads the inputs only, without the generated files, so that what an earlier or an
+# interrupted run published never decides what this run writes. A fixture package must therefore
+# load without its generated files and mocks.
+generated_files "$stage" | while IFS= read -r f; do rm -- "./$f"; done
 mocks_list="$(mktemp)"
 outputs_list="$(mktemp)"
-# Handwritten code may use the generated API, so the packages are loaded with the generated files.
-# A stale generated file may not load, one whose model was removed for example: the generated
-# files named in the errors are removed and the packages are loaded again. If no generated file is
-# named, they are loaded without any.
-while ! out="$(golden -validate-only -mocks-file "$mocks_list" -outputs-file "$outputs_list" 2>&1)"; do
-	blamed=
-	while IFS= read -r f; do
-		if [ -n "$f" ] && grep -qF -- "$stage/$f:" <<<"$out"; then
-			rm -- "./$f"
-			blamed=1
-		fi
-	done <<<"$(generated_files "$stage")"
-	if [ -z "$blamed" ]; then
-		generated_files "$stage" | while IFS= read -r f; do rm -- "./$f"; done
-		golden -validate-only -mocks-file "$mocks_list" -outputs-file "$outputs_list"
-		break
-	fi
-done
-# Keep only the generated files that the directives write.
-generated_files "$stage" | while IFS= read -r f; do
-	if ! grep -qxF -- "$stage/$f" "$outputs_list" && ! grep -qxF -- "$stage/$f" "$mocks_list"; then
-		rm -- "./$f"
-	fi
-done
-# A directory at an output path may hold only the files removed above. The generators write a file
-# there, so it goes.
+if ! golden -validate-only -mocks-file "$mocks_list" -outputs-file "$outputs_list"; then
+	echo "gen_samples: note that a fixture package must load without its generated files and mocks" >&2
+	exit 1
+fi
+# The copy has no generated files and no empty directories, so a directory at an output path holds
+# other files.
 cat -- "$outputs_list" "$mocks_list" | while IFS= read -r f; do
-	if [ -d "$f" ] && [ ! -L "$f" ] && ! find "$f" -depth -type d -exec rmdir -- {} + 2>/dev/null; then
+	if [ -d "$f" ] && [ ! -L "$f" ]; then
 		echo "gen_samples: ${f#"$stage"/} is a directory with files that no directive writes; move them away first" >&2
 		exit 1
 	fi
@@ -326,11 +298,6 @@ for m in "${modules[@]}"; do
 	(cd "$m" && go generate -skip "$mockgen_directive" ./...)
 done
 golden
-# Every mock must be written again. They go only now, as the packages that volcago loaded may
-# import them; go generate does not load imports.
-while IFS= read -r f; do
-	if is_generated "$f"; then rm -- "$f"; fi
-done <"$mocks_list"
 for m in "${modules[@]}"; do
 	(cd "$m" && go generate -run "$mockgen_directive" ./...)
 done
@@ -346,6 +313,15 @@ while IFS= read -r f; do
 		exit 1
 	fi
 done <"$mocks_list"
+
+# The regenerated modules, tests included, must still build: a package may import an output that
+# moved, for example.
+for m in "${modules[@]}"; do
+	if ! (cd "$m" && go vet ./...); then
+		echo "gen_samples: $m does not pass go vet with the regenerated files; not publishing" >&2
+		exit 1
+	fi
+done
 
 # The files to write are the generated files in the copy. The files to remove are the other files
 # with a generated header in the working tree, tracked, untracked or ignored: they belong to this
