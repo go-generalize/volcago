@@ -110,9 +110,9 @@ if ! flock -n 9; then
 	exit 1
 fi
 
-# Publishing writes each file here first, then moves it into place. What an interrupted run left
-# here is removed.
-scratch="$git_dir/volcago-gen-samples.tmp"
+# Publishing prepares every file here, in the worktree so that it is on the same file system as
+# the targets, then moves it into place. What an interrupted run left here is removed.
+scratch="$root/.gen_samples.tmp"
 rm -rf -- "$scratch"
 mkdir -- "$scratch"
 
@@ -226,12 +226,22 @@ owned() {
 	fi
 }
 
-# Publish: remove the files that are no longer generated, then write every file in the scratch
-# directory and move it into place, so that no file is left half written. An existing file keeps
-# its mode, and a file that is absent is created with a hard link, which never replaces a file
-# that appeared meanwhile. Removing first, and mocks before the files whose directives name them,
-# lets a run after an interruption find the files that are left to remove.
+# Publish: prepare every file in the scratch directory, remove the files that are no longer
+# generated, then move the prepared files into place, so that no file is left half written. An
+# existing file keeps its mode. A file that was absent is created with a hard link, which fails if
+# anything appeared there meanwhile. Removing first, and mocks before the files whose directives
+# name them, lets a run after an interruption find the files that are left to remove.
 publishing=1
+while IFS= read -r f; do
+	[ -n "$f" ] || continue
+	mkdir -p "$scratch/$(dirname -- "$f")"
+	cp -- "$stage/$f" "$scratch/$f"
+	if [ -e "$f" ]; then
+		chmod "$(file_mode "$f")" "$scratch/$f"
+	else
+		chmod "$(file_mode "$stage/$f")" "$scratch/$f"
+	fi
+done <<<"$new_files"
 for header in "$mockgen_header" "$volcago_header"; do
 	while IFS= read -r f; do
 		if [ -n "$f" ] && [ "$(head -n 1 -- "$f")" = "$header" ]; then
@@ -240,22 +250,18 @@ for header in "$mockgen_header" "$volcago_header"; do
 		fi
 	done <<<"$removed_files"
 done
-tmp="$scratch/file"
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	mkdir -p "$(dirname -- "$f")"
-	cp -- "$stage/$f" "$tmp"
-	owned "$f"
-	if [ -e "$f" ]; then
-		chmod "$(file_mode "$f")" "$tmp"
-		mv -f -- "$tmp" "$f"
+	if [ -e "$f" ] || [ -L "$f" ]; then
+		owned "$f"
+		mv -f -- "$scratch/$f" "$f"
 	else
-		chmod "$(file_mode "$stage/$f")" "$tmp"
-		if ! ln -- "$tmp" "$f"; then
+		if has_symlink "$f" || ! ln -- "$scratch/$f" "$f"; then
 			echo "gen_samples: could not create $f; run make gen_samples again" >&2
 			exit 1
 		fi
-		rm -f -- "$tmp"
+		rm -f -- "$scratch/$f"
 	fi
 done <<<"$new_files"
 
