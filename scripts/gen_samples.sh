@@ -247,14 +247,14 @@ baseline_inputs="$(inputs_of <<<"$baseline")"
 
 stage="$(mktemp -d)"
 
-# Copy the inputs that were recorded (tracked and untracked files, not ignored ones, without the
+# Copy the files that were recorded (tracked and untracked files, not ignored ones, and the
 # generated files) and the tools. The copy is checked against the record below.
 while IFS=$'\t' read -r f sum _; do
 	if [ "$f" != HEAD ] && [ "$sum" != missing ] && [ "$sum" != directory ]; then printf '%s\0' "$f"; fi
-done <<<"$baseline_inputs" | tar --null -T - -cf - | tar -xf - -C "$stage"
+done <<<"$baseline" | tar --null -T - -cf - | tar -xf - -C "$stage"
 cp -R bin "$stage/bin"
 
-# The copy must hold the inputs as they were recorded.
+# The copy must hold the files as they were recorded.
 while IFS=$'\t' read -r f sum _; do
 	[ "$f" != HEAD ] || continue
 	if [ "$sum" = directory ]; then
@@ -267,16 +267,27 @@ while IFS=$'\t' read -r f sum _; do
 	fi
 	echo "gen_samples: $f changed while it was copied; not publishing" >&2
 	exit 1
-done <<<"$baseline_inputs"
+done <<<"$baseline"
 
 # Regenerate in the copy, with the tools of the copy.
 cd "$stage"
 export PATH="$stage/bin:$PATH"
 
-generated_files "$stage" | while IFS= read -r f; do rm -- "./$f"; done
 mocks_list="$(mktemp)"
 outputs_list="$(mktemp)"
-golden -validate-only -mocks-file "$mocks_list" -outputs-file "$outputs_list"
+# Handwritten code may use the generated API, so the packages are loaded with the generated files
+# first. If they do not load that way, a stale generated file for example, they are loaded without.
+if ! golden -validate-only -mocks-file "$mocks_list" -outputs-file "$outputs_list" 2>/dev/null; then
+	generated_files "$stage" | while IFS= read -r f; do rm -- "./$f"; done
+	golden -validate-only -mocks-file "$mocks_list" -outputs-file "$outputs_list"
+fi
+# Keep only the generated files that the directives write, and remove the mocks so that every one
+# of them must be written again.
+generated_files "$stage" | while IFS= read -r f; do
+	if ! grep -qxF -- "$stage/$f" "$outputs_list" || grep -qxF -- "$stage/$f" "$mocks_list"; then
+		rm -- "./$f"
+	fi
+done
 # The CLI does not create the output directory, and the copy has no empty directories.
 while IFS= read -r f; do mkdir -p -- "$(dirname -- "$f")"; done <"$outputs_list"
 for m in "${modules[@]}"; do
