@@ -170,6 +170,34 @@ probe_dir() {
 	fi
 }
 
+# check_tree DIR: stops unless publishing can remove the directory DIR: it holds only directories
+# and files that are removed, and each directory can be removed.
+check_tree() {
+	local entries g
+	if ! entries="$(find "$1" -print0 | tr '\0' '\n')"; then
+		echo "gen_samples: cannot read the directory $1; not publishing" >&2
+		exit 1
+	fi
+	while IFS= read -r g; do
+		if [ -d "$g" ] && [ ! -L "$g" ]; then
+			# Removing the directory needs its parent writable and searchable, and in a sticky
+			# parent, this user must own the directory or the parent.
+			if [ ! -w "$(dirname -- "$g")" ] || [ ! -x "$(dirname -- "$g")" ] || [ ! -x "$g" ] ||
+				{ [ -k "$(dirname -- "$g")" ] && [ ! -O "$g" ] && [ ! -O "$(dirname -- "$g")" ]; }; then
+				echo "gen_samples: $g cannot be removed; not publishing" >&2
+				exit 1
+			fi
+			# An immutable or append-only directory cannot have entries added or removed, nor
+			# be removed.
+			probe_dir "$g"
+			check_acl "$g"
+		elif ! grep -qxF -- "$g" <<<"$removed_files"; then
+			echo "gen_samples: $1 is a directory with other files; not publishing" >&2
+			exit 1
+		fi
+	done <<<"$entries"
+}
+
 # check_acl PATH: on macOS, stops if PATH has an access control list. One can deny removing or
 # renaming a file that the permission bits and the probes here allow.
 check_acl() {
@@ -434,28 +462,7 @@ while IFS= read -r f; do
 	fi
 	# A directory at the path of a new file goes away if it holds only files that are removed.
 	if [ -d "$f" ] && [ ! -L "$f" ]; then
-		if ! entries="$(find "$f" -print0 | tr '\0' '\n')"; then
-			echo "gen_samples: cannot read the directory $f; not publishing" >&2
-			exit 1
-		fi
-		while IFS= read -r g; do
-			if [ -d "$g" ] && [ ! -L "$g" ]; then
-				# Removing the directory needs its parent writable and searchable, and in a sticky
-				# parent, this user must own the directory or the parent.
-				if [ ! -w "$(dirname -- "$g")" ] || [ ! -x "$(dirname -- "$g")" ] || [ ! -x "$g" ] ||
-					{ [ -k "$(dirname -- "$g")" ] && [ ! -O "$g" ] && [ ! -O "$(dirname -- "$g")" ]; }; then
-					echo "gen_samples: $g cannot be removed; not publishing" >&2
-					exit 1
-				fi
-				# An immutable or append-only directory cannot have entries added or removed, nor
-				# be removed.
-				probe_dir "$g"
-				check_acl "$g"
-			elif ! grep -qxF -- "$g" <<<"$removed_files"; then
-				echo "gen_samples: $f is a directory with other files; not publishing" >&2
-				exit 1
-			fi
-		done <<<"$entries"
+		check_tree "$f"
 	elif [ -e "$f" ] && { [ ! -f "$f" ] || ! is_generated "$f"; }; then
 		echo "gen_samples: $f exists and is not a generated file; not publishing" >&2
 		exit 1
@@ -479,12 +486,11 @@ while IFS= read -r f; do
 		if [ -d "$d" ] && ! ls -a -- "$(dirname -- "$d")" | grep -qxF -- "$(basename -- "$d")"; then
 			old="$(dirname -- "$d")/$(ls -a -- "$(dirname -- "$d")" | grep -ixF -- "$(basename -- "$d")" | head -n 1)"
 			old="${old#./}"
-			if [ "$old" = "$(dirname -- "$d")/" ] || [ -L "$old" ] ||
-				[ -n "$(find "$old" ! -type d ! -type f -print -quit)" ] ||
-				find "$old" -type f | grep -vxF -f <(printf '%s\n' "$removed_files") -q; then
-				echo "gen_samples: $d exists as $old, which holds other files; rename it first" >&2
+			if [ "$old" = "$(dirname -- "$d")/" ] || [ -L "$old" ]; then
+				echo "gen_samples: $d exists under another spelling; rename it first" >&2
 				exit 1
 			fi
+			check_tree "$old"
 			renamed_dirs="${renamed_dirs-}$old"$'\n'
 		fi
 		spelled="${spelled-}$d"$'\n'
