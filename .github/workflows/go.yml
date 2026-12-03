@@ -10,6 +10,11 @@ jobs:
   test:
     runs-on: ubuntu-latest
 
+    strategy:
+      fail-fast: false
+      matrix:
+        go: [oldstable, stable]
+
     services:
       firestore:
         image: google/cloud-sdk
@@ -21,7 +26,7 @@ jobs:
 
     steps:
       - name: Setup gcloud
-        uses: google-github-actions/setup-gcloud@main
+        uses: google-github-actions/setup-gcloud@v3
         with:
           version: "latest"
 
@@ -33,13 +38,12 @@ jobs:
       - name: Start firestore emulator
         run: gcloud beta emulators firestore start --host-port=localhost:8000 &
 
-      - name: Set up Go 1.22
-        uses: actions/setup-go@v5
-        with:
-          go-version: 1.22
-        id: go
+      - uses: actions/checkout@v7
 
-      - uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go }}
 
       - name: Ensure samples are generated
         env:
