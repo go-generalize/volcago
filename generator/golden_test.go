@@ -21,6 +21,8 @@ import (
 
 var (
 	validateOnly = flag.Bool("validate-only", false, "only check the directives and where they write")
+	mocksFile    = flag.String("mocks-file", "", "write the paths of the mocks that the rendered files generate to this file")
+	ownedFile    = flag.String("owned-mocks-file", "", "only write the paths of the mocks that the existing generated files generate to this file")
 )
 
 // goldenAppVersion is the version that a local build of cmd/volcago (make build) writes in the header.
@@ -63,13 +65,22 @@ func TestGolden(t *testing.T) {
 		t.Fatalf("failed to resolve bin: %+v", err)
 	}
 
-	var directives []directive
+	var (
+		directives []directive
+		owned      []string // the mocks that the existing generated files generate
+	)
 	for _, root := range roots {
-		ds, err := findDirectives(root, binDir, roots)
+		ds, mocks, err := findDirectives(root, binDir, roots)
 		if err != nil {
 			t.Fatalf("failed to read directives in %s: %+v", root, err)
 		}
 		directives = append(directives, ds...)
+		owned = append(owned, mocks...)
+	}
+
+	if *ownedFile != "" {
+		writePaths(t, *ownedFile, owned)
+		return
 	}
 
 	if len(directives) == 0 {
@@ -136,6 +147,14 @@ func TestGolden(t *testing.T) {
 		}
 	}
 
+	if *mocksFile != "" {
+		list := make([]string, 0, len(mocks))
+		for mock := range mocks {
+			list = append(list, mock)
+		}
+		writePaths(t, *mocksFile, list)
+	}
+
 	for _, root := range roots {
 		existing, err := findGeneratedFiles(root)
 		if err != nil {
@@ -164,9 +183,30 @@ func TestGolden(t *testing.T) {
 	}
 }
 
-// findDirectives returns the `//go:generate volcago` directives in the Go files under root.
-func findDirectives(root, binDir string, roots []string) ([]directive, error) {
-	var directives []directive
+// writePaths writes the paths, sorted, one per line, to file.
+func writePaths(t *testing.T, file string, paths []string) {
+	t.Helper()
+
+	paths = slices.Clone(paths)
+	sort.Strings(paths)
+	paths = slices.Compact(paths)
+
+	var b strings.Builder
+	for _, p := range paths {
+		b.WriteString(p + "\n")
+	}
+	if err := os.WriteFile(file, []byte(b.String()), 0o644); err != nil {
+		t.Fatalf("failed to write %s: %+v", file, err)
+	}
+}
+
+// findDirectives returns the `//go:generate volcago` directives in the Go files under root, and
+// the files that the mockgen directives in the generated files write.
+func findDirectives(root, binDir string, roots []string) ([]directive, []string, error) {
+	var (
+		directives []directive
+		mocks      []string
+	)
 
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -176,35 +216,37 @@ func findDirectives(root, binDir string, roots []string) ([]directive, error) {
 			return nil
 		}
 
-		ds, err := readDirectives(path, binDir, roots)
+		ds, ms, err := readDirectives(path, binDir, roots)
 		if err != nil {
 			return err
 		}
 		directives = append(directives, ds...)
+		mocks = append(mocks, ms...)
 
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	return directives, nil
+	return directives, mocks, nil
 }
 
-func readDirectives(path, binDir string, roots []string) ([]directive, error) {
+func readDirectives(path, binDir string, roots []string) ([]directive, []string, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer f.Close()
 
 	dir, err := filepath.Abs(filepath.Dir(path))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	var (
 		directives []directive
+		mocks      []string
 		pkg        string
 	)
 	sc := bufio.NewScanner(f)
@@ -221,7 +263,7 @@ func readDirectives(path, binDir string, roots []string) ([]directive, error) {
 
 		fields, err := splitDirective(text, generateEnv(path, line, pkg))
 		if err != nil {
-			return nil, fmt.Errorf("%s:%d: %w", path, line, err)
+			return nil, nil, fmt.Errorf("%s:%d: %w", path, line, err)
 		}
 
 		// make gen_samples runs every directive, so only the expected commands may appear:
@@ -231,12 +273,14 @@ func readDirectives(path, binDir string, roots []string) ([]directive, error) {
 			want = "mockgen"
 		}
 		if len(fields) == 0 || !isToolCommand(fields[0], want, dir, binDir) {
-			return nil, fmt.Errorf("%s:%d: only %s from %s is allowed here: %q", path, line, want, binDir, text)
+			return nil, nil, fmt.Errorf("%s:%d: only %s from %s is allowed here: %q", path, line, want, binDir, text)
 		}
 		if want != commandName {
-			if _, err := checkMockgenDestination(fields[1:], dir, roots); err != nil {
-				return nil, fmt.Errorf("%s:%d: %w", path, line, err)
+			mock, err := checkMockgenDestination(fields[1:], dir, roots)
+			if err != nil {
+				return nil, nil, fmt.Errorf("%s:%d: %w", path, line, err)
 			}
+			mocks = append(mocks, mock)
 			continue
 		}
 
@@ -248,7 +292,7 @@ func readDirectives(path, binDir string, roots []string) ([]directive, error) {
 		})
 	}
 
-	return directives, sc.Err()
+	return directives, mocks, sc.Err()
 }
 
 // renderDirective renders a directive the way cmd/volcago does when go generate runs it in d.dir.
