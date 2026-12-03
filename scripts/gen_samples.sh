@@ -78,6 +78,21 @@ has_symlink() {
 	return 1
 }
 
+# link_exact SOURCE TARGET: creates TARGET as a hard link to SOURCE. It fails if anything exists
+# at TARGET, also a directory, into which ln would put the link.
+link_exact() {
+	local inner
+	ln -- "$1" "$2" 2>/dev/null || return 1
+	if [ ! -d "$2" ] && [ "$2" -ef "$1" ]; then
+		return 0
+	fi
+	inner="$2/$(basename -- "$1")"
+	if [ "$inner" -ef "$1" ]; then
+		rm -f -- "$inner"
+	fi
+	return 1
+}
+
 # device PATH: the file system of PATH, or of its nearest existing parent.
 device() {
 	local p="$1"
@@ -122,6 +137,21 @@ fi
 scratch="$root/.gen_samples.tmp"
 rm -rf -- "$scratch"
 mkdir -- "$scratch"
+
+# Publishing moves a file aside before it replaces or removes it, to "$aside", and records what the
+# file should hold. A file left there by an interrupted run is removed only if it holds that.
+recovery="$root/.gen_samples.displaced"
+aside="$recovery/file"
+if [ -e "$aside" ] || [ -L "$aside" ]; then
+	if [ -f "$recovery/sum" ] && [ -f "$aside" ] && [ ! -L "$aside" ] &&
+		[ "$(cksum <"$aside")" = "$(cat -- "$recovery/sum")" ]; then
+		rm -f -- "$aside"
+	else
+		echo "gen_samples: an interrupted run left $aside, which may hold an edit of $(cat -- "$recovery/path" 2>/dev/null); move it away and run again" >&2
+		exit 1
+	fi
+fi
+mkdir -p -- "$recovery"
 
 cd "$root"
 
@@ -187,7 +217,7 @@ golden
 # go generate skips some directories, testdata for example. Every mock that TestGolden expects
 # must have been written.
 while IFS= read -r f; do
-	if [ ! -f "$f" ]; then
+	if ! is_generated "$f"; then
 		echo "gen_samples: the mock ${f#"$stage"/} was not generated" >&2
 		exit 1
 	fi
@@ -232,19 +262,20 @@ done <<<"$new_files"$'\n'"$removed_files"
 # displace PATH: moves the file at PATH aside, to "$aside", and checks that it is the file that
 # was there when the run started. Otherwise it puts the file back, or keeps it in a conflict
 # directory if something else took its place meanwhile, and stops.
-aside="$scratch/.displaced"
 displace() {
 	local f="$1" want keep
 	if has_symlink "$f"; then
 		echo "gen_samples: $f goes through a symbolic link now; run make gen_samples again" >&2
 		exit 1
 	fi
-	mv -- "$f" "$aside"
 	want="$(awk -F '\t' -v p="$f" '$1 == p { print $2 }' <<<"$baseline")"
+	printf '%s\n' "$want" >"$recovery/sum"
+	printf '%s\n' "$f" >"$recovery/path"
+	mv -- "$f" "$aside"
 	if [ ! -L "$aside" ] && [ -f "$aside" ] && [ "$(cksum <"$aside")" = "$want" ]; then
 		return 0
 	fi
-	if ln -- "$aside" "$f" 2>/dev/null; then
+	if link_exact "$aside" "$f"; then
 		rm -f -- "$aside"
 	else
 		keep="$root/.gen_samples.conflict.$$/$f"
@@ -288,7 +319,7 @@ while IFS= read -r f; do
 	if [ -e "$f" ] || [ -L "$f" ]; then
 		displace "$f"
 	fi
-	if has_symlink "$f" || ! ln -- "$scratch/$f" "$f"; then
+	if has_symlink "$f" || ! link_exact "$scratch/$f" "$f"; then
 		echo "gen_samples: could not create $f; run make gen_samples again" >&2
 		exit 1
 	fi

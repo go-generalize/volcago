@@ -15,5 +15,6 @@ firebase-emulators-data/
 # Local settings of coding agents
 .claude/settings.local.json
 
-# Scratch directory of scripts/gen_samples.sh
+# Working directories of scripts/gen_samples.sh
 /.gen_samples.tmp/
+/.gen_samples.displaced/
