@@ -153,6 +153,15 @@ probe_dir() {
 	fi
 }
 
+# check_acl PATH: on macOS, stops if PATH has an access control list. One can deny removing or
+# renaming a file that the permission bits and the probes here allow.
+check_acl() {
+	if [ "$(uname -s)" = Darwin ] && [ "$(ls -ld -- "$1" | cut -c 11)" = "+" ]; then
+		echo "gen_samples: $1 has an access control list; remove it (chmod -N) to publish" >&2
+		exit 1
+	fi
+}
+
 # device PATH: the file system of PATH, or of its nearest existing parent.
 device() {
 	local p="$1"
@@ -400,6 +409,7 @@ while IFS= read -r f; do
 				# An immutable or append-only directory cannot have entries added or removed, nor
 				# be removed.
 				probe_dir "$g"
+				check_acl "$g"
 			elif ! grep -qxF -- "$g" <<<"$removed_files"; then
 				echo "gen_samples: $f is a directory with other files; not publishing" >&2
 				exit 1
@@ -429,6 +439,8 @@ while IFS= read -r f; do
 		echo "gen_samples: $p is not writable; not publishing" >&2
 		exit 1
 	fi
+	check_acl "$p"
+	if [ -e "$f" ]; then check_acl "$f"; fi
 	# Publishing creates files with hard links from the scratch directory. Try one in each
 	# directory, as a file system can refuse them even on the same device.
 	if ! grep -qxF -- "$p" <<<"${probed-}"; then
