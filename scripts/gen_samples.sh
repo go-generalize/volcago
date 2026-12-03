@@ -70,24 +70,32 @@ in_modules_root() {
 	! in_modules "$1"
 }
 
-# fingerprint [inputs]: the commit and, one line per path, the content of every input and
-# generated file of the working tree, or with "inputs", of every file that is not generated.
+# fingerprint: the commit and, one line per path, the content of every input and generated file of
+# the working tree, as "path<TAB>checksum<TAB>kind". The kind is "generated" for the generated
+# files under the modules and "input" for every other file. One scan gives both, so they agree.
 fingerprint() {
-	printf 'HEAD\t%s\n' "$(git rev-parse HEAD)"
+	printf 'HEAD\t%s\t-\n' "$(git rev-parse HEAD)"
 	{
-		git ls-files --cached --others --exclude-standard
-		[ "${1-}" = inputs ] || generated_files "$root"
+		git ls-files -z --cached --others --exclude-standard | tr '\0' '\n'
+		generated_files "$root"
 	} | sort -u | while IFS= read -r f; do
-		# The templates start with the volcago header too, and they are inputs.
-		if [ "${1-}" = inputs ] && in_modules "$f" && is_generated "$f"; then
-			continue
-		elif [ -f "$f" ]; then
+		if [ -f "$f" ]; then
 			sum="$(cksum <"$f")" || exit 1
-			printf '%s\t%s\n' "$f" "$sum"
+			# The templates start with the volcago header too, and they are inputs.
+			if in_modules "$f" && is_generated "$f"; then
+				printf '%s\t%s\tgenerated\n' "$f" "$sum"
+			else
+				printf '%s\t%s\tinput\n' "$f" "$sum"
+			fi
 		else
-			printf '%s\tmissing\n' "$f"
+			printf '%s\tmissing\tinput\n' "$f"
 		fi
 	done
+}
+
+# inputs_of: the fingerprint lines on stdin without the generated files.
+inputs_of() {
+	awk -F '\t' '$3 != "generated"'
 }
 
 # without_outputs: the fingerprint lines on stdin, without the paths that this run writes or
@@ -215,19 +223,19 @@ golden() {
 
 # Record the working tree as it is now. Publishing compares against this state.
 baseline="$(fingerprint)"
-baseline_inputs="$(fingerprint inputs)"
+baseline_inputs="$(inputs_of <<<"$baseline")"
 
 stage="$(mktemp -d)"
 
 # Copy the inputs that were recorded (tracked and untracked files, not ignored ones, without the
 # generated files) and the tools. The copy is checked against the record below.
-while IFS=$'\t' read -r f sum; do
+while IFS=$'\t' read -r f sum _; do
 	if [ "$f" != HEAD ] && [ "$sum" != missing ]; then printf '%s\0' "$f"; fi
 done <<<"$baseline_inputs" | tar --null -T - -cf - | tar -xf - -C "$stage"
 cp -R bin "$stage/bin"
 
 # The copy must hold the inputs as they were recorded.
-while IFS=$'\t' read -r f sum; do
+while IFS=$'\t' read -r f sum _; do
 	[ "$f" != HEAD ] || continue
 	if [ "$sum" = missing ]; then
 		[ ! -e "$stage/$f" ] && continue
@@ -408,7 +416,14 @@ while IFS= read -r f; do
 	mkdir -p "$(dirname -- "$f")"
 	# A file that was there is moved aside and checked first. The new file is created with a hard
 	# link, which fails if anything appeared at the path meanwhile.
-	if [ -e "$f" ] || [ -L "$f" ]; then
+	# A directory there held only removed files, as preflight checked; what is left of it is empty
+	# directories, removed bottom-up. rmdir fails on anything else.
+	if [ -d "$f" ] && [ ! -L "$f" ]; then
+		if ! find "$f" -depth -type d -exec rmdir -- {} +; then
+			echo "gen_samples: $f is a directory that is not empty; run make gen_samples again" >&2
+			exit 1
+		fi
+	elif [ -e "$f" ] || [ -L "$f" ]; then
 		displace "$f"
 	fi
 	if has_symlink "$f" || ! link_exact "$scratch/$f" "$f"; then
@@ -419,8 +434,8 @@ while IFS= read -r f; do
 done <<<"$new_files"
 
 # The published files come from the inputs that were copied.
-current="$(fingerprint inputs)"
-if [ "$(without_outputs <<<"$current")" != "$(without_outputs <<<"$baseline_inputs")" ]; then
+current="$(fingerprint)"
+if [ "$(inputs_of <<<"$current" | without_outputs)" != "$(without_outputs <<<"$baseline_inputs")" ]; then
 	echo "gen_samples: an input changed while publishing" >&2
 	exit 1
 fi
