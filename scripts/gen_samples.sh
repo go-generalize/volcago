@@ -472,7 +472,8 @@ while IFS= read -r f; do
 	done
 	# A file system that ignores case finds a directory under another spelling, which publishing
 	# would then write into. Each directory on the path must have the exact name, or the directory
-	# under the other spelling must go: it holds only files that are removed, which takes it away.
+	# under the other spelling must go: it holds only directories and files that are removed, and
+	# publishing removes it before it writes the new files.
 	d="$(dirname -- "$f")"
 	while [ "$d" != . ] && ! grep -qxF -- "$d" <<<"${spelled-}"; do
 		if [ -d "$d" ] && ! ls -a -- "$(dirname -- "$d")" | grep -qxF -- "$(basename -- "$d")"; then
@@ -480,11 +481,11 @@ while IFS= read -r f; do
 			old="${old#./}"
 			if [ "$old" = "$(dirname -- "$d")/" ] || [ -L "$old" ] ||
 				[ -n "$(find "$old" ! -type d ! -type f -print -quit)" ] ||
-				[ -n "$(find "$old" -type d -empty -print -quit)" ] ||
 				find "$old" -type f | grep -vxF -f <(printf '%s\n' "$removed_files") -q; then
 				echo "gen_samples: $d exists as $old, which holds other files; rename it first" >&2
 				exit 1
 			fi
+			renamed_dirs="${renamed_dirs-}$old"$'\n'
 		fi
 		spelled="${spelled-}$d"$'\n'
 		d="$(dirname -- "$d")"
@@ -656,6 +657,14 @@ while IFS= read -r f; do
 		d="$(dirname -- "$d")"
 	done
 done <<<"$removal_order"
+# A directory that a new one replaces under another spelling holds only empty directories now.
+while IFS= read -r d; do
+	[ -n "$d" ] || continue
+	if [ -d "$d" ] && { has_symlink "$d" || ! find "$d" -depth -type d -exec rmdir -- {} +; }; then
+		echo "gen_samples: $d is not empty; run make gen_samples again" >&2
+		exit 1
+	fi
+done <<<"${renamed_dirs-}"
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	# Check the path again before anything is created or removed on it.
