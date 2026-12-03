@@ -255,6 +255,10 @@ func findDirectives(root, binDir string, roots []string) ([]directive, error) {
 		if err != nil {
 			return err
 		}
+		// Vendored packages are dependencies, not fixtures, and go generate ./... skips them.
+		if d.IsDir() && d.Name() == "vendor" {
+			return filepath.SkipDir
+		}
 		if !d.Type().IsRegular() || !strings.HasSuffix(path, ".go") {
 			return nil
 		}
