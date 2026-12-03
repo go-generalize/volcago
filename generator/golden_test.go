@@ -345,7 +345,7 @@ func renderDirective(t *testing.T, d *directive) ([]generator.RenderedFile, erro
 	return gen.Render(fs.Arg(0), flags.GenerateOption())
 }
 
-// findGeneratedFiles returns the files under root that volcago generated, mocks excluded.
+// findGeneratedFiles returns the files under root that start with the volcago header, of any name.
 func findGeneratedFiles(root string) ([]string, error) {
 	var files []string
 
@@ -353,7 +353,8 @@ func findGeneratedFiles(root string) ([]string, error) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || !strings.HasSuffix(path, "_gen.go") {
+		// make gen_samples owns a file by its header, whatever its name.
+		if !d.Type().IsRegular() {
 			return nil
 		}
 
