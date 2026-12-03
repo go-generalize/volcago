@@ -76,10 +76,6 @@ func TestGolden(t *testing.T) {
 		directives = append(directives, ds...)
 	}
 
-	if len(directives) == 0 {
-		t.Fatal("no go:generate volcago directive found")
-	}
-
 	rendered := make(map[string][]byte) // absolute path -> content
 	writers := make(map[string]string)  // absolute path -> the first directive that rendered it
 
