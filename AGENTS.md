@@ -15,13 +15,15 @@ volcago is a code generator: it reads a Go struct and writes a Cloud Firestore r
 | `examples` | Generated code published as examples |
 | `pkg` | Small helpers used by the generator |
 
+`examples` and `generator/testfiles` are separate Go modules. They hold the code that uses the Firestore SDK, so the root module, which users install, does not require it. Run `go` commands for them inside their directories.
+
 ## Commands
 
 ```sh
 make build                 # build ./bin/volcago
 make bootstrap             # install the pinned mockgen into ./bin
 make bootstrap_golangci_lint
-make test                  # unit tests
+make test                  # unit tests of every module
 make lint                  # installs the pinned golangci-lint, then runs it (config: .github/.golangci.yml)
 make gen_samples           # regenerate examples and generator/testfiles
 ```

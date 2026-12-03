@@ -52,3 +52,23 @@ func TestGenerator(t *testing.T) {
 		run(t, "SubTask", true)
 	})
 }
+
+func TestNewGeneratorInModuleRoot(t *testing.T) {
+	dir := t.TempDir()
+
+	files := map[string]string{
+		"go.mod":  "module example.com/model\n\ngo 1.26\n",
+		"task.go": "package model\n\ntype Task struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n}\n",
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatalf("failed to write %s: %+v", name, err)
+		}
+	}
+
+	t.Chdir(dir)
+
+	if _, err := NewGenerator("."); err != nil {
+		t.Fatalf("NewGenerator failed: %+v", err)
+	}
+}

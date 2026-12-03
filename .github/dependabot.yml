@@ -1,7 +1,10 @@
 version: 2
 updates:
   - package-ecosystem: "gomod"
-    directory: "/"
+    directories:
+      - "/"
+      - "/examples"
+      - "/generator/testfiles"
     schedule:
       interval: "daily"
   - package-ecosystem: "github-actions"
