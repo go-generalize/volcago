@@ -36,9 +36,13 @@ git ls-files -z --cached --others --exclude-standard |
 	tar --null -T - --ignore-failed-read -cf - 2>/dev/null | tar -xf - -C "$stage"
 cp -R bin "$stage/bin"
 
-# Regenerate in the copy.
+# Regenerate in the copy. The directives are validated first, so that they write only inside it.
 cd "$stage"
-generated_files "$stage" "$volcago_header" | while IFS= read -r f; do rm -- "$f"; done
+{
+	generated_files "$stage" "$volcago_header"
+	generated_files "$stage" "$mockgen_header"
+} | while IFS= read -r f; do rm -- "$f"; done
+go test ./generator -run '^TestGolden$' -count=1 -validate-only
 for m in "${modules[@]}"; do
 	(cd "$m" && go generate -skip "$mockgen_directive" ./...)
 done
@@ -48,20 +52,65 @@ for m in "${modules[@]}"; do
 done
 
 # Publish: copy the generated files back, and remove tracked ones that are no longer generated.
+# The files about to change are backed up first and restored if publishing does not finish.
 cd "$root"
-new_files="$(cd "$stage" && { generated_files "$stage" "$volcago_header"; generated_files "$stage" "$mockgen_header"; } | sort)"
+new_files="$(cd "$stage" && {
+	generated_files "$stage" "$volcago_header"
+	generated_files "$stage" "$mockgen_header"
+} | sort)"
 
-git ls-files -- "${modules[@]}" | while IFS= read -r f; do
+removed_files="$(git ls-files -- "${modules[@]}" | while IFS= read -r f; do
 	[ -f "$f" ] || continue
 	first="$(head -n 1 "$f")"
 	if [ "$first" = "$volcago_header" ] || [ "$first" = "$mockgen_header" ]; then
-		if ! grep -qxF -- "$f" <<<"$new_files"; then
-			rm -- "$f"
-		fi
+		grep -qxF -- "$f" <<<"$new_files" || printf '%s\n' "$f"
 	fi
-done
+done)"
+
+backup="$stage/.publish-backup"
+mkdir -p "$backup"
+while IFS= read -r f; do
+	[ -n "$f" ] || continue
+	if [ -e "$f" ]; then
+		mkdir -p "$backup/$(dirname "$f")"
+		cp -p "$f" "$backup/$f"
+	else
+		printf '%s\n' "$f" >>"$backup/.absent"
+	fi
+done <<<"$new_files"$'\n'"$removed_files"
+
+restore() {
+	echo "gen_samples: publishing failed; restoring the working tree" >&2
+	(cd "$backup" && find . -type f ! -name .absent -print0) | while IFS= read -r -d '' f; do
+		mkdir -p "$(dirname "$f")"
+		cp -p "$backup/$f" "$f"
+	done
+	for m in "${modules[@]}"; do
+		find "$m" -name '*.gen_samples.tmp' -type f -delete
+	done
+	if [ -f "$backup/.absent" ]; then
+		while IFS= read -r f; do rm -f -- "$f"; done <"$backup/.absent"
+	fi
+}
+published=false
+trap '$published || restore; rm -rf "$stage"' EXIT
+
+while IFS= read -r f; do
+	[ -n "$f" ] || continue
+	rm -- "$f"
+done <<<"$removed_files"
 
 while IFS= read -r f; do
 	mkdir -p "$(dirname "$f")"
-	cp "$stage/$f" "$f"
+	# Copy next to the target, then rename, so that a file is never left half written.
+	# An existing file keeps its mode: copy it first, then replace the content.
+	if [ -e "$f" ]; then
+		cp -p "$f" "$f.gen_samples.tmp"
+		cat "$stage/$f" >"$f.gen_samples.tmp"
+	else
+		cp "$stage/$f" "$f.gen_samples.tmp"
+	fi
+	mv -f "$f.gen_samples.tmp" "$f"
 done <<<"$new_files"
+
+published=true
