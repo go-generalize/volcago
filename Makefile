@@ -44,3 +44,4 @@ build:
 gen_samples: build bootstrap
 	cd examples && go generate .
 	go test ./generator
+	cd generator/testfiles/auto && volcago -o different_dir LockMeta
