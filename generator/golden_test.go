@@ -214,6 +214,9 @@ func renderDirective(t *testing.T, d directive) ([]generator.RenderedFile, error
 	if err := fs.Parse(d.args); err != nil {
 		return nil, err
 	}
+	if *flags.ShowVersion {
+		return nil, fmt.Errorf("-v prints the version and generates nothing: %q", d.args)
+	}
 	if fs.NArg() < 1 {
 		return nil, fmt.Errorf("no struct name in %q", d.args)
 	}
