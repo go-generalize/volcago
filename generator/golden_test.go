@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -493,7 +494,10 @@ func checkMockgenDestination(args []string, dir string, roots []string) error {
 			continue
 		}
 
-		if filepath.IsAbs(dest) || !insideAny(filepath.Join(dir, dest), roots) {
+		// mockgen opens dest as written. Without "..", cleaning the path keeps every component, so
+		// the symbolic links that insideAny resolves are the ones that mockgen follows.
+		if filepath.IsAbs(dest) || slices.Contains(strings.Split(filepath.ToSlash(dest), "/"), "..") ||
+			!insideAny(filepath.Join(dir, dest), roots) {
 			return fmt.Errorf("mockgen writes %s, outside the fixtures", dest)
 		}
 
