@@ -87,6 +87,9 @@ fingerprint() {
 			else
 				printf '%s\t%s\tinput\n' "$f" "$sum"
 			fi
+		elif [ -d "$f" ] && [ ! -L "$f" ]; then
+			# Git still lists a file that was replaced by a directory.
+			printf '%s\tdirectory\tinput\n' "$f"
 		else
 			printf '%s\tmissing\tinput\n' "$f"
 		fi
@@ -230,14 +233,17 @@ stage="$(mktemp -d)"
 # Copy the inputs that were recorded (tracked and untracked files, not ignored ones, without the
 # generated files) and the tools. The copy is checked against the record below.
 while IFS=$'\t' read -r f sum _; do
-	if [ "$f" != HEAD ] && [ "$sum" != missing ]; then printf '%s\0' "$f"; fi
+	if [ "$f" != HEAD ] && [ "$sum" != missing ] && [ "$sum" != directory ]; then printf '%s\0' "$f"; fi
 done <<<"$baseline_inputs" | tar --null -T - -cf - | tar -xf - -C "$stage"
 cp -R bin "$stage/bin"
 
 # The copy must hold the inputs as they were recorded.
 while IFS=$'\t' read -r f sum _; do
 	[ "$f" != HEAD ] || continue
-	if [ "$sum" = missing ]; then
+	if [ "$sum" = directory ]; then
+		# The copy has the directory only if it copied a file in it.
+		{ [ ! -e "$stage/$f" ] || [ -d "$stage/$f" ]; } && [ ! -L "$stage/$f" ] && continue
+	elif [ "$sum" = missing ]; then
 		[ ! -e "$stage/$f" ] && continue
 	elif [ -f "$stage/$f" ] && [ "$(cksum <"$stage/$f")" = "$sum" ]; then
 		continue
@@ -302,12 +308,22 @@ while IFS= read -r f; do
 	fi
 	# A directory at the path of a new file goes away if it holds only files that are removed.
 	if [ -d "$f" ] && [ ! -L "$f" ]; then
-		while IFS= read -r -d '' g; do
-			if ! grep -qxF -- "$g" <<<"$removed_files"; then
+		if ! entries="$(find "$f" -print0 | tr '\0' '\n')"; then
+			echo "gen_samples: cannot read the directory $f; not publishing" >&2
+			exit 1
+		fi
+		while IFS= read -r g; do
+			if [ -d "$g" ] && [ ! -L "$g" ]; then
+				# Removing the directory needs its parent writable and searchable.
+				if [ ! -w "$(dirname -- "$g")" ] || [ ! -x "$(dirname -- "$g")" ] || [ ! -x "$g" ]; then
+					echo "gen_samples: $g cannot be removed; not publishing" >&2
+					exit 1
+				fi
+			elif ! grep -qxF -- "$g" <<<"$removed_files"; then
 				echo "gen_samples: $f is a directory with other files; not publishing" >&2
 				exit 1
 			fi
-		done < <(find "$f" ! -type d -print0)
+		done <<<"$entries"
 	elif [ -e "$f" ] && { [ ! -f "$f" ] || ! is_generated "$f"; }; then
 		echo "gen_samples: $f exists and is not a generated file; not publishing" >&2
 		exit 1
