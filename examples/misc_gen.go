@@ -52,20 +52,6 @@ func isReservedType(value reflect.Value) bool {
 	return false
 }
 
-// isNil reports whether v holds no value, including a typed nil pointer.
-func isNil(v reflect.Value) bool {
-	for v.Kind() == reflect.Interface || v.Kind() == reflect.Ptr {
-		if v.IsNil() {
-			return true
-		}
-		if v.Kind() == reflect.Ptr {
-			return false
-		}
-		v = v.Elem()
-	}
-	return false
-}
-
 func tagMap(v interface{}) map[string]string {
 	rv := reflect.Indirect(reflect.ValueOf(v))
 	rt := rv.Type()
@@ -159,7 +145,11 @@ func updateBuilder(v, param interface{}) map[string]firestore.Update {
 			fv = reflect.New(fv.Type().Elem())
 		}
 		if reflect.Indirect(fv).Kind() == reflect.Struct && !isReservedType(fv) {
-			if isNil(pfv) {
+			pi := pfv.Interface()
+			if pi == nil {
+				continue
+			}
+			if piv := reflect.ValueOf(pi); piv.Kind() == reflect.Ptr && piv.IsNil() {
 				continue
 			}
 			for key, update := range updateBuilder(fv.Interface(), pfv.Interface()) {
