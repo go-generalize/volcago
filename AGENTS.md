@@ -28,6 +28,8 @@ make lint                  # installs the pinned golangci-lint, then runs it (co
 make gen_samples           # regenerate examples and generator/testfiles, then their mocks
 ```
 
+`make gen_samples` needs `flock` (util-linux; on macOS, `brew install flock`). It owns every file under `examples` and `generator/testfiles` that starts with a volcago or MockGen header and removes the ones that no directive generates. If it is interrupted, run it again.
+
 Tests that talk to Firestore need the emulator and the `emulator` build tag:
 
 ```sh
