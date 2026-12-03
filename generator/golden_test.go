@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"go/build"
+	"go/build/constraint"
 	"go/parser"
 	"go/token"
 	"io"
@@ -267,6 +269,9 @@ func findDirectives(root, binDir string, roots []string) ([]directive, error) {
 
 	var directives []directive
 	for _, path := range files {
+		if err := checkPortable(path); err != nil {
+			return nil, err
+		}
 		// go generate follows a symbolic link to a Go file, so its directives would escape the
 		// checks here.
 		fi, err := os.Lstat(path)
@@ -285,6 +290,47 @@ func findDirectives(root, binDir string, roots []string) ([]directive, error) {
 	}
 
 	return directives, nil
+}
+
+// checkPortable fails if path has a go:generate directive and some platform or build tags would
+// leave the file out: make gen_samples would then remove the outputs on that platform.
+func checkPortable(path string) error {
+	src, err := os.ReadFile(path)
+	if err != nil || !hasGenerateDirective(src) {
+		return err
+	}
+
+	f, err := parser.ParseFile(token.NewFileSet(), path, src, parser.ImportsOnly|parser.ParseComments)
+	if err != nil {
+		return err
+	}
+	portable := true
+	for _, g := range f.Comments {
+		if g.Pos() > f.Package {
+			break
+		}
+		for _, c := range g.List {
+			if constraint.IsGoBuild(c.Text) || constraint.IsPlusBuild(c.Text) {
+				portable = false
+			}
+		}
+	}
+	for _, imp := range f.Imports {
+		if imp.Path.Value == `"C"` {
+			portable = false
+		}
+	}
+	// A GOOS or GOARCH suffix in the name does not match a platform that does not exist.
+	ctx := build.Default
+	ctx.GOOS, ctx.GOARCH = "nosuchos", "nosucharch"
+	if match, err := ctx.MatchFile(filepath.Dir(path), filepath.Base(path)); err != nil || !match {
+		portable = false
+	}
+	if !portable {
+		return fmt.Errorf("%s: a file with go:generate must have no build constraints, platform suffix or cgo, as every platform must run it", path)
+	}
+
+	return nil
 }
 
 // hasGenerateDirective reports whether src has a line that go generate takes as a directive.
