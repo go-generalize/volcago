@@ -22,6 +22,7 @@ type Task struct {
 	NestedSubTask    SubTask            `firestore:"nested_sub_task"`
 	NestedRefSubTask *SubTask           `firestore:"nested_ref_sub_task"`
 	Indexes          map[string]bool    `firestore:"indexes"`
+	Memo             *string            `firestore:"memo"`
 }
 
 // SubTask - nested struct

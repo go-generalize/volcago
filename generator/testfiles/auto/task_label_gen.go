@@ -67,4 +67,8 @@ const (
 	TaskIndexLabelNestedRefSubTask_NestedRefSubSubTask_NameLike   = "nes9"  // like-match of NestedRefSubTask.NestedRefSubSubTask.Name
 	TaskIndexLabelNestedRefSubTask_NestedRefSubSubTask_NamePrefix = "nes7"  // prefix-match of NestedRefSubTask.NestedRefSubSubTask.Name
 	TaskIndexLabelNestedRefSubTask_NestedRefSubSubTask_NameSuffix = "nes8"  // suffix-match of NestedRefSubTask.NestedRefSubSubTask.Name
+	TaskIndexLabelMemoPrefix                                      = "m1"    // prefix-match of Memo
+	TaskIndexLabelMemoSuffix                                      = "m2"    // suffix-match of Memo
+	TaskIndexLabelMemoLike                                        = "m3"    // like-match of Memo
+	TaskIndexLabelMemoEqual                                       = "m4"    // perfect-match of Memo
 )

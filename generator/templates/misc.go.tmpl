@@ -70,17 +70,14 @@ func tagMap(v interface{}) map[string]string {
 		}
 		tag := ft.Name
 		if firestoreTag, ok := ft.Tag.Lookup("firestore"); ok {
-			tag = strings.Split(firestoreTag, ",")[0]
-		}
-		switch fv.Kind() {
-		case reflect.Ptr:
-			ptrType := reflect.PtrTo(fv.Type()).Elem()
-			fv = reflect.New(ptrType.Elem())
-			fallthrough
-		case reflect.Struct:
-			if isReservedType(fv) {
-				break
+			if name := strings.Split(firestoreTag, ",")[0]; name != "" {
+				tag = name
 			}
+		}
+		if fv.Kind() == reflect.Ptr {
+			fv = reflect.New(fv.Type().Elem())
+		}
+		if reflect.Indirect(fv).Kind() == reflect.Struct && !isReservedType(fv) {
 			for key, value := range tagMap(fv.Interface()) {
 				compositeKey := strings.Join([]string{tag, key}, ".")
 				if _, ok := tags[compositeKey]; ok {
@@ -133,24 +130,26 @@ func updateBuilder(v, param interface{}) map[string]firestore.Update {
 
 		path := ft.Name
 		if firestoreTag, ok := ft.Tag.Lookup("firestore"); ok {
-			path = strings.Split(firestoreTag, ",")[0]
+			if name := strings.Split(firestoreTag, ",")[0]; name != "" {
+				path = name
+			}
 		}
 
 		pfv := pv.FieldByName(ft.Name)
-		if pfv.Interface() == nil && !isReservedType(fv) && fv.Kind() == reflect.Ptr {
+		if pfv.Interface() == nil && !isReservedType(fv) &&
+			fv.Kind() == reflect.Ptr && fv.Type().Elem().Kind() == reflect.Struct {
 			pfv.Set(reflect.New(fv.Type().Elem()))
 		}
 
-		switch fv.Kind() {
-		case reflect.Ptr:
-			ptrType := reflect.PtrTo(fv.Type()).Elem()
-			fv = reflect.New(ptrType.Elem())
-			fallthrough
-		case reflect.Struct:
-			if isReservedType(fv) {
-				break
+		if fv.Kind() == reflect.Ptr {
+			fv = reflect.New(fv.Type().Elem())
+		}
+		if reflect.Indirect(fv).Kind() == reflect.Struct && !isReservedType(fv) {
+			pi := pfv.Interface()
+			if pi == nil {
+				continue
 			}
-			if pfv.Interface() == nil {
+			if piv := reflect.ValueOf(pi); piv.Kind() == reflect.Ptr && piv.IsNil() {
 				continue
 			}
 			for key, update := range updateBuilder(fv.Interface(), pfv.Interface()) {

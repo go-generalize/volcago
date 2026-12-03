@@ -1641,3 +1641,83 @@ func TestFirestoreOfLockRepo(t *testing.T) {
 		}
 	})
 }
+
+func TestFirestoreStrictUpdatePointerFields(t *testing.T) {
+	client := initFirestoreClient(t)
+
+	taskRepo := model.NewTaskRepository(client)
+
+	ctx := context.Background()
+
+	memo := "memo"
+	tk := &model.Task{
+		Desc:    fmt.Sprintf("%s%d", desc, 3001),
+		Created: time.Now(),
+		Memo:    &memo,
+		NestedRefSubTask: &model.SubTask{
+			Name:             "sub",
+			NestedSubSubTask: model.SubSubTask{Name: "subsub"},
+		},
+	}
+	id, err := taskRepo.Insert(ctx, tk)
+	if err != nil {
+		t.Fatalf("%+v", err)
+	}
+	defer func() {
+		if err := taskRepo.DeleteByID(ctx, id); err != nil {
+			t.Fatalf("%+v", err)
+		}
+	}()
+
+	get := func(t *testing.T) *model.Task {
+		t.Helper()
+
+		got, err := taskRepo.Get(ctx, id)
+		if err != nil {
+			t.Fatalf("%+v", err)
+		}
+
+		return got
+	}
+
+	t.Run("OmittedPointerIsKept", func(tr *testing.T) {
+		if err := taskRepo.StrictUpdate(ctx, id, &model.TaskUpdateParam{Desc: "updated"}); err != nil {
+			tr.Fatalf("%+v", err)
+		}
+
+		got := get(tr)
+		if got.Memo == nil || *got.Memo != memo {
+			tr.Fatalf("unexpected Memo: %v (expected: %s)", got.Memo, memo)
+		}
+	})
+
+	t.Run("NestedPointerKeepsSiblings", func(tr *testing.T) {
+		param := &model.TaskUpdateParam{}
+		param.NestedRefSubTask.Name = "sub2"
+
+		if err := taskRepo.StrictUpdate(ctx, id, param); err != nil {
+			tr.Fatalf("%+v", err)
+		}
+
+		got := get(tr)
+		if got.NestedRefSubTask == nil || got.NestedRefSubTask.Name != "sub2" {
+			tr.Fatalf("unexpected NestedRefSubTask: %+v (expected Name: sub2)", got.NestedRefSubTask)
+		}
+
+		if got.NestedRefSubTask.NestedSubSubTask.Name != "subsub" {
+			tr.Fatalf("unexpected NestedSubSubTask.Name: %s (expected: subsub)", got.NestedRefSubTask.NestedSubSubTask.Name)
+		}
+	})
+
+	t.Run("PointerIsUpdated", func(tr *testing.T) {
+		memo2 := "memo2"
+		if err := taskRepo.StrictUpdate(ctx, id, &model.TaskUpdateParam{Memo: &memo2}); err != nil {
+			tr.Fatalf("%+v", err)
+		}
+
+		got := get(tr)
+		if got.Memo == nil || *got.Memo != memo2 {
+			tr.Fatalf("unexpected Memo: %v (expected: %s)", got.Memo, memo2)
+		}
+	})
+}
