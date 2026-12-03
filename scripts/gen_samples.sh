@@ -288,7 +288,7 @@ scratch="$(mktemp -d "$root/.gen_samples.tmp.XXXXXX")"
 recovery="$root/.gen_samples.displaced"
 aside="$recovery/file"
 # Only this script writes there, so anything but plain files in a plain directory is foreign.
-for p in "$recovery" "$aside" "$recovery/sum" "$recovery/path" "$recovery/probes"; do
+for p in "$recovery" "$aside" "$recovery/sum" "$recovery/path" "$recovery/probes" "$recovery/modes"; do
 	if [ -L "$p" ] || { [ "$p" = "$recovery" ] && [ -e "$p" ] && [ ! -d "$p" ]; } ||
 		{ [ "$p" != "$recovery" ] && [ -e "$p" ] && [ ! -f "$p" ]; }; then
 		echo "gen_samples: $p is not what this script left there; move it away and run again" >&2
@@ -298,17 +298,11 @@ done
 if [ -e "$aside" ]; then
 	if [ -f "$recovery/sum" ] && [ -f "$aside" ] && [ ! -L "$aside" ] &&
 		[ "$(cksum <"$aside")" = "$(cat -- "$recovery/sum")" ]; then
-		# If nothing took its place, the file goes back, with its mode, and this run replaces or
-		# removes it again. Without its directory, it was removed as stale, or a file replaced the
-		# directory.
+		# If nothing took its place, its replacement takes its mode, in this run or, if this one
+		# fails, a later one: the mode is kept until a run publishes.
 		target="$(cat -- "$recovery/path" 2>/dev/null)" || target=
-		case "/$target/" in */../* | */./* | //*) target= ;; esac
-		if [ -n "$target" ] && in_modules "$target" && [ ! -e "$root/$target" ] && [ ! -L "$root/$target" ] &&
-			[ -d "$root/$(dirname -- "$target")" ]; then
-			if (cd "$root" && has_symlink "$target") || ! link_exact "$aside" "$root/$target"; then
-				echo "gen_samples: could not put $aside back to $target; fix that, or move it away, and run again" >&2
-				exit 1
-			fi
+		if [ -n "$target" ] && [ ! -e "$root/$target" ] && [ ! -L "$root/$target" ]; then
+			printf '%s\t%s\n' "$(file_mode "$aside")" "$target" >>"$recovery/modes"
 		fi
 		rm -f -- "$aside"
 	else
@@ -478,23 +472,28 @@ while IFS= read -r f; do
 		p="$(dirname -- "$p")"
 	done
 	# A file system that ignores case finds a directory under another spelling, which publishing
-	# would then write into. Each directory on the path must have the exact name, or the directory
-	# under the other spelling must go: it holds only directories and files that are removed, and
-	# publishing removes it before it writes the new files.
-	d="$(dirname -- "$f")"
-	while [ "$d" != . ] && ! grep -qxF -- "$d" <<<"${spelled-}"; do
-		if [ -d "$d" ] && ! ls -a -- "$(dirname -- "$d")" | grep -qxF -- "$(basename -- "$d")"; then
-			old="$(dirname -- "$d")/$(ls -a -- "$(dirname -- "$d")" | grep -ixF -- "$(basename -- "$d")" | head -n 1)"
-			old="${old#./}"
-			if [ "$old" = "$(dirname -- "$d")/" ] || [ -L "$old" ]; then
-				echo "gen_samples: $d exists under another spelling; rename it first" >&2
+	# would then write into. Each directory on the path, from the top down, must have the exact
+	# name, or the directory under the other spelling must go: it holds only directories and files
+	# that are removed, and publishing removes it before it writes the new files.
+	cur=""
+	IFS=/ read -r -a comps <<<"$(dirname -- "$f")"
+	for c in "${comps[@]}"; do
+		parent="${cur:-.}"
+		cur="${cur:+$cur/}$c"
+		if grep -qxF -- "$cur" <<<"${spelled-}"; then continue; fi
+		[ -d "$cur" ] || break
+		if ! ls -a -- "$parent" | grep -qxF -- "$c"; then
+			m="$(ls -a -- "$parent" | grep -ixF -- "$c" | head -n 1)"
+			old="${cur%"$c"}$m"
+			if [ -z "$m" ] || [ -L "$old" ]; then
+				echo "gen_samples: $cur exists under another spelling; rename it first" >&2
 				exit 1
 			fi
 			check_tree "$old"
 			renamed_dirs="${renamed_dirs-}$old"$'\n'
+			break
 		fi
-		spelled="${spelled-}$d"$'\n'
-		d="$(dirname -- "$d")"
+		spelled="${spelled-}$cur"$'\n'
 	done
 	# Publishing changes the directory that holds the path, or creates it in the nearest one that
 	# exists.
@@ -634,9 +633,13 @@ while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	mkdir -p "$scratch/$(dirname -- "$f")"
 	cp -- "$stage/$f" "$scratch/$f"
-	# Only a file keeps its mode, not a directory that a file replaces.
+	# Only a file keeps its mode, not a directory that a file replaces. A file that an
+	# interrupted run moved aside left its mode.
+	mode="$(awk -F '\t' -v p="$f" '$2 == p { m = $1 } END { print m }' "$recovery/modes" 2>/dev/null)" || mode=
 	if [ -f "$f" ] && [ ! -L "$f" ]; then
 		chmod "$(file_mode "$f")" "$scratch/$f"
+	elif [ ! -e "$f" ] && [[ "$mode" =~ ^[0-7]{3,4}$ ]]; then
+		chmod "$mode" "$scratch/$f"
 	else
 		chmod "$(file_mode "$stage/$f")" "$scratch/$f"
 	fi
@@ -720,3 +723,5 @@ while IFS= read -r f; do
 	fi
 done <<<"$new_files"
 publishing=""
+# The modes of files that an interrupted run moved aside have been used.
+: >"$recovery/modes"
