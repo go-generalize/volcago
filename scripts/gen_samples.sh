@@ -178,11 +178,26 @@ file_mode() {
 	stat -c '%a' -- "$1" 2>/dev/null || stat -f '%Lp' -- "$1"
 }
 
+# remove_probes: removes the probes recorded in "$recovery/probes" that are still there: empty
+# files and directories, at the recorded paths.
+remove_probes() {
+	local p
+	[ -f "$recovery/probes" ] && [ ! -L "$recovery/probes" ] || return 0
+	while IFS= read -r p; do
+		if [ -f "$p" ] && [ ! -L "$p" ] && [ ! -s "$p" ]; then rm -f -- "$p"; fi
+	done <"$recovery/probes"
+	while IFS= read -r p; do
+		if [ -d "$p" ] && [ ! -L "$p" ]; then rmdir -- "$p" 2>/dev/null || true; fi
+	done <"$recovery/probes"
+}
+
 on_exit() {
 	local status=$?
 	set +e
 	[ -n "${scratch-}" ] && rm -rf -- "$scratch"
 	[ -n "${probe-}" ] && rm -f -- "$probe"
+	# Only the run that holds the lock and checked the recovery directory.
+	[ -n "${probes_checked-}" ] && remove_probes
 	[ -n "$stage" ] && rm -rf -- "$stage"
 	[ -n "${mocks_list-}" ] && rm -f -- "$mocks_list"
 	[ -n "${outputs_list-}" ] && rm -f -- "$outputs_list"
@@ -259,13 +274,10 @@ if [ -e "$aside" ]; then
 fi
 mkdir -p -- "$recovery"
 
-# The hard link check below records each probe file here before it creates it. Remove the probes
-# that an interrupted run left: they are empty, at the recorded paths.
-if [ -f "$recovery/probes" ]; then
-	while IFS= read -r p; do
-		if [ -f "$p" ] && [ ! -L "$p" ] && [ ! -s "$p" ]; then rm -f -- "$p"; fi
-	done <"$recovery/probes"
-fi
+# The checks below record each probe file and directory here before they create it. Remove the
+# probes that an interrupted run left.
+remove_probes
+probes_checked=1
 : >"$recovery/probes"
 
 cd "$root"
@@ -468,6 +480,19 @@ while IFS= read -r f; do
 		rm -f -- "$probe" "$scratch/.probe"
 		probe=""
 		probed="${probed-}$p"$'\n'
+	fi
+	# The directories that publishing creates there take its default access control list, if
+	# any. Try one.
+	if [ "$p" != "$(dirname -- "$f")" ] && ! grep -qxF -- "$p" <<<"${probed_dirs-}"; then
+		name="$p/.gen_samples-probe.${scratch##*.}.d"
+		printf '%s\n' "$name" >>"$recovery/probes"
+		if ! mkdir -- "$name" 2>/dev/null; then
+			echo "gen_samples: cannot create directories in $p; not publishing" >&2
+			exit 1
+		fi
+		probe_dir "$name"
+		rmdir -- "$name"
+		probed_dirs="${probed_dirs-}$p"$'\n'
 	fi
 	# Files are moved into place from the scratch directory, which needs one file system.
 	if [ "$(device "$f")" != "$(device "$scratch")" ]; then
