@@ -209,6 +209,11 @@ for m in "${modules[@]}"; do
 		echo "gen_samples: a path under $m contains a newline, a tab or a backslash; rename it first" >&2
 		exit 1
 	fi
+	# Git lists another checkout inside as one entry, so its files would not be copied to staging.
+	if [ -n "$(find "$root/$m" -mindepth 1 -name .git -print -quit)" ]; then
+		echo "gen_samples: $m holds another Git checkout or a submodule; move it away first" >&2
+		exit 1
+	fi
 done
 
 # Publishing prepares every file in a directory of its own, in the worktree so that it is on the
