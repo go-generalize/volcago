@@ -1,6 +1,7 @@
 package generator
 
 import (
+	"path/filepath"
 	"strings"
 
 	"github.com/go-generalize/go-easyparser"
@@ -17,6 +18,12 @@ type Generator struct {
 }
 
 func NewGenerator(dir string) (*Generator, error) {
+	// go-easyparser fails with a relative dir that contains go.mod.
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, xerrors.Errorf("failed to get the absolute path of %s: %w", dir, err)
+	}
+
 	psr, err := easyparser.NewParser(dir, func(fo *easyparser.FilterOpt) bool {
 		return fo.BasePackage
 	})
