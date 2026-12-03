@@ -154,7 +154,7 @@ func findDirectives(root string) ([]directive, error) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_gen.go") {
+		if d.IsDir() || !strings.HasSuffix(path, ".go") {
 			return nil
 		}
 
@@ -195,8 +195,9 @@ func readDirectives(path string) ([]directive, error) {
 			pkg = strings.TrimSpace(name)
 		}
 
-		text, ok := strings.CutPrefix(sc.Text(), "//go:generate ")
-		if !ok {
+		// go generate takes a directive followed by a space or a tab.
+		text, ok := strings.CutPrefix(sc.Text(), "//go:generate")
+		if !ok || text == "" || (text[0] != ' ' && text[0] != '\t') {
 			continue
 		}
 
@@ -204,7 +205,17 @@ func readDirectives(path string) ([]directive, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s:%d: %w", path, line, err)
 		}
-		if len(fields) == 0 || filepath.Base(fields[0]) != commandName {
+
+		// make gen_samples runs every directive, so only the expected commands may appear:
+		// volcago in the fixture sources and mockgen in the generated files.
+		want := commandName
+		if strings.HasSuffix(path, "_gen.go") {
+			want = "mockgen"
+		}
+		if len(fields) == 0 || filepath.Base(fields[0]) != want {
+			return nil, fmt.Errorf("%s:%d: only %s directives are allowed here: %q", path, line, want, text)
+		}
+		if want != commandName {
 			continue
 		}
 
@@ -393,14 +404,49 @@ func TestSplitDirective(t *testing.T) {
 	}
 }
 
-// insideAny reports whether path is in one of the directories in roots.
+// insideAny reports whether path is in one of the directories in roots, after resolving the
+// symbolic links in the part of path that exists.
 func insideAny(path string, roots []string) bool {
+	resolved, err := resolveExisting(path)
+	if err != nil {
+		return false
+	}
+
 	for _, root := range roots {
-		rel, err := filepath.Rel(root, path)
+		root, err := filepath.EvalSymlinks(root)
+		if err != nil {
+			continue
+		}
+
+		rel, err := filepath.Rel(root, resolved)
 		if err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			return true
 		}
 	}
 
 	return false
+}
+
+// resolveExisting resolves the symbolic links in the longest existing prefix of path and
+// appends the rest.
+func resolveExisting(path string) (string, error) {
+	path = filepath.Clean(path)
+
+	var rest []string
+	for {
+		resolved, err := filepath.EvalSymlinks(path)
+		if err == nil {
+			return filepath.Join(append([]string{resolved}, rest...)...), nil
+		}
+		if !os.IsNotExist(err) {
+			return "", err
+		}
+
+		parent := filepath.Dir(path)
+		if parent == path {
+			return "", err
+		}
+		rest = append([]string{filepath.Base(path)}, rest...)
+		path = parent
+	}
 }
