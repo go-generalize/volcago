@@ -212,9 +212,13 @@ if [ -e "$aside" ]; then
 		[ "$(cksum <"$aside")" = "$(cat -- "$recovery/sum")" ]; then
 		target="$(cat -- "$recovery/path" 2>/dev/null)" || target=
 		case "/$target/" in */../* | */./* | //*) target= ;; esac
+		# Without its directory, the file was removed as stale or replaced by a file at the directory.
 		if [ -n "$target" ] && in_modules "$target" && [ ! -e "$root/$target" ] && [ ! -L "$root/$target" ] &&
-			[ -d "$root/$(dirname -- "$target")" ] && ! (cd "$root" && has_symlink "$target"); then
-			link_exact "$aside" "$root/$target" || true
+			[ -d "$root/$(dirname -- "$target")" ]; then
+			if (cd "$root" && has_symlink "$target") || ! link_exact "$aside" "$root/$target"; then
+				echo "gen_samples: could not put $aside back to $target; fix that, or move it away, and run again" >&2
+				exit 1
+			fi
 		fi
 		rm -f -- "$aside"
 	else
@@ -302,10 +306,9 @@ while ! out="$(golden -validate-only -mocks-file "$mocks_list" -outputs-file "$o
 		break
 	fi
 done
-# Keep only the generated files that the directives write, and remove the mocks so that every one
-# of them must be written again.
+# Keep only the generated files that the directives write.
 generated_files "$stage" | while IFS= read -r f; do
-	if ! grep -qxF -- "$stage/$f" "$outputs_list" || grep -qxF -- "$stage/$f" "$mocks_list"; then
+	if ! grep -qxF -- "$stage/$f" "$outputs_list" && ! grep -qxF -- "$stage/$f" "$mocks_list"; then
 		rm -- "./$f"
 	fi
 done
@@ -323,6 +326,11 @@ for m in "${modules[@]}"; do
 	(cd "$m" && go generate -skip "$mockgen_directive" ./...)
 done
 golden
+# Every mock must be written again. They go only now, as the packages that volcago loaded may
+# import them; go generate does not load imports.
+while IFS= read -r f; do
+	if is_generated "$f"; then rm -- "$f"; fi
+done <"$mocks_list"
 for m in "${modules[@]}"; do
 	(cd "$m" && go generate -run "$mockgen_directive" ./...)
 done
