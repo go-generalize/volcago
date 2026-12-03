@@ -180,11 +180,6 @@ if ! flock -n 9; then
 	exit 1
 fi
 
-# Remove the empty probe files that an interrupted run left; see the hard link check below.
-for m in "${modules[@]}"; do
-	find "$root/$m" -type f -empty -name '.gen_samples-probe.[0-9]*' -exec rm -f -- {} +
-done
-
 # The script handles paths as lines and tab-separated fields, so no path under the modules may
 # contain a newline, a tab or a backslash.
 for m in "${modules[@]}"; do
@@ -203,7 +198,7 @@ scratch="$(mktemp -d "$root/.gen_samples.tmp.XXXXXX")"
 recovery="$root/.gen_samples.displaced"
 aside="$recovery/file"
 # Only this script writes there, so anything but plain files in a plain directory is foreign.
-for p in "$recovery" "$aside" "$recovery/sum" "$recovery/path"; do
+for p in "$recovery" "$aside" "$recovery/sum" "$recovery/path" "$recovery/probes"; do
 	if [ -L "$p" ] || { [ "$p" = "$recovery" ] && [ -e "$p" ] && [ ! -d "$p" ]; } ||
 		{ [ "$p" != "$recovery" ] && [ -e "$p" ] && [ ! -f "$p" ]; }; then
 		echo "gen_samples: $p is not what this script left there; move it away and run again" >&2
@@ -220,6 +215,15 @@ if [ -e "$aside" ]; then
 	fi
 fi
 mkdir -p -- "$recovery"
+
+# The hard link check below records each probe file here before it creates it. Remove the probes
+# that an interrupted run left: they are empty, at the recorded paths.
+if [ -f "$recovery/probes" ]; then
+	while IFS= read -r p; do
+		if [ -f "$p" ] && [ ! -L "$p" ] && [ ! -s "$p" ]; then rm -f -- "$p"; fi
+	done <"$recovery/probes"
+fi
+: >"$recovery/probes"
 
 cd "$root"
 
@@ -313,8 +317,6 @@ removed_files="$(
 	done
 )"
 
-: >"$scratch/.probe"
-
 # Check the working tree before changing anything: no path goes through a symlink, and every
 # file to replace is a generated file.
 while IFS= read -r f; do
@@ -368,12 +370,19 @@ while IFS= read -r f; do
 	# Publishing creates files with hard links from the scratch directory. Try one in each
 	# directory, as a file system can refuse them even on the same device.
 	if ! grep -qxF -- "$p" <<<"${probed-}"; then
-		probe="$p/.gen_samples-probe.$$"
-		if ! ln -- "$scratch/.probe" "$probe" 2>/dev/null; then
+		# The name is new to this run and is recorded before the file is created, exclusively.
+		name="$p/.gen_samples-probe.${scratch##*.}"
+		printf '%s\n' "$name" >>"$recovery/probes"
+		if ! (set -C && : >"$name") 2>/dev/null; then
+			echo "gen_samples: cannot create $name; not publishing" >&2
+			exit 1
+		fi
+		probe="$name"
+		if ! ln -- "$probe" "$scratch/.probe" 2>/dev/null; then
 			echo "gen_samples: cannot create hard links in $p; not publishing" >&2
 			exit 1
 		fi
-		rm -f -- "$probe"
+		rm -f -- "$probe" "$scratch/.probe"
 		probe=""
 		probed="${probed-}$p"$'\n'
 	fi
