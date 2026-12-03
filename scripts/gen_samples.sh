@@ -42,11 +42,16 @@ header_of() {
 generated_files() {
 	local dir="$1" m f
 	for m in "${modules[@]}"; do
+		# A file or directory that cannot be read could be a generated file.
 		find "$dir/$m" -type f -print0 | while IFS= read -r -d '' f; do
+			if [ ! -r "$f" ]; then
+				echo "gen_samples: cannot read $f" >&2
+				exit 1
+			fi
 			if is_generated "$f"; then
 				printf '%s\n' "${f#"$dir"/}"
 			fi
-		done
+		done || exit 1
 	done | sort
 }
 
@@ -139,10 +144,11 @@ if ! flock -n 9; then
 	exit 1
 fi
 
-# The script handles paths line by line, so no path under the modules may contain a newline.
+# The script handles paths as lines and tab-separated fields, so no path under the modules may
+# contain a newline, a tab or a backslash.
 for m in "${modules[@]}"; do
-	if [ -n "$(find "$root/$m" -name "*"$'\n'"*" -print -quit)" ]; then
-		echo "gen_samples: a path under $m contains a newline; rename it first" >&2
+	if [ -n "$(find "$root/$m" \( -name "*"$'\n'"*" -o -name "*"$'\t'"*" -o -name '*\\*' \) -print -quit)" ]; then
+		echo "gen_samples: a path under $m contains a newline, a tab or a backslash; rename it first" >&2
 		exit 1
 	fi
 done
