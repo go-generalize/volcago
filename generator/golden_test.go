@@ -242,8 +242,8 @@ func findDirectives(root, binDir string, roots []string) ([]directive, error) {
 
 	// make gen_samples removes what the directives do not write, so they must write the same
 	// files on every platform: every directive must be one that go generate runs, and the files
-	// that the build reads, of which the generator takes the models and their file names, must
-	// be the same everywhere. Test files do not declare models.
+	// that a build can read, of which the generator takes the models, their file names and the
+	// types that they use, must be the same everywhere. Test files do not declare models.
 	selected := make(map[string]bool, len(files))
 	for _, path := range files {
 		selected[path] = true
@@ -263,7 +263,7 @@ func findDirectives(root, binDir string, roots []string) ([]directive, error) {
 		if directive && !selected[path] {
 			return fmt.Errorf("%s: go generate ./... does not read this file here (build constraints, or a name or directory that it skips); move the directive", path)
 		}
-		if directive || (built(root, path) && !strings.HasSuffix(path, "_test.go")) {
+		if directive || !strings.HasSuffix(path, "_test.go") {
 			return checkPortable(path, src)
 		}
 
@@ -293,22 +293,6 @@ func findDirectives(root, binDir string, roots []string) ([]directive, error) {
 	}
 
 	return directives, nil
-}
-
-// built reports whether the build can read the Go file path under root: no element of its path
-// below root starts with "." or "_" or is testdata.
-func built(root, path string) bool {
-	rel, err := filepath.Rel(root, path)
-	if err != nil {
-		return false
-	}
-	for _, e := range strings.Split(filepath.ToSlash(rel), "/") {
-		if strings.HasPrefix(e, ".") || strings.HasPrefix(e, "_") || e == "testdata" {
-			return false
-		}
-	}
-
-	return true
 }
 
 // checkPortable fails if some platform or build tags would leave the Go file path, with the
