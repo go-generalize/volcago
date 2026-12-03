@@ -3,6 +3,10 @@ TEST_OPT ?=
 MOCKGEN_VERSION := v0.6.0
 GOLANGCI_LINT_VERSION := v2.15.0
 
+# Modules with Firestore code. They are separate so that the root module,
+# which users install, does not require the Firestore SDK.
+SUB_MODULES := examples generator/testfiles
+
 BIN := $(CURDIR)/bin
 export PATH := $(BIN):$(PATH)
 
@@ -19,6 +23,7 @@ bootstrap_golangci_lint:
 .PHONY: test
 test:
 	go test ./... -v $(TEST_OPT)
+	for m in $(SUB_MODULES); do (cd $$m && go test ./... -v $(TEST_OPT)) || exit 1; done
 
 .PHONY: code_clean
 code_clean:
@@ -37,5 +42,5 @@ build:
 
 .PHONY: gen_samples
 gen_samples: build bootstrap
-	go generate ./examples
+	cd examples && go generate .
 	go test ./generator
