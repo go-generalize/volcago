@@ -42,6 +42,7 @@ The emulator tests do not clean up their data. Restart the emulator before runni
 ## Rules
 
 - Never edit `*_gen.go` or files under `mock/` by hand. Change the templates or the generator, then run `make gen_samples` and commit the regenerated files together with the change. CI fails when the committed output differs from a fresh `make gen_samples`.
+- A package in `examples` or `generator/testfiles` must load without its generated files and mocks: `make gen_samples` regenerates from the handwritten files only.
 - The `//go:generate volcago ...` directives in `examples` and `generator/testfiles` define what is generated. `TestGolden` (`generator/golden_test.go`) renders each of them and fails when a file is out of date or no directive produces it. To add a case, add a directive and run `make gen_samples`.
 - Keep changes to the generated code intentional. A refactoring of the generator must leave `make gen_samples` without a diff. A change to the generated code needs a test under `generator/testfiles/auto/tests` or `generator/testfiles/not_auto/tests` that shows the new behavior.
 - The CLI flags, the generated API and the `generator` and `pkg` packages are public. Breaking changes go to v2 only.
