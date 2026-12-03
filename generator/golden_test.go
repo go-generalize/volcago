@@ -233,21 +233,36 @@ func writePaths(t *testing.T, file string, paths []string) {
 // findDirectives returns the `//go:generate` directives in the Go files that `go generate ./...`,
 // run in root, reads.
 func findDirectives(root, binDir string, roots []string) ([]directive, error) {
-	files, ignored, err := generateFiles(root)
+	files, err := generateFiles(root)
 	if err != nil {
 		return nil, err
 	}
 
-	// make gen_samples removes what the directives do not write, so a directive must not depend on
-	// the platform or the build tags of the run.
-	for _, path := range ignored {
+	// make gen_samples removes what the directives do not write, so every directive must be one
+	// that go generate runs, on any platform and with any build tags.
+	selected := make(map[string]bool, len(files))
+	for _, path := range files {
+		selected[path] = true
+	}
+	err = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if selected[path] || !d.Type().IsRegular() || !strings.HasSuffix(path, ".go") {
+			return nil
+		}
 		src, err := os.ReadFile(path)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if hasGenerateDirective(src) {
-			return nil, fmt.Errorf("%s: go:generate in a file that build constraints exclude here; move it to a file without them", path)
+			return fmt.Errorf("%s: go generate ./... does not read this file here (build constraints, or a name or directory that it skips); move the directive", path)
 		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	var directives []directive
@@ -285,39 +300,35 @@ func hasGenerateDirective(src []byte) bool {
 }
 
 // generateFiles returns the Go files that `go generate ./...`, run in root, reads: the files of the
-// packages that go list selects, with the generate build tag that go generate sets. It also
-// returns the Go files that build constraints leave out.
-func generateFiles(root string) (files, ignored []string, err error) {
+// packages that go list selects, with the generate build tag that go generate sets.
+func generateFiles(root string) ([]string, error) {
 	var stdout, stderr bytes.Buffer
-	cmd := exec.Command("go", "list", "-e", "-tags=generate", "-json=Dir,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles,IgnoredGoFiles", "./...")
+	cmd := exec.Command("go", "list", "-e", "-tags=generate", "-json=Dir,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles", "./...")
 	cmd.Dir = root
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
-		return nil, nil, fmt.Errorf("go list in %s: %w: %s", root, err, stderr.String())
+		return nil, fmt.Errorf("go list in %s: %w: %s", root, err, stderr.String())
 	}
 
+	var files []string
 	for dec := json.NewDecoder(&stdout); ; {
 		var pkg struct {
 			Dir                                          string
 			GoFiles, CgoFiles, TestGoFiles, XTestGoFiles []string
-			IgnoredGoFiles                               []string
 		}
 		if err := dec.Decode(&pkg); err == io.EOF {
 			break
 		} else if err != nil {
-			return nil, nil, fmt.Errorf("go list in %s: %w", root, err)
+			return nil, fmt.Errorf("go list in %s: %w", root, err)
 		}
 		for _, names := range [][]string{pkg.GoFiles, pkg.CgoFiles, pkg.TestGoFiles, pkg.XTestGoFiles} {
 			for _, name := range names {
 				files = append(files, filepath.Join(pkg.Dir, name))
 			}
 		}
-		for _, name := range pkg.IgnoredGoFiles {
-			ignored = append(ignored, filepath.Join(pkg.Dir, name))
-		}
 	}
 
-	return files, ignored, nil
+	return files, nil
 }
 
 func readDirectives(path, binDir string, roots []string) ([]directive, error) {
