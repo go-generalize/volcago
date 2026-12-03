@@ -207,7 +207,8 @@ func TestGolden(t *testing.T) {
 
 // checkPathChars rejects a path that make gen_samples cannot pass on, one path per line.
 func checkPathChars(path string) error {
-	if i := strings.IndexFunc(path, func(r rune) bool { return r < 0x20 || r == 0x7f || r == '\\' }); i >= 0 {
+	// On Windows, a backslash is the separator; make gen_samples does not run there.
+	if i := strings.IndexFunc(filepath.ToSlash(path), func(r rune) bool { return r < 0x20 || r == 0x7f || r == '\\' }); i >= 0 {
 		return fmt.Errorf("%q contains a control character or a backslash", path)
 	}
 
@@ -895,7 +896,11 @@ func TestFindGeneratedFilesLongLine(t *testing.T) {
 }
 
 func TestCheckPathChars(t *testing.T) {
-	for _, path := range []string{"a\nb/x_gen.go", "a\tb.go", `a\b.go`, "a\rb.go", "a\x7fb.go"} {
+	bad := []string{"a\nb/x_gen.go", "a\tb.go", "a\rb.go", "a\x7fb.go"}
+	if filepath.Separator == '/' {
+		bad = append(bad, `a\b.go`)
+	}
+	for _, path := range bad {
 		if checkPathChars(path) == nil {
 			t.Errorf("checkPathChars(%q) = nil, want an error", path)
 		}
