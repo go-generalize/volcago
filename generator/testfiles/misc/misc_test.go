@@ -21,10 +21,21 @@ type Meta struct {
 }
 
 type article struct {
-	User      user   `json:"user"      firestore:"user"`
-	Page      string `json:"page"      firestore:"page"`
-	Published bool   `json:"published" firestore:"published"`
+	User      user    `json:"user"      firestore:"user"`
+	Page      string  `json:"page"      firestore:"page"`
+	Published bool    `json:"published" firestore:"published"`
+	Subtitle  *string `json:"subtitle"  firestore:"subtitle"`
+	Editor    *editor `json:"editor"    firestore:"editor"`
 	Meta
+}
+
+type editor struct {
+	Name    string   `json:"name"    firestore:"name"`
+	Profile *profile `json:"profile" firestore:"profile"`
+}
+
+type profile struct {
+	Bio string `json:"bio" firestore:"bio"`
 }
 
 type user struct {
@@ -44,6 +55,8 @@ type articleUpdateParam struct {
 	User      interface{}
 	Page      interface{}
 	Published interface{}
+	Subtitle  interface{}
+	Editor    interface{}
 	CreatedAt interface{}
 	CreatedBy interface{}
 	UpdatedAt interface{}
@@ -106,6 +119,42 @@ func Test_updateBuilder(t *testing.T) {
 				"CreatedBy":           {FieldPath: firestore.FieldPath{"createdBy"}, Value: "operator"},
 				"UpdatedAt":           {FieldPath: firestore.FieldPath{"updatedAt"}, Value: unix},
 				"Version":             {FieldPath: firestore.FieldPath{"version"}, Value: 1},
+			},
+		},
+		{
+			name: "omitted pointer fields are not updated",
+			args: args{
+				v: article{},
+				param: &articleUpdateParam{
+					Page: "section",
+				},
+			},
+			want: map[string]firestore.Update{
+				"Page": {FieldPath: firestore.FieldPath{"page"}, Value: "section"},
+			},
+		},
+		{
+			name: "pointer to struct is updated field by field",
+			args: args{
+				v: article{},
+				param: &articleUpdateParam{
+					Editor: &editor{Name: "jane"},
+				},
+			},
+			want: map[string]firestore.Update{
+				"editor.Name": {FieldPath: firestore.FieldPath{"editor", "name"}, Value: "jane"},
+			},
+		},
+		{
+			name: "pointer to non-struct",
+			args: args{
+				v: article{},
+				param: &articleUpdateParam{
+					Subtitle: &occupation,
+				},
+			},
+			want: map[string]firestore.Update{
+				"Subtitle": {FieldPath: firestore.FieldPath{"subtitle"}, Value: &occupation},
 			},
 		},
 	}
@@ -227,6 +276,9 @@ func Test_tagMap(t *testing.T) {
 				"user.Name":           "user.name",
 				"user.address.LatLng": "user.address.LatLng",
 				"user.Occupation":     "user.occupation",
+				"Subtitle":            "subtitle",
+				"editor.Name":         "editor.name",
+				"editor.profile.Bio":  "editor.profile.bio",
 			},
 		},
 	}

@@ -21,6 +21,20 @@ func isReservedType(value reflect.Value) bool {
 	return false
 }
 
+// isNil reports whether v holds no value, including a typed nil pointer.
+func isNil(v reflect.Value) bool {
+	for v.Kind() == reflect.Interface || v.Kind() == reflect.Ptr {
+		if v.IsNil() {
+			return true
+		}
+		if v.Kind() == reflect.Ptr {
+			return false
+		}
+		v = v.Elem()
+	}
+	return false
+}
+
 func updater(v, param interface{}) []firestore.Update {
 	updates := make([]firestore.Update, 0)
 	for _, update := range updateBuilder(v, param) {
@@ -53,14 +67,9 @@ func tagMap(v interface{}) map[string]string {
 			tag = strings.Split(firestoreTag, ",")[0]
 		}
 		if fv.Kind() == reflect.Ptr {
-			ptrType := reflect.PointerTo(fv.Type()).Elem()
-			fv = reflect.New(ptrType.Elem())
+			fv = reflect.New(fv.Type().Elem())
 		}
-		switch fv.Kind() {
-		case reflect.Struct:
-			if isReservedType(fv) {
-				break
-			}
+		if reflect.Indirect(fv).Kind() == reflect.Struct && !isReservedType(fv) {
 			for key, value := range tagMap(fv.Interface()) {
 				compositeKey := strings.Join([]string{tag, key}, ".")
 				if _, ok := tags[compositeKey]; ok {
@@ -109,16 +118,16 @@ func updateBuilder(v, param interface{}) map[string]firestore.Update {
 		}
 
 		pfv := pv.FieldByName(ft.Name)
-		if fv.Kind() == reflect.Ptr {
-			ptrType := reflect.PointerTo(fv.Type()).Elem()
-			fv = reflect.New(ptrType.Elem())
+		if pfv.Interface() == nil && !isReservedType(fv) &&
+			fv.Kind() == reflect.Ptr && fv.Type().Elem().Kind() == reflect.Struct {
+			pfv.Set(reflect.New(fv.Type().Elem()))
 		}
-		switch fv.Kind() {
-		case reflect.Struct:
-			if isReservedType(fv) {
-				break
-			}
-			if pfv.Interface() == nil {
+
+		if fv.Kind() == reflect.Ptr {
+			fv = reflect.New(fv.Type().Elem())
+		}
+		if reflect.Indirect(fv).Kind() == reflect.Struct && !isReservedType(fv) {
+			if isNil(pfv) {
 				continue
 			}
 			for key, update := range updateBuilder(fv.Interface(), pfv.Interface()) {
