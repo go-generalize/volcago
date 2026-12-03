@@ -82,12 +82,15 @@ in_modules_root() {
 # the working tree, as "path<TAB>checksum<TAB>kind". The kind is "generated" for the generated
 # files under the modules and "input" for every other file. One scan gives both, so they agree.
 fingerprint() {
-	printf 'HEAD\t%s\t-\n' "$(git rev-parse HEAD)"
+	local head
+	head="$(git rev-parse HEAD)" || return 1
+	printf 'HEAD\t%s\t-\n' "$head"
+	# Every scan must succeed, or files would be missing from the record.
 	{
-		git ls-files -z --cached --others --exclude-standard | tr '\0' '\n'
+		git ls-files -z --cached --others --exclude-standard | tr '\0' '\n' || exit 1
 		# Go reads ignored files too: a model in an ignored directory, a go.mod, an embedded file.
-		git ls-files -z --others --ignored --exclude-standard -- "${modules[@]}" | tr '\0' '\n'
-		generated_files "$root"
+		git ls-files -z --others --ignored --exclude-standard -- "${modules[@]}" | tr '\0' '\n' || exit 1
+		generated_files "$root" || exit 1
 	} | sort -u | while IFS= read -r f; do
 		if [ -f "$f" ]; then
 			sum="$(cksum <"$f")" || exit 1
@@ -638,12 +641,19 @@ while IFS= read -r f; do
 	# Remove the directories that this leaves empty, up to the module, but not those that new
 	# files go into: they keep their permissions.
 	d="$(dirname -- "$f")"
-	while ! in_modules_root "$d" && ! grep -qxF -- "$d" <<<"$new_dirs" && rmdir -- "$d" 2>/dev/null; do
+	while ! in_modules_root "$d" && ! grep -qxF -- "$d" <<<"$new_dirs" && ! has_symlink "$d" &&
+		rmdir -- "$d" 2>/dev/null; do
 		d="$(dirname -- "$d")"
 	done
 done <<<"$removal_order"
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
+	# Check the path again before anything is created or removed on it.
+	same_head
+	if has_symlink "$f"; then
+		echo "gen_samples: $f goes through a symbolic link now; run make gen_samples again" >&2
+		exit 1
+	fi
 	mkdir -p "$(dirname -- "$f")"
 	# A file that was there is moved aside and checked first. The new file is created with a hard
 	# link, which fails if anything appeared at the path meanwhile.
