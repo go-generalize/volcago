@@ -67,22 +67,29 @@ mock_destinations() {
 	done | sort -u
 }
 
-# fingerprint [inputs]: the commit and the content of every input and generated file of the
-# working tree, or with "inputs", of every input only.
+# fingerprint [inputs]: the commit and, one line per path, the content of every input and
+# generated file of the working tree, or with "inputs", of every file that is not generated.
 fingerprint() {
-	git rev-parse HEAD
+	printf 'HEAD\t%s\n' "$(git rev-parse HEAD)"
 	{
 		git ls-files --cached --others --exclude-standard
 		[ "${1-}" = inputs ] || generated_files "$root"
 	} | sort -u | while IFS= read -r f; do
-		if [ "${1-}" = inputs ] && { is_generated "$f" || [ -e "$backup/files/$f" ]; }; then
+		if [ "${1-}" = inputs ] && is_generated "$f"; then
 			continue
 		elif [ -f "$f" ]; then
-			printf '%s %s\n' "$(cksum <"$f")" "$f"
+			printf '%s\t%s\n' "$f" "$(cksum <"$f")"
 		else
-			printf 'missing %s\n' "$f"
+			printf '%s\tmissing\n' "$f"
 		fi
 	done
+}
+
+# without_outputs: the fingerprint lines on stdin, without the paths that this run writes or
+# removes.
+without_outputs() {
+	awk -F '\t' 'NR == FNR { out[$0] = 1; next } !($1 in out)' \
+		<(printf '%s\n' "$new_files" "$removed_files") -
 }
 
 # matches PATH EXPECTED: whether PATH has the content of the file EXPECTED, or both are absent.
@@ -158,32 +165,65 @@ on_exit() {
 	fi
 	[ -n "$backup" ] && rm -rf -- "$backup"
 	[ -n "$stage" ] && rm -rf -- "$stage"
-	[ -n "$lock" ] && rmdir -- "$lock" 2>/dev/null
+	if [ -n "$lock" ]; then
+		rmdir -- "$lock/recovering" 2>/dev/null
+		# The lock stays while it holds a backup that could not be restored.
+		if [ ! -e "$lock/backup" ]; then
+			rm -f -- "$lock/pid" "$lock/root"
+			rmdir -- "$lock"
+		fi
+	fi
 }
 trap on_exit EXIT
 trap 'exit 130' INT TERM
 
-# One run at a time per checkout. The lock directory also holds the backup, so that a run that
-# was killed while publishing can be undone with --recover.
-lock_path="$(cd "$root" && git rev-parse --path-format=absolute --git-common-dir)/volcago-gen-samples.lock"
+# One run at a time per checkout. The lock directory, in the git directory of this worktree,
+# records the process and the checkout, and holds the backup, so that a run that was killed while
+# publishing can be undone with --recover.
+lock_path="$(cd "$root" && git rev-parse --path-format=absolute --git-dir)/volcago-gen-samples.lock"
+
+# lock_owner_alive: whether the process that holds the lock is running.
+lock_owner_alive() {
+	local pid
+	pid="$(cat -- "$lock_path/pid" 2>/dev/null)" || return 1
+	[ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
 if [ "${1-}" = --recover ]; then
 	if [ ! -f "$lock_path/backup/.journal" ]; then
 		echo "gen_samples: no interrupted publishing to recover" >&2
 		exit 1
 	fi
+	if lock_owner_alive; then
+		echo "gen_samples: the run that holds $lock_path is still running" >&2
+		exit 1
+	fi
+	if [ "$(cat -- "$lock_path/root" 2>/dev/null)" != "$root" ]; then
+		echo "gen_samples: $lock_path belongs to another checkout" >&2
+		exit 1
+	fi
+	if ! mkdir -- "$lock_path/recovering" 2>/dev/null; then
+		echo "gen_samples: another recovery is in progress" >&2
+		exit 1
+	fi
 	lock="$lock_path"
+	printf '%s\n' "$$" >"$lock/pid"
 	backup="$lock/backup"
 	exit 0 # on_exit restores the working tree.
 fi
 if ! mkdir -- "$lock_path" 2>/dev/null; then
-	if [ -f "$lock_path/backup/.journal" ]; then
+	if lock_owner_alive; then
+		echo "gen_samples: another run is in progress" >&2
+	elif [ -f "$lock_path/backup/.journal" ]; then
 		echo "gen_samples: a run was interrupted while publishing; run $0 --recover to restore the working tree" >&2
 	else
-		echo "gen_samples: another run holds $lock_path; remove it if no run is in progress" >&2
+		echo "gen_samples: a run left $lock_path behind; remove it if no run is in progress" >&2
 	fi
 	exit 1
 fi
 lock="$lock_path"
+printf '%s\n' "$$" >"$lock/pid"
+printf '%s\n' "$root" >"$lock/root"
 
 # Record the working tree as it is now. Publishing compares against this state, and the backup
 # holds every generated file as it was.
@@ -293,7 +333,7 @@ while IFS= read -r f; do
 done <<<"$new_files"
 
 # The published files come from the inputs that were copied. Undo them if an input changed.
-if [ "$(fingerprint inputs)" != "$baseline_inputs" ]; then
+if [ "$(fingerprint inputs | without_outputs)" != "$(without_outputs <<<"$baseline_inputs")" ]; then
 	echo "gen_samples: an input changed while publishing" >&2
 	exit 1
 fi
