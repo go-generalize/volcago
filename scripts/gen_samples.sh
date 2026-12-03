@@ -78,6 +78,13 @@ has_symlink() {
 	return 1
 }
 
+# device PATH: the file system of PATH, or of its nearest existing parent.
+device() {
+	local p="$1"
+	while [ ! -e "$p" ]; do p="$(dirname -- "$p")"; done
+	stat -c '%d' -- "$p" 2>/dev/null || stat -f '%d' -- "$p"
+}
+
 # file_mode FILE: the permission bits of FILE, for chmod.
 file_mode() {
 	stat -c '%a' -- "$1" 2>/dev/null || stat -f '%Lp' -- "$1"
@@ -215,22 +222,45 @@ while IFS= read -r f; do
 		echo "gen_samples: $f exists and is not a generated file; not publishing" >&2
 		exit 1
 	fi
-done <<<"$new_files"$'\n'"$removed_files"
-
-# owned PATH: checks, right before PATH is changed, that no component of it is a symbolic link and
-# that it is absent or a generated file.
-owned() {
-	if has_symlink "$1" || { { [ -e "$1" ] || [ -L "$1" ]; } && ! is_generated "$1"; }; then
-		echo "gen_samples: $1 changed during the run; run make gen_samples again" >&2
+	# Files are moved into place from the scratch directory, which needs one file system.
+	if [ "$(device "$f")" != "$(device "$scratch")" ]; then
+		echo "gen_samples: $f is on another file system than $scratch; not publishing" >&2
 		exit 1
 	fi
+done <<<"$new_files"$'\n'"$removed_files"
+
+# displace PATH: moves the file at PATH aside, to "$aside", and checks that it is the file that
+# was there when the run started. Otherwise it puts the file back, or keeps it in a conflict
+# directory if something else took its place meanwhile, and stops.
+aside="$scratch/.displaced"
+displace() {
+	local f="$1" want keep
+	if has_symlink "$f"; then
+		echo "gen_samples: $f goes through a symbolic link now; run make gen_samples again" >&2
+		exit 1
+	fi
+	mv -- "$f" "$aside"
+	want="$(awk -F '\t' -v p="$f" '$1 == p { print $2 }' <<<"$baseline")"
+	if [ ! -L "$aside" ] && [ -f "$aside" ] && [ "$(cksum <"$aside")" = "$want" ]; then
+		return 0
+	fi
+	if ln -- "$aside" "$f" 2>/dev/null; then
+		rm -f -- "$aside"
+	else
+		keep="$root/.gen_samples.conflict.$$/$f"
+		mkdir -p -- "$(dirname -- "$keep")"
+		mv -- "$aside" "$keep"
+		echo "gen_samples: the file that was at $f is kept in $keep" >&2
+	fi
+	echo "gen_samples: $f changed during the run; run make gen_samples again" >&2
+	exit 1
 }
 
 # Publish: prepare every file in the scratch directory, remove the files that are no longer
 # generated, then move the prepared files into place, so that no file is left half written. An
-# existing file keeps its mode. A file that was absent is created with a hard link, which fails if
-# anything appeared there meanwhile. Removing first, and mocks before the files whose directives
-# name them, lets a run after an interruption find the files that are left to remove.
+# existing file keeps its mode. Every change checks its target against the state at the start of
+# the run. Removing first, and mocks before the files whose directives name them, lets a run after
+# an interruption find the files that are left to remove.
 publishing=1
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
@@ -245,24 +275,24 @@ done <<<"$new_files"
 for header in "$mockgen_header" "$volcago_header"; do
 	while IFS= read -r f; do
 		if [ -n "$f" ] && [ "$(head -n 1 -- "$f")" = "$header" ]; then
-			owned "$f"
-			rm -f -- "$f"
+			displace "$f"
+			rm -f -- "$aside"
 		fi
 	done <<<"$removed_files"
 done
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	mkdir -p "$(dirname -- "$f")"
+	# A file that was there is moved aside and checked first. The new file is created with a hard
+	# link, which fails if anything appeared at the path meanwhile.
 	if [ -e "$f" ] || [ -L "$f" ]; then
-		owned "$f"
-		mv -f -- "$scratch/$f" "$f"
-	else
-		if has_symlink "$f" || ! ln -- "$scratch/$f" "$f"; then
-			echo "gen_samples: could not create $f; run make gen_samples again" >&2
-			exit 1
-		fi
-		rm -f -- "$scratch/$f"
+		displace "$f"
 	fi
+	if has_symlink "$f" || ! ln -- "$scratch/$f" "$f"; then
+		echo "gen_samples: could not create $f; run make gen_samples again" >&2
+		exit 1
+	fi
+	rm -f -- "$scratch/$f" "$aside"
 done <<<"$new_files"
 
 # The published files come from the inputs that were copied.
