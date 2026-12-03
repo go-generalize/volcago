@@ -541,6 +541,11 @@ displace() {
 		echo "gen_samples: $f goes through a symbolic link now; run make gen_samples again" >&2
 		exit 1
 	fi
+	# Only a generated file is moved; anything else that took its place stays where it is.
+	if ! is_generated "$f"; then
+		echo "gen_samples: $f changed during the run; run make gen_samples again" >&2
+		exit 1
+	fi
 	want="$(awk -F '\t' -v p="$f" '$1 == p { print $2 }' <<<"$baseline")"
 	record sum "$want"
 	record path "$f"
@@ -548,7 +553,9 @@ displace() {
 	if [ ! -L "$aside" ] && [ -f "$aside" ] && [ "$(cksum <"$aside")" = "$want" ]; then
 		return 0
 	fi
-	if link_exact "$aside" "$f"; then
+	# Put it back without replacing anything that appeared at the path meanwhile.
+	if { [ -d "$aside" ] && [ ! -L "$aside" ] && mv -n -- "$aside" "$f" && [ ! -e "$aside" ]; } ||
+		link_exact "$aside" "$f"; then
 		rm -f -- "$aside"
 	else
 		keep="$root/.gen_samples.conflict.$$/$f"
@@ -594,13 +601,27 @@ if [ "$(fingerprint)" != "$baseline" ]; then
 	exit 1
 fi
 publishing=1
+# The directories that new files go into.
+new_dirs="$(
+	while IFS= read -r f; do
+		[ -n "$f" ] || continue
+		d="$(dirname -- "$f")"
+		while [ "$d" != . ]; do
+			printf '%s\n' "$d"
+			d="$(dirname -- "$d")"
+		done
+	done <<<"$new_files" | sort -u
+)"
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	displace "$f"
 	rm -f -- "$aside"
-	# Remove the directories that this leaves empty, up to the module.
+	# Remove the directories that this leaves empty, up to the module, but not those that new
+	# files go into: they keep their permissions.
 	d="$(dirname -- "$f")"
-	while ! in_modules_root "$d" && rmdir -- "$d" 2>/dev/null; do d="$(dirname -- "$d")"; done
+	while ! in_modules_root "$d" && ! grep -qxF -- "$d" <<<"$new_dirs" && rmdir -- "$d" 2>/dev/null; do
+		d="$(dirname -- "$d")"
+	done
 done <<<"$removal_order"
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
