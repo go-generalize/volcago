@@ -471,12 +471,20 @@ while IFS= read -r f; do
 		p="$(dirname -- "$p")"
 	done
 	# A file system that ignores case finds a directory under another spelling, which publishing
-	# would then write into. Each directory on the path must have the exact name.
+	# would then write into. Each directory on the path must have the exact name, or the directory
+	# under the other spelling must go: it holds only files that are removed, which takes it away.
 	d="$(dirname -- "$f")"
 	while [ "$d" != . ] && ! grep -qxF -- "$d" <<<"${spelled-}"; do
 		if [ -d "$d" ] && ! ls -a -- "$(dirname -- "$d")" | grep -qxF -- "$(basename -- "$d")"; then
-			echo "gen_samples: $d exists under another spelling; rename it first" >&2
-			exit 1
+			old="$(dirname -- "$d")/$(ls -a -- "$(dirname -- "$d")" | grep -ixF -- "$(basename -- "$d")" | head -n 1)"
+			old="${old#./}"
+			if [ "$old" = "$(dirname -- "$d")/" ] || [ -L "$old" ] ||
+				[ -n "$(find "$old" ! -type d ! -type f -print -quit)" ] ||
+				[ -n "$(find "$old" -type d -empty -print -quit)" ] ||
+				find "$old" -type f | grep -vxF -f <(printf '%s\n' "$removed_files") -q; then
+				echo "gen_samples: $d exists as $old, which holds other files; rename it first" >&2
+				exit 1
+			fi
 		fi
 		spelled="${spelled-}$d"$'\n'
 		d="$(dirname -- "$d")"
