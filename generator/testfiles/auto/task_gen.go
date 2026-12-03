@@ -236,6 +236,7 @@ type TaskSearchParam struct {
 			Name *QueryChainer
 		}
 	}
+	Memo *QueryChainer
 
 	CursorKey   string
 	CursorLimit int
@@ -271,6 +272,7 @@ type TaskUpdateParam struct {
 			Name interface{}
 		}
 	}
+	Memo interface{}
 }
 
 // Search - search documents
@@ -1323,6 +1325,29 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 					continue
 				}
 				filters.Add(TaskIndexLabelNestedRefSubTask_NestedRefSubSubTask_NameEqual, value)
+			}
+		}
+	}
+	if param.Memo != nil {
+		for _, chain := range param.Memo.QueryGroup {
+			query = query.Where("memo", chain.Operator, chain.Value)
+		}
+		if direction := param.Memo.OrderByDirection; direction > 0 {
+			query = query.OrderBy("memo", direction)
+			query = param.Memo.BuildCursorQuery(query)
+		}
+		value, ok := param.Memo.Filter.Value.(string)
+		for _, filter := range param.Memo.Filter.FilterTypes {
+			switch filter {
+			// Treat `Add` or otherwise as `Equal`.
+			case FilterTypeAdd:
+				fallthrough
+			default:
+				if !ok {
+					filters.AddSomething(TaskIndexLabelMemoEqual, param.Memo.Filter.Value)
+					continue
+				}
+				filters.Add(TaskIndexLabelMemoEqual, value)
 			}
 		}
 	}
