@@ -314,7 +314,7 @@ func checkPortable(path string, src []byte) error {
 		}
 	}
 	for _, imp := range f.Imports {
-		if imp.Path.Value == `"C"` {
+		if path, err := strconv.Unquote(imp.Path.Value); err != nil || path == "C" {
 			portable = false
 		}
 	}
