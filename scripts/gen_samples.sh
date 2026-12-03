@@ -67,14 +67,17 @@ mock_destinations() {
 	done | sort -u
 }
 
-# fingerprint: the commit and the content of every input and generated file of the working tree.
+# fingerprint [inputs]: the commit and the content of every input and generated file of the
+# working tree, or with "inputs", of every input only.
 fingerprint() {
 	git rev-parse HEAD
 	{
 		git ls-files --cached --others --exclude-standard
-		generated_files "$root"
+		[ "${1-}" = inputs ] || generated_files "$root"
 	} | sort -u | while IFS= read -r f; do
-		if [ -f "$f" ]; then
+		if [ "${1-}" = inputs ] && { is_generated "$f" || [ -e "$backup/files/$f" ]; }; then
+			continue
+		elif [ -f "$f" ]; then
 			printf '%s %s\n' "$(cksum <"$f")" "$f"
 		else
 			printf 'missing %s\n' "$f"
@@ -114,8 +117,12 @@ restore() {
 
 	echo "gen_samples: publishing did not finish; restoring the working tree" >&2
 	while IFS= read -r f; do
-		# Restore a path only if it still holds what this run left there.
-		if ! matches "$f" "$stage/$f"; then
+		# Restore a path only if it still holds what this run left there. A path that already holds
+		# the original was not changed yet.
+		if matches "$f" "$backup/files/$f"; then
+			continue
+		fi
+		if ! matches "$f" "$backup/new/$f"; then
 			echo "gen_samples: $f changed during the run; not restoring it" >&2
 			failed=1
 			continue
@@ -151,15 +158,29 @@ on_exit() {
 	fi
 	[ -n "$backup" ] && rm -rf -- "$backup"
 	[ -n "$stage" ] && rm -rf -- "$stage"
-	[ -n "$lock" ] && rmdir -- "$lock"
+	[ -n "$lock" ] && rmdir -- "$lock" 2>/dev/null
 }
 trap on_exit EXIT
 trap 'exit 130' INT TERM
 
-# One run at a time per checkout.
+# One run at a time per checkout. The lock directory also holds the backup, so that a run that
+# was killed while publishing can be undone with --recover.
 lock_path="$(cd "$root" && git rev-parse --path-format=absolute --git-common-dir)/volcago-gen-samples.lock"
+if [ "${1-}" = --recover ]; then
+	if [ ! -f "$lock_path/backup/.journal" ]; then
+		echo "gen_samples: no interrupted publishing to recover" >&2
+		exit 1
+	fi
+	lock="$lock_path"
+	backup="$lock/backup"
+	exit 0 # on_exit restores the working tree.
+fi
 if ! mkdir -- "$lock_path" 2>/dev/null; then
-	echo "gen_samples: another run holds $lock_path; remove it if no run is in progress" >&2
+	if [ -f "$lock_path/backup/.journal" ]; then
+		echo "gen_samples: a run was interrupted while publishing; run $0 --recover to restore the working tree" >&2
+	else
+		echo "gen_samples: another run holds $lock_path; remove it if no run is in progress" >&2
+	fi
 	exit 1
 fi
 lock="$lock_path"
@@ -167,10 +188,11 @@ lock="$lock_path"
 # Record the working tree as it is now. Publishing compares against this state, and the backup
 # holds every generated file as it was.
 cd "$root"
+backup="$lock/backup"
+mkdir -p "$backup/files" "$backup/new"
 baseline="$(fingerprint)"
+baseline_inputs="$(fingerprint inputs)"
 owned_mocks="$(mock_destinations)"
-backup="$(mktemp -d)"
-mkdir -p "$backup/files"
 generated_files "$root" | while IFS= read -r f; do
 	mkdir -p "$backup/files/$(dirname -- "$f")"
 	cp -p -- "$f" "$backup/files/$f"
@@ -264,8 +286,15 @@ while IFS= read -r f; do
 		echo "gen_samples: $f changed during the run" >&2
 		exit 1
 	fi
+	mkdir -p "$backup/new/$(dirname -- "$f")"
+	cp -- "$stage/$f" "$backup/new/$f"
 	printf '%s\n' "$f" >>"$backup/.journal"
 	mv -f -- "$tmp" "$f"
 done <<<"$new_files"
 
+# The published files come from the inputs that were copied. Undo them if an input changed.
+if [ "$(fingerprint inputs)" != "$baseline_inputs" ]; then
+	echo "gen_samples: an input changed while publishing" >&2
+	exit 1
+fi
 published=true
