@@ -142,6 +142,17 @@ link_exact() {
 	return 1
 }
 
+# probe_dir DIR: stops unless a file can be created in DIR and removed again. The name is new to
+# this run and is recorded before the file is created, exclusively.
+probe_dir() {
+	local name="$1/.gen_samples-probe.${scratch##*.}"
+	printf '%s\n' "$name" >>"$recovery/probes"
+	if ! (set -C && : >"$name") 2>/dev/null || ! rm -f -- "$name" 2>/dev/null || [ -e "$name" ]; then
+		echo "gen_samples: cannot create and remove files in $1; not publishing" >&2
+		exit 1
+	fi
+}
+
 # device PATH: the file system of PATH, or of its nearest existing parent.
 device() {
 	local p="$1"
@@ -386,6 +397,9 @@ while IFS= read -r f; do
 					echo "gen_samples: $g cannot be removed; not publishing" >&2
 					exit 1
 				fi
+				# An immutable or append-only directory cannot have entries added or removed, nor
+				# be removed.
+				probe_dir "$g"
 			elif ! grep -qxF -- "$g" <<<"$removed_files"; then
 				echo "gen_samples: $f is a directory with other files; not publishing" >&2
 				exit 1
