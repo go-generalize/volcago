@@ -27,8 +27,15 @@ git() {
 is_generated() {
 	local first
 	[ -f "$1" ] && [ ! -L "$1" ] || return 1
-	first="$(head -n 1 -- "$1" 2>/dev/null)" || return 1
+	first="$(header_of "$1")"
 	[ "$first" = "$volcago_header" ] || [ "$first" = "$mockgen_header" ]
+}
+
+# header_of FILE: the first line of FILE, without a carriage return at its end.
+header_of() {
+	local first
+	first="$(head -n 1 -- "$1" 2>/dev/null)" || return 0
+	printf '%s' "${first%$'\r'}"
 }
 
 # generated_files DIR: the generated files, of any name, under the modules in DIR, relative to DIR.
@@ -268,6 +275,14 @@ while IFS= read -r f; do
 		fi
 		p="$(dirname -- "$p")"
 	done
+	# Publishing changes the directory that holds the path, or creates it in the nearest one that
+	# exists.
+	p="$(dirname -- "$f")"
+	while [ ! -e "$p" ]; do p="$(dirname -- "$p")"; done
+	if [ ! -w "$p" ] || [ ! -x "$p" ]; then
+		echo "gen_samples: $p is not writable; not publishing" >&2
+		exit 1
+	fi
 	# Files are moved into place from the scratch directory, which needs one file system.
 	if [ "$(device "$f")" != "$(device "$scratch")" ]; then
 		echo "gen_samples: $f is on another file system than $scratch; not publishing" >&2
@@ -321,7 +336,7 @@ while IFS= read -r f; do
 done <<<"$new_files"
 for header in "$mockgen_header" "$volcago_header"; do
 	while IFS= read -r f; do
-		if [ -n "$f" ] && [ "$(head -n 1 -- "$f")" = "$header" ]; then
+		if [ -n "$f" ] && [ "$(header_of "$f")" = "$header" ]; then
 			displace "$f"
 			rm -f -- "$aside"
 		fi
