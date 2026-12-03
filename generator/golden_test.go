@@ -3,13 +3,14 @@ package generator_test
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
 	"flag"
 	"fmt"
-	"go/build"
 	"go/parser"
 	"go/token"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -229,69 +230,66 @@ func writePaths(t *testing.T, file string, paths []string) {
 	}
 }
 
-// generateContext is the build context of go generate, which sets the generate build tag.
-var generateContext = func() build.Context {
-	ctx := build.Default
-	ctx.BuildTags = append(slices.Clone(ctx.BuildTags), "generate")
-
-	return ctx
-}()
-
-// findDirectives returns the `//go:generate volcago` directives in the Go files under root that
-// `go generate ./...`, run in root, processes.
+// findDirectives returns the `//go:generate` directives in the Go files that `go generate ./...`,
+// run in root, reads.
 func findDirectives(root, binDir string, roots []string) ([]directive, error) {
-	var directives []directive
-
-	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if d.IsDir() {
-			if path == root {
-				return nil
-			}
-			// ./... leaves out these directories and nested modules.
-			name := d.Name()
-			if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "vendor" {
-				return filepath.SkipDir
-			}
-			if _, err := os.Lstat(filepath.Join(path, "go.mod")); err == nil {
-				return filepath.SkipDir
-			}
-
-			return nil
-		}
-		if !strings.HasSuffix(path, ".go") {
-			return nil
-		}
-		// go generate follows a symbolic link to a Go file, so its directives would escape the
-		// checks here.
-		if !d.Type().IsRegular() {
-			return fmt.Errorf("%s is not a regular file", path)
-		}
-		// go generate skips the files that the build leaves out: names starting with "_" or
-		// ".", and files excluded by build constraints, with the generate tag that it sets.
-		match, err := generateContext.MatchFile(filepath.Dir(path), d.Name())
-		if err != nil {
-			return err
-		}
-		if !match {
-			return nil
-		}
-
-		ds, err := readDirectives(path, binDir, roots)
-		if err != nil {
-			return err
-		}
-		directives = append(directives, ds...)
-
-		return nil
-	})
+	files, err := generateFiles(root)
 	if err != nil {
 		return nil, err
 	}
 
+	var directives []directive
+	for _, path := range files {
+		// go generate follows a symbolic link to a Go file, so its directives would escape the
+		// checks here.
+		fi, err := os.Lstat(path)
+		if err != nil {
+			return nil, err
+		}
+		if !fi.Mode().IsRegular() {
+			return nil, fmt.Errorf("%s is not a regular file", path)
+		}
+
+		ds, err := readDirectives(path, binDir, roots)
+		if err != nil {
+			return nil, err
+		}
+		directives = append(directives, ds...)
+	}
+
 	return directives, nil
+}
+
+// generateFiles returns the Go files that `go generate ./...`, run in root, reads: the files of the
+// packages that go list selects, with the generate build tag that go generate sets.
+func generateFiles(root string) ([]string, error) {
+	var stdout, stderr bytes.Buffer
+	cmd := exec.Command("go", "list", "-e", "-tags=generate", "-json=Dir,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles", "./...")
+	cmd.Dir = root
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return nil, fmt.Errorf("go list in %s: %w: %s", root, err, stderr.String())
+	}
+
+	var files []string
+	for dec := json.NewDecoder(&stdout); ; {
+		var pkg struct {
+			Dir                                          string
+			GoFiles, CgoFiles, TestGoFiles, XTestGoFiles []string
+		}
+		if err := dec.Decode(&pkg); err == io.EOF {
+			break
+		} else if err != nil {
+			return nil, fmt.Errorf("go list in %s: %w", root, err)
+		}
+		for _, names := range [][]string{pkg.GoFiles, pkg.CgoFiles, pkg.TestGoFiles, pkg.XTestGoFiles} {
+			for _, name := range names {
+				files = append(files, filepath.Join(pkg.Dir, name))
+			}
+		}
+	}
+
+	return files, nil
 }
 
 func readDirectives(path, binDir string, roots []string) ([]directive, error) {
