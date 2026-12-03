@@ -84,10 +84,8 @@ fingerprint() {
 	printf 'HEAD\t%s\t-\n' "$(git rev-parse HEAD)"
 	{
 		git ls-files -z --cached --others --exclude-standard | tr '\0' '\n'
-		# Go reads ignored Go files too, a model in an ignored directory for example, and the
-		# files that make module boundaries.
-		git ls-files -z --others --ignored --exclude-standard -- "${modules[@]}" | tr '\0' '\n' |
-			{ grep -E '\.go$|(^|/)go\.(mod|sum|work|work\.sum)$' || true; }
+		# Go reads ignored files too: a model in an ignored directory, a go.mod, an embedded file.
+		git ls-files -z --others --ignored --exclude-standard -- "${modules[@]}" | tr '\0' '\n'
 		generated_files "$root"
 	} | sort -u | while IFS= read -r f; do
 		if [ -f "$f" ]; then
