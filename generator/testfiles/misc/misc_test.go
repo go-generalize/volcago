@@ -26,6 +26,7 @@ type article struct {
 	Published bool    `json:"published" firestore:"published"`
 	Subtitle  *string `json:"subtitle"  firestore:"subtitle"`
 	Editor    *editor `json:"editor"    firestore:"editor"`
+	Note      *string `json:"note"      firestore:",omitempty"`
 	Meta
 }
 
@@ -57,6 +58,7 @@ type articleUpdateParam struct {
 	Published interface{}
 	Subtitle  interface{}
 	Editor    interface{}
+	Note      interface{}
 	CreatedAt interface{}
 	CreatedBy interface{}
 	UpdatedAt interface{}
@@ -155,6 +157,18 @@ func Test_updateBuilder(t *testing.T) {
 			},
 			want: map[string]firestore.Update{
 				"Subtitle": {FieldPath: firestore.FieldPath{"subtitle"}, Value: &occupation},
+			},
+		},
+		{
+			name: "tag without a name keeps the field name",
+			args: args{
+				v: article{},
+				param: &articleUpdateParam{
+					Note: &occupation,
+				},
+			},
+			want: map[string]firestore.Update{
+				"Note": {FieldPath: firestore.FieldPath{"Note"}, Value: &occupation},
 			},
 		},
 	}
@@ -277,6 +291,7 @@ func Test_tagMap(t *testing.T) {
 				"user.address.LatLng": "user.address.LatLng",
 				"user.Occupation":     "user.occupation",
 				"Subtitle":            "subtitle",
+				"Note":                "Note",
 				"editor.Name":         "editor.name",
 				"editor.profile.Bio":  "editor.profile.bio",
 			},

@@ -84,7 +84,9 @@ func tagMap(v interface{}) map[string]string {
 		}
 		tag := ft.Name
 		if firestoreTag, ok := ft.Tag.Lookup("firestore"); ok {
-			tag = strings.Split(firestoreTag, ",")[0]
+			if name := strings.Split(firestoreTag, ",")[0]; name != "" {
+				tag = name
+			}
 		}
 		if fv.Kind() == reflect.Ptr {
 			fv = reflect.New(fv.Type().Elem())
@@ -142,7 +144,9 @@ func updateBuilder(v, param interface{}) map[string]firestore.Update {
 
 		path := ft.Name
 		if firestoreTag, ok := ft.Tag.Lookup("firestore"); ok {
-			path = strings.Split(firestoreTag, ",")[0]
+			if name := strings.Split(firestoreTag, ",")[0]; name != "" {
+				path = name
+			}
 		}
 
 		pfv := pv.FieldByName(ft.Name)
