@@ -100,6 +100,10 @@ func TestGolden(t *testing.T) {
 			if !insideAny(path, roots) {
 				t.Fatalf("%s writes %s, outside %v", d.pos, path, goldenRoots)
 			}
+			// The CLI follows symbolic links when it writes, also dangling ones.
+			if link := symlinkBelow(path, roots); link != "" {
+				t.Fatalf("%s writes %s through the symbolic link %s", d.pos, path, link)
+			}
 			// The mockgen directive in the generated code writes the mock relative to the output dir.
 			if mock := filepath.Join(filepath.Dir(path), d.mockOutput); !insideAny(mock, roots) {
 				t.Fatalf("%s writes a mock to %s, outside %v", d.pos, mock, goldenRoots)
@@ -204,7 +208,8 @@ func findDirectives(root, binDir string, roots []string) ([]directive, error) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || !strings.HasSuffix(path, ".go") {
+		// Symbolic links are not sources; the checks below reject any output written through one.
+		if !d.Type().IsRegular() || !strings.HasSuffix(path, ".go") {
 			return nil
 		}
 
@@ -497,6 +502,30 @@ func insideAny(path string, roots []string) bool {
 	return false
 }
 
+// symlinkBelow returns the first symbolic link, dangling or not, among the components of path
+// below the root that holds it, or "" if there is none.
+func symlinkBelow(path string, roots []string) string {
+	path = filepath.Clean(path)
+	for _, root := range roots {
+		rel, err := filepath.Rel(root, path)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			continue
+		}
+
+		p := root
+		for _, elem := range strings.Split(rel, string(filepath.Separator)) {
+			p = filepath.Join(p, elem)
+			if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+				return p
+			}
+		}
+
+		return ""
+	}
+
+	return ""
+}
+
 // resolveExisting resolves the symbolic links in the longest existing prefix of path and
 // appends the rest.
 func resolveExisting(path string) (string, error) {
@@ -554,13 +583,9 @@ func checkMockgenDestination(args []string, dir string, roots []string) (string,
 		!insideAny(filepath.Join(dir, dest.value), roots) {
 		return "", fmt.Errorf("mockgen writes %s, outside the fixtures", dest.value)
 	}
-	// A symbolic link below dir, even one whose target does not exist, could lead mockgen elsewhere.
-	p := dir
-	for _, elem := range strings.Split(filepath.ToSlash(filepath.Clean(dest.value)), "/") {
-		p = filepath.Join(p, elem)
-		if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink != 0 {
-			return "", fmt.Errorf("mockgen writes %s through the symbolic link %s", dest.value, p)
-		}
+	// A symbolic link, even one whose target does not exist, could lead mockgen elsewhere.
+	if link := symlinkBelow(filepath.Join(dir, dest.value), roots); link != "" {
+		return "", fmt.Errorf("mockgen writes %s through the symbolic link %s", dest.value, link)
 	}
 
 	return filepath.Join(dir, dest.value), nil
