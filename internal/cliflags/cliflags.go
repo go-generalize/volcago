@@ -1,0 +1,48 @@
+// Package cliflags defines the flags of the volcago command.
+// It is shared with the tests that read the go:generate directives of the fixtures.
+package cliflags
+
+import (
+	"flag"
+
+	"github.com/go-generalize/volcago/generator"
+)
+
+// Flags holds the values of the volcago flags.
+type Flags struct {
+	ShowVersion    *bool
+	SubCollection  *bool
+	DisableMeta    *bool
+	OutputDir      *string
+	PackageName    *string
+	CollectionName *string
+	MockGenPath    *string
+	MockOutputPath *string
+}
+
+// Register defines the volcago flags on fs.
+func Register(fs *flag.FlagSet) *Flags {
+	return &Flags{
+		ShowVersion:    fs.Bool("v", false, "print version"),
+		SubCollection:  fs.Bool("sub-collection", false, "is SubCollection"),
+		DisableMeta:    fs.Bool("disable-meta", false, "Disable meta fields detection"),
+		OutputDir:      fs.String("o", "./", "Specify directory to generate code in"),
+		PackageName:    fs.String("p", "", "Specify the package name, default is the same as the original package"),
+		CollectionName: fs.String("c", "", "Specify the collection name, default is the same as the struct name"),
+		MockGenPath:    fs.String("mockgen", "mockgen", "Specify mockgen path"),
+		MockOutputPath: fs.String("mock-output", "mock/mock_{{ .GeneratedFileName }}/mock_{{ .GeneratedFileName }}.go", "Specify directory to generate mock code in"),
+	}
+}
+
+// GenerateOption returns the generator options set by the flags.
+func (f *Flags) GenerateOption() generator.GenerateOption {
+	return generator.GenerateOption{
+		OutputDir:                  *f.OutputDir,
+		PackageName:                *f.PackageName,
+		CollectionName:             *f.CollectionName,
+		MockGenPath:                *f.MockGenPath,
+		MockOutputPath:             *f.MockOutputPath,
+		DisableMetaFieldsDetection: *f.DisableMeta,
+		Subcollection:              *f.SubCollection,
+	}
+}
