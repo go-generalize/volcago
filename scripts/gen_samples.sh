@@ -253,7 +253,8 @@ golden() {
 baseline="$(fingerprint)"
 baseline_inputs="$(inputs_of <<<"$baseline")"
 
-stage="$(mktemp -d)"
+# The physical path, as go reports the files that it loads by it.
+stage="$(cd "$(mktemp -d)" && pwd -P)"
 
 # Copy the files that were recorded (tracked and untracked files, not ignored ones, and the
 # generated files) and the tools. The copy is checked against the record below.
@@ -283,12 +284,24 @@ export PATH="$stage/bin:$PATH"
 
 mocks_list="$(mktemp)"
 outputs_list="$(mktemp)"
-# Handwritten code may use the generated API, so the packages are loaded with the generated files
-# first. If they do not load that way, a stale generated file for example, they are loaded without.
-if ! golden -validate-only -mocks-file "$mocks_list" -outputs-file "$outputs_list" 2>/dev/null; then
-	generated_files "$stage" | while IFS= read -r f; do rm -- "./$f"; done
-	golden -validate-only -mocks-file "$mocks_list" -outputs-file "$outputs_list"
-fi
+# Handwritten code may use the generated API, so the packages are loaded with the generated files.
+# A stale generated file may not load, one whose model was removed for example: the generated
+# files named in the errors are removed and the packages are loaded again. If no generated file is
+# named, they are loaded without any.
+while ! out="$(golden -validate-only -mocks-file "$mocks_list" -outputs-file "$outputs_list" 2>&1)"; do
+	blamed=
+	while IFS= read -r f; do
+		if [ -n "$f" ] && grep -qF -- "$stage/$f:" <<<"$out"; then
+			rm -- "./$f"
+			blamed=1
+		fi
+	done <<<"$(generated_files "$stage")"
+	if [ -z "$blamed" ]; then
+		generated_files "$stage" | while IFS= read -r f; do rm -- "./$f"; done
+		golden -validate-only -mocks-file "$mocks_list" -outputs-file "$outputs_list"
+		break
+	fi
+done
 # Keep only the generated files that the directives write, and remove the mocks so that every one
 # of them must be written again.
 generated_files "$stage" | while IFS= read -r f; do
