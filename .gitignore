@@ -16,5 +16,5 @@ firebase-emulators-data/
 .claude/settings.local.json
 
 # Working directories of scripts/gen_samples.sh
-/.gen_samples.tmp/
+/.gen_samples.tmp.*/
 /.gen_samples.displaced/

@@ -132,11 +132,17 @@ if ! flock -n 9; then
 	exit 1
 fi
 
-# Publishing prepares every file here, in the worktree so that it is on the same file system as
-# the targets, then moves it into place. What an interrupted run left here is removed.
-scratch="$root/.gen_samples.tmp"
-rm -rf -- "$scratch"
-mkdir -- "$scratch"
+# The script handles paths line by line, so no path under the modules may contain a newline.
+for m in "${modules[@]}"; do
+	if [ -n "$(find "$root/$m" -name "*"$'\n'"*" -print -quit)" ]; then
+		echo "gen_samples: a path under $m contains a newline; rename it first" >&2
+		exit 1
+	fi
+done
+
+# Publishing prepares every file in a directory of its own, in the worktree so that it is on the
+# same file system as the targets, then moves it into place.
+scratch="$(mktemp -d "$root/.gen_samples.tmp.XXXXXX")"
 
 # Publishing moves a file aside before it replaces or removes it, to "$aside", and records what the
 # file should hold. A file left there by an interrupted run is removed only if it holds that.
@@ -199,7 +205,7 @@ done <<<"$baseline_inputs"
 cd "$stage"
 export PATH="$stage/bin:$PATH"
 
-generated_files "$stage" | while IFS= read -r f; do rm -- "$f"; done
+generated_files "$stage" | while IFS= read -r f; do rm -- "./$f"; done
 mocks_list="$(mktemp)"
 outputs_list="$(mktemp)"
 golden -validate-only -mocks-file "$mocks_list" -outputs-file "$outputs_list"
@@ -252,6 +258,16 @@ while IFS= read -r f; do
 		echo "gen_samples: $f exists and is not a generated file; not publishing" >&2
 		exit 1
 	fi
+	# A new file needs directories on its path, and something else there would stop publishing
+	# halfway.
+	p="$(dirname -- "$f")"
+	while [ "$p" != "." ]; do
+		if { [ -e "$p" ] || [ -L "$p" ]; } && [ ! -d "$p" ]; then
+			echo "gen_samples: $p is in the way of $f; not publishing" >&2
+			exit 1
+		fi
+		p="$(dirname -- "$p")"
+	done
 	# Files are moved into place from the scratch directory, which needs one file system.
 	if [ "$(device "$f")" != "$(device "$scratch")" ]; then
 		echo "gen_samples: $f is on another file system than $scratch; not publishing" >&2
