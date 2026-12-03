@@ -27,32 +27,42 @@ git() {
 is_generated() {
 	local first
 	[ -f "$1" ] && [ ! -L "$1" ] || return 1
-	first="$(header_of "$1")"
+	first="$(header_of "$1" 2>/dev/null)" || return 1
 	[ "$first" = "$volcago_header" ] || [ "$first" = "$mockgen_header" ]
 }
 
-# header_of FILE: the first line of FILE, without a carriage return at its end.
+# header_of FILE: the first line of FILE, without a carriage return at its end. It fails if FILE
+# cannot be read.
 header_of() {
 	local first
-	first="$(head -n 1 -- "$1" 2>/dev/null)" || return 0
+	first="$(head -n 1 -- "$1")" || return 1
 	printf '%s' "${first%$'\r'}"
 }
 
 # generated_files DIR: the generated files, of any name, under the modules in DIR, relative to DIR.
 generated_files() {
-	local dir="$1" m f
+	local dir="$1" m f first
 	for m in "${modules[@]}"; do
 		# A file or directory that cannot be read could be a generated file.
 		find "$dir/$m" -type f -print0 | while IFS= read -r -d '' f; do
-			if [ ! -r "$f" ]; then
+			if [ ! -r "$f" ] || ! first="$(header_of "$f")"; then
 				echo "gen_samples: cannot read $f" >&2
 				exit 1
 			fi
-			if is_generated "$f"; then
+			if [ "$first" = "$volcago_header" ] || [ "$first" = "$mockgen_header" ]; then
 				printf '%s\n' "${f#"$dir"/}"
 			fi
 		done || exit 1
 	done | sort
+}
+
+# in_modules PATH: whether PATH is under one of the modules.
+in_modules() {
+	local m
+	for m in "${modules[@]}"; do
+		case "$1" in "$m"/*) return 0 ;; esac
+	done
+	return 1
 }
 
 # fingerprint [inputs]: the commit and, one line per path, the content of every input and
@@ -63,7 +73,8 @@ fingerprint() {
 		git ls-files --cached --others --exclude-standard
 		[ "${1-}" = inputs ] || generated_files "$root"
 	} | sort -u | while IFS= read -r f; do
-		if [ "${1-}" = inputs ] && is_generated "$f"; then
+		# The templates start with the volcago header too, and they are inputs.
+		if [ "${1-}" = inputs ] && in_modules "$f" && is_generated "$f"; then
 			continue
 		elif [ -f "$f" ]; then
 			printf '%s\t%s\n' "$f" "$(cksum <"$f")"
