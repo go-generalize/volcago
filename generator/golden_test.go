@@ -22,6 +22,9 @@ var update = flag.Bool("update", false, "rewrite the generated files of the fixt
 // goldenAppVersion is the version that a local build of cmd/volcago (make build) writes in the header.
 const goldenAppVersion = "(devel)"
 
+// commandName is the command of the directives that TestGolden renders.
+const commandName = "volcago"
+
 // goldenRoots hold the go:generate directives that are the source of truth for the generated files.
 var goldenRoots = []string{"testfiles", "../examples"}
 
@@ -50,7 +53,6 @@ func TestGolden(t *testing.T) {
 
 	var directives []directive
 	for _, root := range roots {
-
 		ds, err := findDirectives(root)
 		if err != nil {
 			t.Fatalf("failed to read directives in %s: %+v", root, err)
@@ -189,7 +191,7 @@ func readDirectives(path string) ([]directive, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s:%d: %w", path, line, err)
 		}
-		if len(fields) == 0 || filepath.Base(fields[0]) != "volcago" {
+		if len(fields) == 0 || filepath.Base(fields[0]) != commandName {
 			continue
 		}
 
@@ -207,7 +209,7 @@ func readDirectives(path string) ([]directive, error) {
 func renderDirective(t *testing.T, d directive) ([]generator.RenderedFile, error) {
 	t.Helper()
 
-	fs := flag.NewFlagSet("volcago", flag.ContinueOnError)
+	fs := flag.NewFlagSet(commandName, flag.ContinueOnError)
 	flags := cliflags.Register(fs)
 	if err := fs.Parse(d.args); err != nil {
 		return nil, err
@@ -316,6 +318,9 @@ func splitDirective(text string, env func(string) string) ([]string, error) {
 			}
 			fields = append(fields, os.Expand(field, env))
 			text = text[end+1:]
+			if text != "" && text[0] != ' ' && text[0] != '\t' {
+				return nil, fmt.Errorf("expect space after quoted argument in %q", text)
+			}
 			continue
 		}
 
@@ -331,28 +336,38 @@ func splitDirective(text string, env func(string) string) ([]string, error) {
 func TestSplitDirective(t *testing.T) {
 	env := generateEnv("dir/task.go", 7, "model")
 
+	const plain = "volcago -c histories History"
+
+	// want is split on spaces; fields with spaces or quotes are written with \x00 between them.
 	tests := []struct {
 		in   string
-		want []string
+		want string
 	}{
-		{in: "volcago -c histories History", want: []string{"volcago", "-c", "histories", "History"}},
-		{in: `volcago -c "histories" History`, want: []string{"volcago", "-c", "histories", "History"}},
-		{in: "volcago\t-c  \"a b\"\tHistory", want: []string{"volcago", "-c", "a b", "History"}},
-		{in: `mockgen -source $GOFILE -destination "mock/$GOPACKAGE.go"`, want: []string{"mockgen", "-source", "task.go", "-destination", "mock/model.go"}},
-		{in: `echo $DOLLAR$GOLINE "\"q\""`, want: []string{"echo", "$7", `"q"`}},
+		{in: plain, want: plain},
+		{in: `volcago -c "histories" History`, want: plain},
+		{in: "volcago\t-c  \"a b\"\tHistory", want: "volcago\x00-c\x00a b\x00History"},
+		{in: `mockgen -source $GOFILE -destination "mock/$GOPACKAGE.go"`, want: "mockgen -source task.go -destination mock/model.go"},
+		{in: `echo $DOLLAR$GOLINE "\"q\""`, want: "echo $7 \"q\""},
 	}
 
 	for _, tt := range tests {
+		want := strings.Fields(tt.want)
+		if strings.Contains(tt.want, "\x00") {
+			want = strings.Split(tt.want, "\x00")
+		}
+
 		got, err := splitDirective(tt.in, env)
 		if err != nil {
 			t.Fatalf("splitDirective(%q) failed: %+v", tt.in, err)
 		}
-		if strings.Join(got, "\x00") != strings.Join(tt.want, "\x00") {
-			t.Errorf("splitDirective(%q) = %q, want %q", tt.in, got, tt.want)
+		if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+			t.Errorf("splitDirective(%q) = %q, want %q", tt.in, got, want)
 		}
 	}
 
-	if _, err := splitDirective(`volcago -c "histories`, env); err == nil {
-		t.Error("splitDirective accepted an unterminated quoted string")
+	for _, in := range []string{`volcago -c "histories`, `volcago -c "histories"History`} {
+		if _, err := splitDirective(in, env); err == nil {
+			t.Errorf("splitDirective(%q) succeeded; go generate rejects it", in)
+		}
 	}
 }
