@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -539,8 +538,9 @@ func packageName(path string, src []byte) string {
 }
 
 // generateEnv returns the variables that go generate expands in a directive. Only those whose
-// value the test knows are allowed: go generate sets others, GOROOT and PWD for example, to values
-// that can differ from those of the test.
+// value the test knows and that are the same on every platform are allowed: go generate sets
+// others, GOROOT and PWD for example, to values that can differ from those of the test, and
+// GOOS and GOARCH would make the outputs depend on the platform.
 func generateEnv(path string, line int, pkg string) func(string) (string, bool) {
 	return func(name string) (string, bool) {
 		switch name {
@@ -552,10 +552,6 @@ func generateEnv(path string, line int, pkg string) func(string) (string, bool) 
 			return pkg, true
 		case "DOLLAR":
 			return "$", true
-		case "GOOS":
-			return runtime.GOOS, true
-		case "GOARCH":
-			return runtime.GOARCH, true
 		default:
 			return "", false
 		}
@@ -657,7 +653,7 @@ func TestSplitDirective(t *testing.T) {
 		}
 	}
 
-	for _, in := range []string{`volcago -c "histories`, `volcago -c "histories"History`, `volcago -o $GOROOT/x Task`} {
+	for _, in := range []string{`volcago -c "histories`, `volcago -c "histories"History`, `volcago -o $GOROOT/x Task`, `volcago -o repository/$GOOS Task`, `volcago -o x/$GOARCH Task`} {
 		if _, err := splitDirective(in, env); err == nil {
 			t.Errorf("splitDirective(%q) succeeded, want an error", in)
 		}
