@@ -154,11 +154,14 @@ func TestGolden(t *testing.T) {
 	}
 	sort.Strings(all)
 	for _, path := range all {
-		key := strings.ToLower(path)
-		if prev, ok := folded[key]; ok && prev != path {
-			t.Errorf("%s and %s differ only in case", prev, path)
+		// Directories too: Foo/a and foo/b would share one directory.
+		for p := path; insideAny(p, roots); p = filepath.Dir(p) {
+			key := strings.ToLower(p)
+			if prev, ok := folded[key]; ok && prev != p {
+				t.Errorf("%s and %s differ only in case", prev, p)
+			}
+			folded[key] = p
 		}
-		folded[key] = path
 	}
 
 	if *outputsFile != "" {
