@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"flag"
 	"fmt"
+	"go/build"
 	"go/parser"
 	"go/token"
 	"io"
@@ -223,7 +224,8 @@ func writePaths(t *testing.T, file string, paths []string) {
 	}
 }
 
-// findDirectives returns the `//go:generate volcago` directives in the Go files under root.
+// findDirectives returns the `//go:generate volcago` directives in the Go files under root that
+// `go generate ./...`, run in root, processes.
 func findDirectives(root, binDir string, roots []string) ([]directive, error) {
 	var directives []directive
 
@@ -231,13 +233,37 @@ func findDirectives(root, binDir string, roots []string) ([]directive, error) {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() || !strings.HasSuffix(path, ".go") {
+		if d.IsDir() {
+			if path == root {
+				return nil
+			}
+			// ./... leaves out these directories and nested modules.
+			name := d.Name()
+			if strings.HasPrefix(name, ".") || strings.HasPrefix(name, "_") || name == "testdata" || name == "vendor" {
+				return filepath.SkipDir
+			}
+			if _, err := os.Lstat(filepath.Join(path, "go.mod")); err == nil {
+				return filepath.SkipDir
+			}
+
+			return nil
+		}
+		if !strings.HasSuffix(path, ".go") {
 			return nil
 		}
 		// go generate follows a symbolic link to a Go file, so its directives would escape the
 		// checks here.
 		if !d.Type().IsRegular() {
 			return fmt.Errorf("%s is not a regular file", path)
+		}
+		// go generate skips the files that the build leaves out: names starting with "_" or
+		// ".", and files excluded by build constraints.
+		match, err := build.Default.MatchFile(filepath.Dir(path), d.Name())
+		if err != nil {
+			return err
+		}
+		if !match {
+			return nil
 		}
 
 		ds, err := readDirectives(path, binDir, roots)
