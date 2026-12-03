@@ -40,8 +40,12 @@ lint_golangci_lint: bootstrap_golangci_lint
 build:
 	go build -buildvcs=false -o $(BIN)/volcago ./cmd/volcago
 
+# The go:generate volcago directives in examples and generator/testfiles are the source of
+# truth. TestGolden renders them in memory; -update writes the files. Then only the mockgen
+# directives in the generated files run.
+MOCKGEN_DIRECTIVE := ^//go:generate ([^[:space:]]*/)?mockgen[[:space:]]
+
 .PHONY: gen_samples
-gen_samples: build bootstrap
-	cd examples && go generate .
-	go test ./generator
-	cd generator/testfiles/auto && volcago -o different_dir LockMeta
+gen_samples: bootstrap
+	go test ./generator -run '^TestGolden$$' -count=1 -update
+	for m in $(SUB_MODULES); do (cd $$m && go generate -run '$(MOCKGEN_DIRECTIVE)' ./...) || exit 1; done
