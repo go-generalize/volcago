@@ -112,10 +112,23 @@ inputs_of() {
 }
 
 # without_outputs: the fingerprint lines on stdin, without the paths that this run writes or
-# removes.
+# removes, and the directories that hold them, which it creates or removes.
 without_outputs() {
 	awk -F '\t' 'NR == FNR { out[$0] = 1; next } !($1 in out)' \
-		<(printf '%s\n' "$new_files" "$removed_files") -
+		<(printf '%s\n' "$new_files" "$removed_files" | ancestors; printf '%s\n' "$new_files" "$removed_files") -
+}
+
+# ancestors: the directories that hold the paths on stdin, below the top of the worktree.
+ancestors() {
+	local f d
+	while IFS= read -r f; do
+		[ -n "$f" ] || continue
+		d="$(dirname -- "$f")"
+		while [ "$d" != . ]; do
+			printf '%s\n' "$d"
+			d="$(dirname -- "$d")"
+		done
+	done | sort -u
 }
 
 # has_symlink PATH: whether a component of PATH, relative to the current directory, is a symlink.
@@ -379,11 +392,15 @@ fi
 # The regenerated modules, tests included, must still build: a package may import an output that
 # moved, for example.
 for m in "${modules[@]}"; do
-	# The emulator tests have the internal build tag.
-	if ! (cd "$m" && go vet ./... && go vet -tags=internal ./...); then
-		echo "gen_samples: $m does not pass go vet with the regenerated files; not publishing" >&2
-		exit 1
-	fi
+	# The emulator tests have the internal build tag. go vet fails without packages, which a
+	# module has when its last fixture is removed.
+	for tags in "" internal; do
+		if ! pkgs="$(cd "$m" && go list -tags="$tags" ./...)" ||
+			{ [ -n "$pkgs" ] && ! (cd "$m" && go vet -tags="$tags" ./...); }; then
+			echo "gen_samples: $m does not pass go vet with the regenerated files; not publishing" >&2
+			exit 1
+		fi
+	done
 done
 
 # The files to write are the generated files in the copy. The files to remove are the other files
@@ -602,16 +619,7 @@ if [ "$(fingerprint)" != "$baseline" ]; then
 fi
 publishing=1
 # The directories that new files go into.
-new_dirs="$(
-	while IFS= read -r f; do
-		[ -n "$f" ] || continue
-		d="$(dirname -- "$f")"
-		while [ "$d" != . ]; do
-			printf '%s\n' "$d"
-			d="$(dirname -- "$d")"
-		done
-	done <<<"$new_files" | sort -u
-)"
+new_dirs="$(ancestors <<<"$new_files")"
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	displace "$f"
