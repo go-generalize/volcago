@@ -112,6 +112,30 @@ func TestGolden(t *testing.T) {
 		}
 	}
 
+	paths := make([]string, 0, len(rendered))
+	for path := range rendered {
+		paths = append(paths, path)
+	}
+	sort.Strings(paths)
+
+	// The mockgen directives in the rendered files must write distinct files that volcago does not.
+	mocks := make(map[string]string) // absolute path -> the rendered file whose directive writes it
+	for _, path := range paths {
+		dests, err := mockDestinations(path, rendered[path], binDir, roots)
+		if err != nil {
+			t.Fatalf("%s (from %s): %+v", path, writers[path], err)
+		}
+		for _, mock := range dests {
+			if _, ok := rendered[mock]; ok {
+				t.Errorf("%s writes a mock to %s, which volcago generates", path, mock)
+			}
+			if prev, ok := mocks[mock]; ok {
+				t.Errorf("%s and %s both write a mock to %s", prev, path, mock)
+			}
+			mocks[mock] = path
+		}
+	}
+
 	for _, root := range roots {
 		existing, err := findGeneratedFiles(root)
 		if err != nil {
@@ -127,12 +151,6 @@ func TestGolden(t *testing.T) {
 	if t.Failed() || *validateOnly {
 		return
 	}
-
-	paths := make([]string, 0, len(rendered))
-	for path := range rendered {
-		paths = append(paths, path)
-	}
-	sort.Strings(paths)
 
 	for _, path := range paths {
 		if *update {
@@ -224,7 +242,7 @@ func readDirectives(path, binDir string, roots []string) ([]directive, error) {
 			return nil, fmt.Errorf("%s:%d: only %s from %s is allowed here: %q", path, line, want, binDir, text)
 		}
 		if want != commandName {
-			if err := checkMockgenDestination(fields[1:], dir, roots); err != nil {
+			if _, err := checkMockgenDestination(fields[1:], dir, roots); err != nil {
 				return nil, fmt.Errorf("%s:%d: %w", path, line, err)
 			}
 			continue
@@ -482,7 +500,7 @@ func isToolCommand(command, name, dir, binDir string) bool {
 }
 
 // checkMockgenDestination checks that a mockgen directive writes inside roots.
-func checkMockgenDestination(args []string, dir string, roots []string) error {
+func checkMockgenDestination(args []string, dir string, roots []string) (string, error) {
 	for i, arg := range args {
 		var dest string
 		switch {
@@ -498,11 +516,48 @@ func checkMockgenDestination(args []string, dir string, roots []string) error {
 		// the symbolic links that insideAny resolves are the ones that mockgen follows.
 		if filepath.IsAbs(dest) || slices.Contains(strings.Split(filepath.ToSlash(dest), "/"), "..") ||
 			!insideAny(filepath.Join(dir, dest), roots) {
-			return fmt.Errorf("mockgen writes %s, outside the fixtures", dest)
+			return "", fmt.Errorf("mockgen writes %s, outside the fixtures", dest)
 		}
 
-		return nil
+		return filepath.Join(dir, dest), nil
 	}
 
-	return fmt.Errorf("mockgen directive without -destination: %q", args)
+	return "", fmt.Errorf("mockgen directive without -destination: %q", args)
+}
+
+// mockDestinations returns the files that the mockgen directives in content, the generated file
+// path, write.
+func mockDestinations(path string, content []byte, binDir string, roots []string) ([]string, error) {
+	var (
+		dests []string
+		pkg   string
+	)
+	dir := filepath.Dir(path)
+	sc := bufio.NewScanner(bytes.NewReader(content))
+	for line := 1; sc.Scan(); line++ {
+		if name, ok := strings.CutPrefix(sc.Text(), "package "); ok && pkg == "" {
+			pkg = strings.TrimSpace(name)
+		}
+
+		text, ok := strings.CutPrefix(sc.Text(), "//go:generate")
+		if !ok || text == "" || (text[0] != ' ' && text[0] != '\t') {
+			continue
+		}
+
+		fields, err := splitDirective(text, generateEnv(path, line, pkg))
+		if err != nil {
+			return nil, fmt.Errorf("line %d: %w", line, err)
+		}
+		if len(fields) == 0 || !isToolCommand(fields[0], "mockgen", dir, binDir) {
+			return nil, fmt.Errorf("line %d: only mockgen from %s is allowed here: %q", line, binDir, text)
+		}
+
+		dest, err := checkMockgenDestination(fields[1:], dir, roots)
+		if err != nil {
+			return nil, fmt.Errorf("line %d: %w", line, err)
+		}
+		dests = append(dests, dest)
+	}
+
+	return dests, sc.Err()
 }
