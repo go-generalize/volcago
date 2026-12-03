@@ -11,3 +11,6 @@ firebase-debug.log
 firestore-debug.log
 ui-debug.log
 firebase-emulators-data/
+
+# Local settings of coding agents
+.claude/settings.local.json
