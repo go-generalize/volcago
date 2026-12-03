@@ -37,8 +37,9 @@ header_of() {
 	local h
 	head -c 1 -- "$1" >/dev/null || return 1
 	for h in "$volcago_header" "$mockgen_header"; do
-		if cmp -s -n "$((${#h} + 1))" -- "$1" <(printf '%s\n' "$h") ||
-			cmp -s -n "$((${#h} + 2))" -- "$1" <(printf '%s\r\n' "$h") ||
+		# head -c, as cmp -n is not on every system.
+		if head -c "$((${#h} + 1))" -- "$1" | cmp -s - <(printf '%s\n' "$h") ||
+			head -c "$((${#h} + 2))" -- "$1" | cmp -s - <(printf '%s\r\n' "$h") ||
 			cmp -s -- "$1" <(printf '%s' "$h") || cmp -s -- "$1" <(printf '%s\r' "$h"); then
 			printf '%s' "$h"
 			return 0
