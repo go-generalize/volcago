@@ -35,6 +35,7 @@ type directive struct {
 	pos        string // file:line
 	dir        string // absolute directory of the source file; go generate runs there
 	args       []string
+	binDir     string // the directory with the tools the directive may run
 	mockOutput string // the -mock-output value, set by renderDirective
 }
 
@@ -55,9 +56,15 @@ func TestGolden(t *testing.T) {
 		roots = append(roots, abs)
 	}
 
+	// The tools that the directives may run: make gen_samples puts them in ./bin.
+	binDir, err := filepath.Abs(filepath.Join("..", "bin"))
+	if err != nil {
+		t.Fatalf("failed to resolve bin: %+v", err)
+	}
+
 	var directives []directive
 	for _, root := range roots {
-		ds, err := findDirectives(root)
+		ds, err := findDirectives(root, binDir, roots)
 		if err != nil {
 			t.Fatalf("failed to read directives in %s: %+v", root, err)
 		}
@@ -147,7 +154,7 @@ func TestGolden(t *testing.T) {
 }
 
 // findDirectives returns the `//go:generate volcago` directives in the Go files under root.
-func findDirectives(root string) ([]directive, error) {
+func findDirectives(root, binDir string, roots []string) ([]directive, error) {
 	var directives []directive
 
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
@@ -158,7 +165,7 @@ func findDirectives(root string) ([]directive, error) {
 			return nil
 		}
 
-		ds, err := readDirectives(path)
+		ds, err := readDirectives(path, binDir, roots)
 		if err != nil {
 			return err
 		}
@@ -173,7 +180,7 @@ func findDirectives(root string) ([]directive, error) {
 	return directives, nil
 }
 
-func readDirectives(path string) ([]directive, error) {
+func readDirectives(path, binDir string, roots []string) ([]directive, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -207,22 +214,26 @@ func readDirectives(path string) ([]directive, error) {
 		}
 
 		// make gen_samples runs every directive, so only the expected commands may appear:
-		// volcago in the fixture sources and mockgen in the generated files.
+		// volcago in the fixture sources and mockgen in the generated files, both from ./bin.
 		want := commandName
 		if strings.HasSuffix(path, "_gen.go") {
 			want = "mockgen"
 		}
-		if len(fields) == 0 || filepath.Base(fields[0]) != want {
-			return nil, fmt.Errorf("%s:%d: only %s directives are allowed here: %q", path, line, want, text)
+		if len(fields) == 0 || !isToolCommand(fields[0], want, dir, binDir) {
+			return nil, fmt.Errorf("%s:%d: only %s from %s is allowed here: %q", path, line, want, binDir, text)
 		}
 		if want != commandName {
+			if err := checkMockgenDestination(fields[1:], dir, roots); err != nil {
+				return nil, fmt.Errorf("%s:%d: %w", path, line, err)
+			}
 			continue
 		}
 
 		directives = append(directives, directive{
-			pos:  fmt.Sprintf("%s:%d", path, line),
-			dir:  dir,
-			args: fields[1:],
+			pos:    fmt.Sprintf("%s:%d", path, line),
+			dir:    dir,
+			args:   fields[1:],
+			binDir: binDir,
 		})
 	}
 
@@ -243,6 +254,11 @@ func renderDirective(t *testing.T, d *directive) ([]generator.RenderedFile, erro
 		return nil, fmt.Errorf("output paths must be relative: %q", d.args)
 	}
 	d.mockOutput = *flags.MockOutputPath
+	// The generated code runs -mockgen from the output dir.
+	outputDir := filepath.Join(d.dir, *flags.OutputDir)
+	if !isToolCommand(*flags.MockGenPath, "mockgen", outputDir, d.binDir) {
+		return nil, fmt.Errorf("-mockgen must be mockgen from ./bin: %q", d.args)
+	}
 	if *flags.ShowVersion {
 		return nil, fmt.Errorf("-v prints the version and generates nothing: %q", d.args)
 	}
@@ -449,4 +465,40 @@ func resolveExisting(path string) (string, error) {
 		rest = append([]string{filepath.Base(path)}, rest...)
 		path = parent
 	}
+}
+
+// isToolCommand reports whether command, run by go generate in dir, is the tool name: either
+// the bare name, which make gen_samples resolves to binDir through PATH, or a path to it in binDir.
+func isToolCommand(command, name, dir, binDir string) bool {
+	if !strings.ContainsRune(command, '/') {
+		return command == name
+	}
+	if !filepath.IsAbs(command) {
+		command = filepath.Join(dir, command)
+	}
+
+	return filepath.Clean(command) == filepath.Join(binDir, name)
+}
+
+// checkMockgenDestination checks that a mockgen directive writes inside roots.
+func checkMockgenDestination(args []string, dir string, roots []string) error {
+	for i, arg := range args {
+		var dest string
+		switch {
+		case arg == "-destination" && i+1 < len(args):
+			dest = args[i+1]
+		case strings.HasPrefix(arg, "-destination="):
+			dest = strings.TrimPrefix(arg, "-destination=")
+		default:
+			continue
+		}
+
+		if filepath.IsAbs(dest) || !insideAny(filepath.Join(dir, dest), roots) {
+			return fmt.Errorf("mockgen writes %s, outside the fixtures", dest)
+		}
+
+		return nil
+	}
+
+	return fmt.Errorf("mockgen directive without -destination: %q", args)
 }
