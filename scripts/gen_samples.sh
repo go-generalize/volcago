@@ -84,6 +84,9 @@ fingerprint() {
 	printf 'HEAD\t%s\t-\n' "$(git rev-parse HEAD)"
 	{
 		git ls-files -z --cached --others --exclude-standard | tr '\0' '\n'
+		# Go reads ignored Go files too, a model in an ignored directory for example.
+		git ls-files -z --others --ignored --exclude-standard -- "${modules[@]}" | tr '\0' '\n' |
+			{ grep '\.go$' || true; }
 		generated_files "$root"
 	} | sort -u | while IFS= read -r f; do
 		if [ -f "$f" ]; then
@@ -248,8 +251,8 @@ baseline_inputs="$(inputs_of <<<"$baseline")"
 # The physical path, as go reports the files that it loads by it.
 stage="$(cd "$(mktemp -d)" && pwd -P)"
 
-# Copy the inputs that were recorded (tracked and untracked files, not ignored ones, without the
-# generated files) and the tools. The copy is checked against the record below.
+# Copy the inputs that were recorded (tracked and untracked files, and ignored Go files in the
+# modules, without the generated files) and the tools. The copy is checked against the record below.
 while IFS=$'\t' read -r f sum _; do
 	if [ "$f" != HEAD ] && [ "$sum" != missing ] && [ "$sum" != directory ]; then printf '%s\0' "$f"; fi
 done <<<"$baseline_inputs" | tar --null -T - -cf - | tar -xf - -C "$stage"
@@ -317,7 +320,8 @@ done <"$mocks_list"
 # The regenerated modules, tests included, must still build: a package may import an output that
 # moved, for example.
 for m in "${modules[@]}"; do
-	if ! (cd "$m" && go vet ./...); then
+	# The emulator tests have the internal build tag.
+	if ! (cd "$m" && go vet ./... && go vet -tags=internal ./...); then
 		echo "gen_samples: $m does not pass go vet with the regenerated files; not publishing" >&2
 		exit 1
 	fi
