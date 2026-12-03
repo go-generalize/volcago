@@ -695,6 +695,21 @@ func isToolCommand(command, name, dir, binDir string) bool {
 	if !strings.ContainsRune(command, '/') {
 		return command == name
 	}
+	// The system resolves the components in turn, so a symbolic link before ".." would lead to
+	// another directory than the cleaned path names.
+	p := dir
+	if filepath.IsAbs(command) {
+		p = ""
+	}
+	for _, c := range strings.Split(command, "/") {
+		p += "/" + c
+		if c == "" || c == "." || c == ".." {
+			continue
+		}
+		if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return false
+		}
+	}
 	if !filepath.IsAbs(command) {
 		command = filepath.Join(dir, command)
 	}
