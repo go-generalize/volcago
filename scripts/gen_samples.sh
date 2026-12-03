@@ -627,7 +627,9 @@ while IFS= read -r f; do
 	fi
 done <<<"$new_files"
 # Nothing has changed yet. The last chance to stop cleanly if the working tree did.
-if [ "$(fingerprint)" != "$baseline" ]; then
+# A standalone assignment, so that a failed scan stops the run.
+current="$(fingerprint)"
+if [ "$current" != "$baseline" ]; then
 	echo "gen_samples: the working tree changed during the run; not publishing" >&2
 	exit 1
 fi
