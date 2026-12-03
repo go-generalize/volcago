@@ -79,5 +79,15 @@ jobs:
         with:
           go-version: stable
 
-      - name: Compare the samples with the generator output
-        run: go test ./generator -run '^TestGolden$' -count=1 -v
+      - name: Install flock
+        run: brew install flock
+
+      - name: Ensure samples are generated
+        run: |
+          make gen_samples
+          if [ -n "$(git status --porcelain --untracked-files=all)" ]; then
+            git status --short --untracked-files=all
+            git diff
+            echo 'make gen_samples on macOS changed the samples'
+            exit 1
+          fi
