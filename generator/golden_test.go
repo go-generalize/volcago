@@ -541,6 +541,14 @@ func checkMockgenDestination(args []string, dir string, roots []string) (string,
 		!insideAny(filepath.Join(dir, dest.value), roots) {
 		return "", fmt.Errorf("mockgen writes %s, outside the fixtures", dest.value)
 	}
+	// A symbolic link below dir, even one whose target does not exist, could lead mockgen elsewhere.
+	p := dir
+	for _, elem := range strings.Split(filepath.ToSlash(filepath.Clean(dest.value)), "/") {
+		p = filepath.Join(p, elem)
+		if fi, err := os.Lstat(p); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return "", fmt.Errorf("mockgen writes %s through the symbolic link %s", dest.value, p)
+		}
+	}
 
 	return filepath.Join(dir, dest.value), nil
 }
