@@ -144,6 +144,21 @@ func TestGolden(t *testing.T) {
 		}
 	}
 
+	// On a file system that ignores case, paths that differ only in case are the same file.
+	folded := make(map[string]string) // lower-case path -> path
+	all := slices.Clone(paths)
+	for mock := range mocks {
+		all = append(all, mock)
+	}
+	sort.Strings(all)
+	for _, path := range all {
+		key := strings.ToLower(path)
+		if prev, ok := folded[key]; ok && prev != path {
+			t.Errorf("%s and %s differ only in case", prev, path)
+		}
+		folded[key] = path
+	}
+
 	if *outputsFile != "" {
 		writePaths(t, *outputsFile, paths)
 	}
