@@ -467,6 +467,17 @@ while IFS= read -r f; do
 		fi
 		p="$(dirname -- "$p")"
 	done
+	# A file system that ignores case finds a directory under another spelling, which publishing
+	# would then write into. Each directory on the path must have the exact name.
+	d="$(dirname -- "$f")"
+	while [ "$d" != . ] && ! grep -qxF -- "$d" <<<"${spelled-}"; do
+		if [ -d "$d" ] && ! ls -a -- "$(dirname -- "$d")" | grep -qxF -- "$(basename -- "$d")"; then
+			echo "gen_samples: $d exists under another spelling; rename it first" >&2
+			exit 1
+		fi
+		spelled="${spelled-}$d"$'\n'
+		d="$(dirname -- "$d")"
+	done
 	# Publishing changes the directory that holds the path, or creates it in the nearest one that
 	# exists.
 	p="$(dirname -- "$f")"
