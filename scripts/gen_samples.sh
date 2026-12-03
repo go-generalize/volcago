@@ -31,12 +31,18 @@ is_generated() {
 	[ "$first" = "$volcago_header" ] || [ "$first" = "$mockgen_header" ]
 }
 
-# header_of FILE: the first line of FILE, without a carriage return at its end. It fails if FILE
-# cannot be read.
+# header_of FILE: the volcago or MockGen header if FILE starts with it, byte for byte, followed by
+# LF or CRLF, or nothing. It fails if FILE cannot be read.
 header_of() {
-	local first
-	first="$(head -n 1 -- "$1")" || return 1
-	printf '%s' "${first%$'\r'}"
+	local h
+	head -c 1 -- "$1" >/dev/null || return 1
+	for h in "$volcago_header" "$mockgen_header"; do
+		if cmp -s -n "$((${#h} + 1))" -- "$1" <(printf '%s\n' "$h") ||
+			cmp -s -n "$((${#h} + 2))" -- "$1" <(printf '%s\r\n' "$h"); then
+			printf '%s' "$h"
+			return 0
+		fi
+	done
 }
 
 # generated_files DIR: the generated files, of any name, under the modules in DIR, relative to DIR.
@@ -273,8 +279,10 @@ golden
 
 # go generate skips some directories, testdata for example. Every mock that TestGolden expects
 # must have been written.
+staged_files="$(generated_files "$stage")"
 while IFS= read -r f; do
-	if ! is_generated "$f"; then
+	# The exact name, as a file system that ignores case could have written another spelling.
+	if ! is_generated "$f" || ! grep -qxF -- "${f#"$stage"/}" <<<"$staged_files"; then
 		echo "gen_samples: the mock ${f#"$stage"/} was not generated" >&2
 		exit 1
 	fi
