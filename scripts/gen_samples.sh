@@ -555,7 +555,8 @@ while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	mkdir -p "$scratch/$(dirname -- "$f")"
 	cp -- "$stage/$f" "$scratch/$f"
-	if [ -e "$f" ]; then
+	# Only a file keeps its mode, not a directory that a file replaces.
+	if [ -f "$f" ] && [ ! -L "$f" ]; then
 		chmod "$(file_mode "$f")" "$scratch/$f"
 	else
 		chmod "$(file_mode "$stage/$f")" "$scratch/$f"
