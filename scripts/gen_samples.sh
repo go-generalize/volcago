@@ -44,34 +44,6 @@ generated_files() {
 	done | sort
 }
 
-# normalize PATH: PATH with "." and ".." components resolved lexically.
-normalize() {
-	local IFS=/ part
-	local -a out=()
-	for part in $1; do
-		case "$part" in
-		"" | .) ;;
-		..) [ "${#out[@]}" -gt 0 ] && unset 'out[${#out[@]}-1]' ;;
-		*) out+=("$part") ;;
-		esac
-	done
-	printf '%s\n' "${out[*]}"
-}
-
-# mock_destinations DIR: the -destination paths of the mockgen directives in the generated volcago
-# files in DIR, relative to DIR.
-mock_destinations() {
-	local dir="$1" f dest
-	generated_files "$dir" | while IFS= read -r f; do
-		[ "$(head -n 1 -- "$dir/$f")" = "$volcago_header" ] || continue
-		{ grep -E "$mockgen_directive" -- "$dir/$f" || true; } |
-			sed -nE 's/.*[[:space:]]-destination[[:space:]=]+([^[:space:]]+).*/\1/p' |
-			while IFS= read -r dest; do
-				normalize "$(dirname -- "$f")/$dest"
-			done
-	done | sort -u
-}
-
 # fingerprint [inputs]: the commit and, one line per path, the content of every input and
 # generated file of the working tree, or with "inputs", of every file that is not generated.
 fingerprint() {
@@ -118,6 +90,8 @@ on_exit() {
 	[ -n "${tmp-}" ] && rm -f -- "$tmp"
 	[ -n "$stage" ] && rm -rf -- "$stage"
 	[ -n "$lock" ] && rmdir -- "$lock"
+	[ -n "${mocks_list-}" ] && rm -f -- "$mocks_list"
+	[ -n "${owned_list-}" ] && rm -f -- "$owned_list"
 	if [ "$status" -ne 0 ] && [ -n "${publishing-}" ]; then
 		echo "gen_samples: publishing did not finish; run make gen_samples again" >&2
 	fi
@@ -125,13 +99,21 @@ on_exit() {
 trap on_exit EXIT
 trap 'exit 130' INT TERM
 
-# One run at a time per worktree.
+# One run at a time per worktree. With flock, the lock is released when the run and the processes
+# it started exit, however they exit. Without it, a directory serves as the lock.
 lock_path="$(git -C "$root" rev-parse --path-format=absolute --git-dir)/volcago-gen-samples.lock"
-if ! mkdir -- "$lock_path" 2>/dev/null; then
+if command -v flock >/dev/null; then
+	exec 9>>"$lock_path"
+	if ! flock -n 9; then
+		echo "gen_samples: another run is in progress" >&2
+		exit 1
+	fi
+elif mkdir -- "$lock_path" 2>/dev/null; then
+	lock="$lock_path"
+else
 	echo "gen_samples: $lock_path exists; remove it if no other run is in progress" >&2
 	exit 1
 fi
-lock="$lock_path"
 
 # Remove the temporary files of an interrupted run.
 cd "$root"
@@ -139,10 +121,29 @@ for m in "${modules[@]}"; do
 	find "$m" -type f -name ".*.go$temp_suffix" -exec rm -f -- {} +
 done
 
+# GOFLAGS from the environment could change what go test and go generate do, -n for example.
+export GOFLAGS=-mod=readonly
+
+# golden ARGS: runs TestGolden in the current directory and fails unless it ran and passed.
+golden() {
+	local out
+	if ! out="$(go test ./generator -run '^TestGolden$' -count=1 -v "$@" 2>&1)" ||
+		! grep -q '^--- PASS: TestGolden ' <<<"$out"; then
+		printf '%s\n' "$out" >&2
+		echo "gen_samples: TestGolden did not pass" >&2
+		return 1
+	fi
+}
+
 # Record the working tree as it is now. Publishing compares against this state.
 baseline="$(fingerprint)"
 baseline_inputs="$(fingerprint inputs)"
-owned_mocks="$(mock_destinations "$root")"
+
+# The ignored mocks that this script may remove: those that the mockgen directives of the
+# generated files in the working tree write.
+owned_list="$(mktemp)"
+golden -owned-mocks-file "$owned_list"
+owned_mocks="$(while IFS= read -r f; do printf '%s\n' "${f#"$root"/}"; done <"$owned_list")"
 
 stage="$(mktemp -d)"
 
@@ -167,22 +168,10 @@ done <<<"$baseline_inputs"
 # Regenerate in the copy, with the tools of the copy.
 cd "$stage"
 export PATH="$stage/bin:$PATH"
-# GOFLAGS from the environment could change what go test and go generate do, -n for example.
-export GOFLAGS=-mod=readonly
-
-# golden ARGS: runs TestGolden and fails unless it ran and passed.
-golden() {
-	local out
-	if ! out="$(go test ./generator -run '^TestGolden$' -count=1 -v "$@" 2>&1)" ||
-		! grep -q '^--- PASS: TestGolden ' <<<"$out"; then
-		printf '%s\n' "$out" >&2
-		echo "gen_samples: TestGolden did not pass" >&2
-		return 1
-	fi
-}
 
 generated_files "$stage" | while IFS= read -r f; do rm -- "$f"; done
-golden -validate-only
+mocks_list="$(mktemp)"
+golden -validate-only -mocks-file "$mocks_list"
 for m in "${modules[@]}"; do
 	(cd "$m" && go generate -skip "$mockgen_directive" ./...)
 done
@@ -192,13 +181,14 @@ for m in "${modules[@]}"; do
 done
 golden
 
-# go generate skips some directories, testdata for example. Every mock must have been written.
+# go generate skips some directories, testdata for example. Every mock that TestGolden expects
+# must have been written.
 while IFS= read -r f; do
-	if [ -n "$f" ] && [ ! -f "$stage/$f" ]; then
-		echo "gen_samples: the mock $f was not generated" >&2
+	if [ ! -f "$f" ]; then
+		echo "gen_samples: the mock ${f#"$stage"/} was not generated" >&2
 		exit 1
 	fi
-done <<<"$(mock_destinations "$stage")"
+done <"$mocks_list"
 
 # The files to write are the generated files in the copy. The files to remove are the generated
 # files in the working tree that the copy no longer has: tracked ones, and ignored mocks that a
@@ -249,9 +239,18 @@ while IFS= read -r f; do
 	fi
 done <<<"$new_files"$'\n'"$removed_files"
 
-# Publish: write every file next to its target and rename it, so that no file is left half
-# written, then remove the files that are no longer generated. An existing file keeps its mode.
+# Publish: remove the files that are no longer generated, then write every file next to its target
+# and rename it, so that no file is left half written. An existing file keeps its mode. Removing
+# first, and mocks before the files whose directives name them, lets a run after an interruption
+# find the files that are left to remove.
 publishing=1
+for header in "$mockgen_header" "$volcago_header"; do
+	while IFS= read -r f; do
+		if [ -n "$f" ] && [ "$(head -n 1 -- "$f")" = "$header" ]; then
+			rm -f -- "$f"
+		fi
+	done <<<"$removed_files"
+done
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	mkdir -p "$(dirname -- "$f")"
@@ -262,10 +261,6 @@ while IFS= read -r f; do
 	fi
 	mv -f -- "$tmp" "$f"
 done <<<"$new_files"
-while IFS= read -r f; do
-	[ -n "$f" ] || continue
-	rm -f -- "$f"
-done <<<"$removed_files"
 
 # The published files come from the inputs that were copied.
 if [ "$(fingerprint inputs | without_outputs)" != "$(without_outputs <<<"$baseline_inputs")" ]; then
