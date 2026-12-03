@@ -16,6 +16,7 @@ mockgen_directive='^//go:generate[[:space:]]+([^[:space:]]*/)?mockgen[[:space:]]
 
 stage=""
 backup=""
+lock=""
 published=false
 
 # is_generated FILE: whether the first line of FILE is a volcago or MockGen header.
@@ -37,6 +38,25 @@ generated_files() {
 	done | sort
 }
 
+# matches PATH EXPECTED: whether PATH has the content of the file EXPECTED, or both are absent.
+matches() {
+	if [ -e "$2" ]; then
+		[ -f "$1" ] && cmp -s -- "$1" "$2"
+	else
+		[ ! -e "$1" ]
+	fi
+}
+
+# has_symlink PATH: whether a component of PATH, relative to the current directory, is a symlink.
+has_symlink() {
+	local p="$1"
+	while [ "$p" != "." ] && [ "$p" != "/" ]; do
+		[ -L "$p" ] && return 0
+		p="$(dirname -- "$p")"
+	done
+	return 1
+}
+
 # file_mode FILE: the permission bits of FILE, for chmod.
 file_mode() {
 	stat -c '%a' -- "$1" 2>/dev/null || stat -f '%Lp' -- "$1"
@@ -50,6 +70,12 @@ restore() {
 
 	echo "gen_samples: publishing did not finish; restoring the working tree" >&2
 	while IFS= read -r f; do
+		# Restore a path only if it still holds what this run left there.
+		if ! matches "$f" "$stage/$f"; then
+			echo "gen_samples: $f changed during the run; not restoring it" >&2
+			failed=1
+			continue
+		fi
 		if [ -f "$backup/files/$f" ]; then
 			tmp="$(dirname -- "$f")/.$(basename -- "$f").gen_samples-restore.$$"
 			if cp -p -- "$backup/files/$f" "$tmp" && mv -f -- "$tmp" "$f"; then
@@ -81,9 +107,18 @@ on_exit() {
 	fi
 	[ -n "$backup" ] && rm -rf -- "$backup"
 	[ -n "$stage" ] && rm -rf -- "$stage"
+	[ -n "$lock" ] && rmdir -- "$lock"
 }
 trap on_exit EXIT
 trap 'exit 130' INT TERM
+
+# One run at a time per checkout.
+lock_path="$(cd "$root" && git rev-parse --path-format=absolute --git-common-dir)/volcago-gen-samples.lock"
+if ! mkdir -- "$lock_path" 2>/dev/null; then
+	echo "gen_samples: another run holds $lock_path; remove it if no run is in progress" >&2
+	exit 1
+fi
+lock="$lock_path"
 
 stage="$(mktemp -d)"
 
@@ -93,8 +128,9 @@ git ls-files -z --cached --others --exclude-standard |
 	tar --null -T - --ignore-failed-read -cf - 2>/dev/null | tar -xf - -C "$stage"
 cp -R bin "$stage/bin"
 
-# Regenerate in the copy.
+# Regenerate in the copy, with the tools of the copy.
 cd "$stage"
+export PATH="$stage/bin:$PATH"
 generated_files "$stage" | while IFS= read -r f; do rm -- "$f"; done
 go test ./generator -run '^TestGolden$' -count=1 -validate-only
 for m in "${modules[@]}"; do
@@ -120,6 +156,20 @@ removed_files="$(
 	done
 )"
 
+# Check the working tree before changing anything: no path goes through a symlink, and every
+# file to replace is a generated file.
+while IFS= read -r f; do
+	[ -n "$f" ] || continue
+	if has_symlink "$f"; then
+		echo "gen_samples: $f goes through a symbolic link; not publishing" >&2
+		exit 1
+	fi
+	if [ -e "$f" ] && { [ ! -f "$f" ] || ! is_generated "$f"; }; then
+		echo "gen_samples: $f exists and is not a generated file; not publishing" >&2
+		exit 1
+	fi
+done <<<"$new_files"$'\n'"$removed_files"
+
 backup="$(mktemp -d)"
 mkdir -p "$backup/files"
 : >"$backup/.journal"
@@ -130,8 +180,17 @@ while IFS= read -r f; do
 	cp -p -- "$f" "$backup/files/$f"
 done <<<"$new_files"$'\n'"$removed_files"
 
+# unchanged PATH: whether PATH still holds what was backed up.
+unchanged() {
+	matches "$1" "$backup/files/$1"
+}
+
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
+	if ! unchanged "$f"; then
+		echo "gen_samples: $f changed during the run" >&2
+		exit 1
+	fi
 	printf '%s\n' "$f" >>"$backup/.journal"
 	rm -- "$f"
 done <<<"$removed_files"
@@ -146,6 +205,10 @@ while IFS= read -r f; do
 	cp -- "$stage/$f" "$tmp"
 	if [ -e "$f" ]; then
 		chmod "$(file_mode "$f")" "$tmp"
+	fi
+	if ! unchanged "$f"; then
+		echo "gen_samples: $f changed during the run" >&2
+		exit 1
 	fi
 	printf '%s\n' "$f" >>"$backup/.journal"
 	mv -f -- "$tmp" "$f"
