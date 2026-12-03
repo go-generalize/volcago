@@ -201,7 +201,7 @@ scratch="$(mktemp -d "$root/.gen_samples.tmp.XXXXXX")"
 recovery="$root/.gen_samples.displaced"
 aside="$recovery/file"
 # Only this script writes there, so anything but plain files in a plain directory is foreign.
-for p in "$recovery" "$aside" "$recovery/sum" "$recovery/path" "$recovery/probes"; do
+for p in "$recovery" "$aside" "$recovery/sum" "$recovery/path" "$recovery/mode" "$recovery/probes"; do
 	if [ -L "$p" ] || { [ "$p" = "$recovery" ] && [ -e "$p" ] && [ ! -d "$p" ]; } ||
 		{ [ "$p" != "$recovery" ] && [ -e "$p" ] && [ ! -f "$p" ]; }; then
 		echo "gen_samples: $p is not what this script left there; move it away and run again" >&2
@@ -211,6 +211,12 @@ done
 if [ -e "$aside" ]; then
 	if [ -f "$recovery/sum" ] && [ -f "$aside" ] && [ ! -L "$aside" ] &&
 		[ "$(cksum <"$aside")" = "$(cat -- "$recovery/sum")" ]; then
+		# If the file was not replaced yet, its replacement takes its mode.
+		recovered_path="$(cat -- "$recovery/path" 2>/dev/null)" || recovered_path=
+		recovered_mode="$(cat -- "$recovery/mode" 2>/dev/null)" || recovered_mode=
+		if ! [[ "$recovered_mode" =~ ^[0-7]{3,4}$ ]] || [ -e "$root/$recovered_path" ] || [ -L "$root/$recovered_path" ]; then
+			recovered_path=
+		fi
 		rm -f -- "$aside"
 	else
 		echo "gen_samples: an interrupted run left $aside, which may hold an edit of $(cat -- "$recovery/path" 2>/dev/null); move it away and run again" >&2
@@ -316,6 +322,13 @@ while IFS= read -r f; do
 		exit 1
 	fi
 done <"$mocks_list"
+# What is published and removed below is decided by the headers, so the generated files must be
+# exactly the files that the directives write, each starting with its header.
+expected="$(cat -- "$outputs_list" "$mocks_list" | while IFS= read -r f; do printf '%s\n' "${f#"$stage"/}"; done | LC_ALL=C sort -u)"
+if [ "$(LC_ALL=C sort -u <<<"$staged_files")" != "$expected" ]; then
+	echo "gen_samples: the regenerated files do not all start with a generated header, or more were written; not publishing" >&2
+	exit 1
+fi
 
 # The regenerated modules, tests included, must still build: a package may import an output that
 # moved, for example.
@@ -441,6 +454,7 @@ displace() {
 	want="$(awk -F '\t' -v p="$f" '$1 == p { print $2 }' <<<"$baseline")"
 	record sum "$want"
 	record path "$f"
+	record mode "$(file_mode "$f")"
 	mv -- "$f" "$aside"
 	if [ ! -L "$aside" ] && [ -f "$aside" ] && [ "$(cksum <"$aside")" = "$want" ]; then
 		return 0
@@ -481,6 +495,8 @@ while IFS= read -r f; do
 	cp -- "$stage/$f" "$scratch/$f"
 	if [ -e "$f" ]; then
 		chmod "$(file_mode "$f")" "$scratch/$f"
+	elif [ "$f" = "${recovered_path-}" ]; then
+		chmod "$recovered_mode" "$scratch/$f"
 	else
 		chmod "$(file_mode "$stage/$f")" "$scratch/$f"
 	fi
