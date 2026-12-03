@@ -389,37 +389,54 @@ func packageName(path string, src []byte) string {
 	return f.Name.Name
 }
 
-// generateEnv returns the variables that go generate expands in a directive.
-func generateEnv(path string, line int, pkg string) func(string) string {
-	return func(name string) string {
+// generateEnv returns the variables that go generate expands in a directive. Only those whose
+// value the test knows are allowed: go generate sets others, GOROOT and PWD for example, to values
+// that can differ from those of the test.
+func generateEnv(path string, line int, pkg string) func(string) (string, bool) {
+	return func(name string) (string, bool) {
 		switch name {
 		case "GOFILE":
-			return filepath.Base(path)
+			return filepath.Base(path), true
 		case "GOLINE":
-			return strconv.Itoa(line)
+			return strconv.Itoa(line), true
 		case "GOPACKAGE":
-			return pkg
+			return pkg, true
 		case "DOLLAR":
-			return "$"
+			return "$", true
 		case "GOOS":
-			return runtime.GOOS
+			return runtime.GOOS, true
 		case "GOARCH":
-			return runtime.GOARCH
+			return runtime.GOARCH, true
 		default:
-			return os.Getenv(name)
+			return "", false
 		}
 	}
 }
 
 // splitDirective splits the arguments of a go:generate directive the way go generate does:
 // fields are separated by spaces and tabs, a field may be a double-quoted Go string,
-// and $NAME is expanded with env in each field.
-func splitDirective(text string, env func(string) string) ([]string, error) {
-	var fields []string
+// and $NAME is expanded with env in each field. A name that env does not know is an error.
+func splitDirective(text string, env func(string) (string, bool)) ([]string, error) {
+	var (
+		fields  []string
+		unknown string
+	)
+	expand := func(field string) string {
+		return os.Expand(field, func(name string) string {
+			v, ok := env(name)
+			if !ok && unknown == "" {
+				unknown = name
+			}
+			return v
+		})
+	}
 
 	for {
 		text = strings.TrimLeft(text, " \t")
 		if text == "" {
+			if unknown != "" {
+				return nil, fmt.Errorf("$%s is not supported in fixture directives", unknown)
+			}
 			return fields, nil
 		}
 
@@ -442,7 +459,7 @@ func splitDirective(text string, env func(string) string) ([]string, error) {
 			if err != nil {
 				return nil, fmt.Errorf("bad quoted string in %q: %w", text, err)
 			}
-			fields = append(fields, os.Expand(field, env))
+			fields = append(fields, expand(field))
 			text = text[end+1:]
 			if text != "" && text[0] != ' ' && text[0] != '\t' {
 				return nil, fmt.Errorf("expect space after quoted argument in %q", text)
@@ -454,7 +471,7 @@ func splitDirective(text string, env func(string) string) ([]string, error) {
 		if end < 0 {
 			end = len(text)
 		}
-		fields = append(fields, os.Expand(text[:end], env))
+		fields = append(fields, expand(text[:end]))
 		text = text[end:]
 	}
 }
@@ -491,9 +508,9 @@ func TestSplitDirective(t *testing.T) {
 		}
 	}
 
-	for _, in := range []string{`volcago -c "histories`, `volcago -c "histories"History`} {
+	for _, in := range []string{`volcago -c "histories`, `volcago -c "histories"History`, `volcago -o $GOROOT/x Task`} {
 		if _, err := splitDirective(in, env); err == nil {
-			t.Errorf("splitDirective(%q) succeeded; go generate rejects it", in)
+			t.Errorf("splitDirective(%q) succeeded, want an error", in)
 		}
 	}
 }
