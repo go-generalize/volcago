@@ -18,6 +18,7 @@ mockgen_directive='^//go:generate[[:space:]]+([^[:space:]]*/)?mockgen[[:space:]]
 stage=""
 backup=""
 lock=""
+recovering=""
 published=false
 
 # is_generated FILE: whether the first line of FILE is a volcago or MockGen header.
@@ -154,6 +155,7 @@ restore() {
 	if [ "$failed" -ne 0 ]; then
 		echo "gen_samples: the original files are kept in $backup" >&2
 		backup=""
+		return 1
 	fi
 }
 
@@ -165,11 +167,13 @@ on_exit() {
 	fi
 	[ -n "$backup" ] && rm -rf -- "$backup"
 	[ -n "$stage" ] && rm -rf -- "$stage"
+	if [ -n "$recovering" ]; then
+		rm -f -- "$recovering"
+	fi
 	if [ -n "$lock" ]; then
-		rmdir -- "$lock/recovering" 2>/dev/null
 		# The lock stays while it holds a backup that could not be restored.
 		if [ ! -e "$lock/backup" ]; then
-			rm -f -- "$lock/pid" "$lock/root"
+			rm -f -- "$lock/pid" "$lock/root" "$lock/head"
 			rmdir -- "$lock"
 		fi
 	fi
@@ -202,14 +206,33 @@ if [ "${1-}" = --recover ]; then
 		echo "gen_samples: $lock_path belongs to another checkout" >&2
 		exit 1
 	fi
-	if ! mkdir -- "$lock_path/recovering" 2>/dev/null; then
-		echo "gen_samples: another recovery is in progress" >&2
+	if [ "$(cat -- "$lock_path/head" 2>/dev/null)" != "$(git -C "$root" rev-parse HEAD)" ]; then
+		echo "gen_samples: HEAD moved since the interrupted run; restore the files in $lock_path/backup by hand" >&2
 		exit 1
 	fi
+	# One recovery at a time: the symbolic link "recovering" names its process. A link left by a
+	# recovery that died is renamed away, which only one process can do.
+	if ! ln -s "$$" "$lock_path/recovering" 2>/dev/null; then
+		pid="$(readlink -- "$lock_path/recovering" 2>/dev/null)" || pid=""
+		if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+			echo "gen_samples: another recovery is in progress" >&2
+			exit 1
+		fi
+		mv -- "$lock_path/recovering" "$lock_path/recovering.stale.$$" 2>/dev/null &&
+			rm -f -- "$lock_path/recovering.stale.$$"
+		if ! ln -s "$$" "$lock_path/recovering" 2>/dev/null; then
+			echo "gen_samples: another recovery is in progress" >&2
+			exit 1
+		fi
+	fi
+	recovering="$lock_path/recovering"
 	lock="$lock_path"
-	printf '%s\n' "$$" >"$lock/pid"
 	backup="$lock/backup"
-	exit 0 # on_exit restores the working tree.
+	cd "$root"
+	status=0
+	restore || status=$?
+	published=true # Nothing is left to undo.
+	exit "$status"
 fi
 if ! mkdir -- "$lock_path" 2>/dev/null; then
 	if lock_owner_alive; then
@@ -224,6 +247,7 @@ fi
 lock="$lock_path"
 printf '%s\n' "$$" >"$lock/pid"
 printf '%s\n' "$root" >"$lock/root"
+git -C "$root" rev-parse HEAD >"$lock/head"
 
 # Record the working tree as it is now. Publishing compares against this state, and the backup
 # holds every generated file as it was.
@@ -245,6 +269,19 @@ git ls-files -z --cached --others --exclude-standard |
 	tar --null -T - --ignore-failed-read -cf - 2>/dev/null | tar -xf - -C "$stage"
 cp -R bin "$stage/bin"
 
+# The copy must hold the inputs as they were recorded. tar skips files that disappear while it
+# reads them.
+while IFS=$'\t' read -r f sum; do
+	[ "$f" != HEAD ] || continue
+	if [ "$sum" = missing ]; then
+		[ ! -e "$stage/$f" ] && continue
+	elif [ -f "$stage/$f" ] && [ "$(cksum <"$stage/$f")" = "$sum" ]; then
+		continue
+	fi
+	echo "gen_samples: $f changed while it was copied; not publishing" >&2
+	exit 1
+done <<<"$baseline_inputs"
+
 # Regenerate in the copy, with the tools of the copy.
 cd "$stage"
 export PATH="$stage/bin:$PATH"
@@ -257,6 +294,7 @@ go test ./generator -run '^TestGolden$' -count=1
 for m in "${modules[@]}"; do
 	(cd "$m" && go generate -run "$mockgen_directive" ./...)
 done
+go test ./generator -run '^TestGolden$' -count=1
 
 # Publish. The files to write are the generated files in the copy. The files to remove are the
 # generated files in the working tree that the copy no longer has: tracked ones, and ignored
