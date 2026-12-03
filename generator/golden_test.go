@@ -208,9 +208,13 @@ func findDirectives(root, binDir string, roots []string) ([]directive, error) {
 		if err != nil {
 			return err
 		}
-		// Symbolic links are not sources; the checks below reject any output written through one.
-		if !d.Type().IsRegular() || !strings.HasSuffix(path, ".go") {
+		if d.IsDir() || !strings.HasSuffix(path, ".go") {
 			return nil
+		}
+		// go generate follows a symbolic link to a Go file, so its directives would escape the
+		// checks here.
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("%s is not a regular file", path)
 		}
 
 		ds, err := readDirectives(path, binDir, roots)
