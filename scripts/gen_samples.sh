@@ -379,8 +379,10 @@ while IFS= read -r f; do
 		fi
 		while IFS= read -r g; do
 			if [ -d "$g" ] && [ ! -L "$g" ]; then
-				# Removing the directory needs its parent writable and searchable.
-				if [ ! -w "$(dirname -- "$g")" ] || [ ! -x "$(dirname -- "$g")" ] || [ ! -x "$g" ]; then
+				# Removing the directory needs its parent writable and searchable, and in a sticky
+				# parent, this user must own the directory or the parent.
+				if [ ! -w "$(dirname -- "$g")" ] || [ ! -x "$(dirname -- "$g")" ] || [ ! -x "$g" ] ||
+					{ [ -k "$(dirname -- "$g")" ] && [ ! -O "$g" ] && [ ! -O "$(dirname -- "$g")" ]; }; then
 					echo "gen_samples: $g cannot be removed; not publishing" >&2
 					exit 1
 				fi
