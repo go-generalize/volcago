@@ -170,6 +170,11 @@ func TestGolden(t *testing.T) {
 		writePaths(t, *mocksFile, list)
 	}
 
+	// make gen_samples validates before it removes the orphans, with the lists written above.
+	if *validateOnly {
+		return
+	}
+
 	for _, root := range roots {
 		existing, err := findGeneratedFiles(root)
 		if err != nil {
@@ -182,7 +187,7 @@ func TestGolden(t *testing.T) {
 		}
 	}
 
-	if t.Failed() || *validateOnly {
+	if t.Failed() {
 		return
 	}
 
@@ -224,6 +229,14 @@ func writePaths(t *testing.T, file string, paths []string) {
 	}
 }
 
+// generateContext is the build context of go generate, which sets the generate build tag.
+var generateContext = func() build.Context {
+	ctx := build.Default
+	ctx.BuildTags = append(slices.Clone(ctx.BuildTags), "generate")
+
+	return ctx
+}()
+
 // findDirectives returns the `//go:generate volcago` directives in the Go files under root that
 // `go generate ./...`, run in root, processes.
 func findDirectives(root, binDir string, roots []string) ([]directive, error) {
@@ -257,8 +270,8 @@ func findDirectives(root, binDir string, roots []string) ([]directive, error) {
 			return fmt.Errorf("%s is not a regular file", path)
 		}
 		// go generate skips the files that the build leaves out: names starting with "_" or
-		// ".", and files excluded by build constraints.
-		match, err := build.Default.MatchFile(filepath.Dir(path), d.Name())
+		// ".", and files excluded by build constraints, with the generate tag that it sets.
+		match, err := generateContext.MatchFile(filepath.Dir(path), d.Name())
 		if err != nil {
 			return err
 		}
