@@ -22,6 +22,7 @@ import (
 type MockSubCollectionRepository struct {
 	ctrl     *gomock.Controller
 	recorder *MockSubCollectionRepositoryMockRecorder
+	isgomock struct{}
 }
 
 // MockSubCollectionRepositoryMockRecorder is the mock recorder for MockSubCollectionRepository.
@@ -627,6 +628,7 @@ func (mr *MockSubCollectionRepositoryMockRecorder) UpdateWithTx(ctx, tx, subject
 type MockSubCollectionRepositoryMiddleware struct {
 	ctrl     *gomock.Controller
 	recorder *MockSubCollectionRepositoryMiddlewareMockRecorder
+	isgomock struct{}
 }
 
 // MockSubCollectionRepositoryMiddlewareMockRecorder is the mock recorder for MockSubCollectionRepositoryMiddleware.
