@@ -172,7 +172,15 @@ scratch="$(mktemp -d "$root/.gen_samples.tmp.XXXXXX")"
 # file should hold. A file left there by an interrupted run is removed only if it holds that.
 recovery="$root/.gen_samples.displaced"
 aside="$recovery/file"
-if [ -e "$aside" ] || [ -L "$aside" ]; then
+# Only this script writes there, so anything but plain files in a plain directory is foreign.
+for p in "$recovery" "$aside" "$recovery/sum" "$recovery/path"; do
+	if [ -L "$p" ] || { [ "$p" = "$recovery" ] && [ -e "$p" ] && [ ! -d "$p" ]; } ||
+		{ [ "$p" != "$recovery" ] && [ -e "$p" ] && [ ! -f "$p" ]; }; then
+		echo "gen_samples: $p is not what this script left there; move it away and run again" >&2
+		exit 1
+	fi
+done
+if [ -e "$aside" ]; then
 	if [ -f "$recovery/sum" ] && [ -f "$aside" ] && [ ! -L "$aside" ] &&
 		[ "$(cksum <"$aside")" = "$(cat -- "$recovery/sum")" ]; then
 		rm -f -- "$aside"
@@ -205,12 +213,11 @@ baseline_inputs="$(fingerprint inputs)"
 
 stage="$(mktemp -d)"
 
-# Copy the working tree (tracked and untracked files, not ignored ones) and the tools.
-# Deleted files are still listed by git; tar gets only the paths that exist.
-git ls-files -z --cached --others --exclude-standard |
-	while IFS= read -r -d '' f; do
-		if [ -e "$f" ] || [ -L "$f" ]; then printf '%s\0' "$f"; fi
-	done | tar --null -T - -cf - | tar -xf - -C "$stage"
+# Copy the inputs that were recorded (tracked and untracked files, not ignored ones, without the
+# generated files) and the tools. The copy is checked against the record below.
+while IFS=$'\t' read -r f sum; do
+	if [ "$f" != HEAD ] && [ "$sum" != missing ]; then printf '%s\0' "$f"; fi
+done <<<"$baseline_inputs" | tar --null -T - -cf - | tar -xf - -C "$stage"
 cp -R bin "$stage/bin"
 
 # The copy must hold the inputs as they were recorded.
@@ -307,6 +314,14 @@ while IFS= read -r f; do
 	fi
 done <<<"$new_files"$'\n'"$removed_files"
 
+# record NAME VALUE: writes VALUE to the recovery file NAME, through a new file and a rename.
+record() {
+	local tmp
+	tmp="$(mktemp "$recovery/.$1.XXXXXX")"
+	printf '%s\n' "$2" >"$tmp"
+	mv -f -- "$tmp" "$recovery/$1"
+}
+
 # displace PATH: moves the file at PATH aside, to "$aside", and checks that it is the file that
 # was there when the run started. Otherwise it puts the file back, or keeps it in a conflict
 # directory if something else took its place meanwhile, and stops.
@@ -317,8 +332,8 @@ displace() {
 		exit 1
 	fi
 	want="$(awk -F '\t' -v p="$f" '$1 == p { print $2 }' <<<"$baseline")"
-	printf '%s\n' "$want" >"$recovery/sum"
-	printf '%s\n' "$f" >"$recovery/path"
+	record sum "$want"
+	record path "$f"
 	mv -- "$f" "$aside"
 	if [ ! -L "$aside" ] && [ -f "$aside" ] && [ "$(cksum <"$aside")" = "$want" ]; then
 		return 0
