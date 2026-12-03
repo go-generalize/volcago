@@ -196,6 +196,19 @@ lock_owner_alive() {
 }
 
 if [ "${1-}" = --recover ]; then
+	# One recovery at a time: the symbolic link "recovering" names its process. It is taken before
+	# anything in the lock is read, and nothing but this recovery removes it.
+	if ! ln -s "$$" "$lock_path/recovering" 2>/dev/null; then
+		if [ ! -d "$lock_path" ]; then
+			echo "gen_samples: no interrupted publishing to recover" >&2
+		elif pid="$(readlink -- "$lock_path/recovering")" && kill -0 "$pid" 2>/dev/null; then
+			echo "gen_samples: another recovery is in progress" >&2
+		else
+			echo "gen_samples: a recovery was interrupted; remove $lock_path/recovering and run it again" >&2
+		fi
+		exit 1
+	fi
+	recovering="$lock_path/recovering"
 	if [ ! -f "$lock_path/backup/.journal" ]; then
 		echo "gen_samples: no interrupted publishing to recover" >&2
 		exit 1
@@ -212,22 +225,6 @@ if [ "${1-}" = --recover ]; then
 		echo "gen_samples: HEAD moved since the interrupted run; restore the files in $lock_path/backup by hand" >&2
 		exit 1
 	fi
-	# One recovery at a time: the symbolic link "recovering" names its process. A link left by a
-	# recovery that died is renamed away, which only one process can do.
-	if ! ln -s "$$" "$lock_path/recovering" 2>/dev/null; then
-		pid="$(readlink -- "$lock_path/recovering" 2>/dev/null)" || pid=""
-		if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-			echo "gen_samples: another recovery is in progress" >&2
-			exit 1
-		fi
-		mv -- "$lock_path/recovering" "$lock_path/recovering.stale.$$" 2>/dev/null &&
-			rm -f -- "$lock_path/recovering.stale.$$"
-		if ! ln -s "$$" "$lock_path/recovering" 2>/dev/null; then
-			echo "gen_samples: another recovery is in progress" >&2
-			exit 1
-		fi
-	fi
-	recovering="$lock_path/recovering"
 	lock="$lock_path"
 	backup="$lock/backup"
 	cd "$root"
@@ -287,16 +284,30 @@ done <<<"$baseline_inputs"
 # Regenerate in the copy, with the tools of the copy.
 cd "$stage"
 export PATH="$stage/bin:$PATH"
+# GOFLAGS from the environment could change what go test and go generate do, -n for example.
+export GOFLAGS=-mod=readonly
+
+# golden ARGS: runs TestGolden and fails unless it ran and passed.
+golden() {
+	local out
+	if ! out="$(go test ./generator -run '^TestGolden$' -count=1 -v "$@" 2>&1)" ||
+		! grep -q '^--- PASS: TestGolden ' <<<"$out"; then
+		printf '%s\n' "$out" >&2
+		echo "gen_samples: TestGolden did not pass" >&2
+		return 1
+	fi
+}
+
 generated_files "$stage" | while IFS= read -r f; do rm -- "$f"; done
-go test ./generator -run '^TestGolden$' -count=1 -validate-only
+golden -validate-only
 for m in "${modules[@]}"; do
 	(cd "$m" && go generate -skip "$mockgen_directive" ./...)
 done
-go test ./generator -run '^TestGolden$' -count=1
+golden
 for m in "${modules[@]}"; do
 	(cd "$m" && go generate -run "$mockgen_directive" ./...)
 done
-go test ./generator -run '^TestGolden$' -count=1
+golden
 
 # Publish. The files to write are the generated files in the copy. The files to remove are the
 # generated files in the working tree that the copy no longer has: tracked ones, and ignored
