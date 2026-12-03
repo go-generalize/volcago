@@ -88,6 +88,7 @@ on_exit() {
 	[ -n "${tmp-}" ] && rm -f -- "$tmp"
 	[ -n "$stage" ] && rm -rf -- "$stage"
 	[ -n "${mocks_list-}" ] && rm -f -- "$mocks_list"
+	[ -n "${outputs_list-}" ] && rm -f -- "$outputs_list"
 	if [ "$status" -ne 0 ] && [ -n "${publishing-}" ]; then
 		echo "gen_samples: publishing did not finish; run make gen_samples again" >&2
 	fi
@@ -155,7 +156,10 @@ export PATH="$stage/bin:$PATH"
 
 generated_files "$stage" | while IFS= read -r f; do rm -- "$f"; done
 mocks_list="$(mktemp)"
-golden -validate-only -mocks-file "$mocks_list"
+outputs_list="$(mktemp)"
+golden -validate-only -mocks-file "$mocks_list" -outputs-file "$outputs_list"
+# The CLI does not create the output directory, and the copy has no empty directories.
+while IFS= read -r f; do mkdir -p -- "$(dirname -- "$f")"; done <"$outputs_list"
 for m in "${modules[@]}"; do
 	(cd "$m" && go generate -skip "$mockgen_directive" ./...)
 done
@@ -190,20 +194,6 @@ removed_files="$(
 		fi
 	done
 )"
-
-# Untracked volcago files that no directive generates any more are left to the maintainer.
-orphans="$(
-	git ls-files --others --exclude-standard -- "${modules[@]}" | while IFS= read -r f; do
-		if [ -f "$f" ] && [ "$(head -n 1 -- "$f")" = "$volcago_header" ] &&
-			! grep -qxF -- "$f" <<<"$new_files"; then
-			printf '  %s\n' "$f"
-		fi
-	done
-)"
-if [ -n "$orphans" ]; then
-	printf 'gen_samples: no directive generates these untracked files; remove them first:\n%s\n' "$orphans" >&2
-	exit 1
-fi
 
 # Check the working tree before changing anything: no path goes through a symlink, and every
 # file to replace is a generated file.

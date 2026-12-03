@@ -21,6 +21,7 @@ import (
 
 var (
 	validateOnly = flag.Bool("validate-only", false, "only check the directives and where they write")
+	outputsFile  = flag.String("outputs-file", "", "write the paths of the rendered files to this file")
 	mocksFile    = flag.String("mocks-file", "", "write the paths of the mocks that the rendered files generate to this file")
 )
 
@@ -137,6 +138,9 @@ func TestGolden(t *testing.T) {
 		}
 	}
 
+	if *outputsFile != "" {
+		writePaths(t, *outputsFile, paths)
+	}
 	if *mocksFile != "" {
 		list := make([]string, 0, len(mocks))
 		for mock := range mocks {
