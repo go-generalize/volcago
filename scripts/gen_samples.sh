@@ -4,8 +4,9 @@
 # The go:generate volcago directives are the source of truth. The work runs in a temporary copy
 # of the working tree: the generated files are removed there, TestGolden validates the directives
 # and where they write, the directives run with the CLI in ./bin, TestGolden checks the result,
-# and the mockgen directives run. Only when every step succeeds are the results published to the
-# working tree. Publishing backs up every path it changes and restores them if it does not finish.
+# and the mockgen directives run. Only when every step succeeds, and the working tree has not changed
+# since the copy was made, are the results published. The generated files are backed up when the
+# copy is made, and restored if publishing does not finish.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -36,6 +37,49 @@ generated_files() {
 			fi
 		done
 	done | sort
+}
+
+# normalize PATH: PATH with "." and ".." components resolved lexically.
+normalize() {
+	local IFS=/ part
+	local -a out=()
+	for part in $1; do
+		case "$part" in
+		"" | .) ;;
+		..) [ "${#out[@]}" -gt 0 ] && unset 'out[${#out[@]}-1]' ;;
+		*) out+=("$part") ;;
+		esac
+	done
+	printf '%s\n' "${out[*]}"
+}
+
+# mock_destinations: the -destination paths of the mockgen directives in the generated volcago
+# files of the working tree, relative to the root. These are the mocks this workflow owns.
+mock_destinations() {
+	local f dest
+	generated_files "$root" | while IFS= read -r f; do
+		[ "$(head -n 1 -- "$f")" = "$volcago_header" ] || continue
+		{ grep -E "$mockgen_directive" -- "$f" || true; } |
+			sed -nE 's/.*[[:space:]]-destination[[:space:]=]+([^[:space:]]+).*/\1/p' |
+			while IFS= read -r dest; do
+				normalize "$(dirname -- "$f")/$dest"
+			done
+	done | sort -u
+}
+
+# fingerprint: the commit and the content of every input and generated file of the working tree.
+fingerprint() {
+	git rev-parse HEAD
+	{
+		git ls-files --cached --others --exclude-standard
+		generated_files "$root"
+	} | sort -u | while IFS= read -r f; do
+		if [ -f "$f" ]; then
+			printf '%s %s\n' "$(cksum <"$f")" "$f"
+		else
+			printf 'missing %s\n' "$f"
+		fi
+	done
 }
 
 # matches PATH EXPECTED: whether PATH has the content of the file EXPECTED, or both are absent.
@@ -120,10 +164,21 @@ if ! mkdir -- "$lock_path" 2>/dev/null; then
 fi
 lock="$lock_path"
 
+# Record the working tree as it is now. Publishing compares against this state, and the backup
+# holds every generated file as it was.
+cd "$root"
+baseline="$(fingerprint)"
+owned_mocks="$(mock_destinations)"
+backup="$(mktemp -d)"
+mkdir -p "$backup/files"
+generated_files "$root" | while IFS= read -r f; do
+	mkdir -p "$backup/files/$(dirname -- "$f")"
+	cp -p -- "$f" "$backup/files/$f"
+done
+
 stage="$(mktemp -d)"
 
-# Copy the working tree as it is (tracked and untracked files, not ignored ones) and the tools.
-cd "$root"
+# Copy the working tree (tracked and untracked files, not ignored ones) and the tools.
 git ls-files -z --cached --others --exclude-standard |
 	tar --null -T - --ignore-failed-read -cf - 2>/dev/null | tar -xf - -C "$stage"
 cp -R bin "$stage/bin"
@@ -142,13 +197,19 @@ for m in "${modules[@]}"; do
 done
 
 # Publish. The files to write are the generated files in the copy. The files to remove are the
-# generated files in the working tree, tracked or ignored, that the copy no longer has.
+# generated files in the working tree that the copy no longer has: tracked ones, and ignored
+# mocks that a mockgen directive of the generated files wrote.
 cd "$root"
+if [ "$(fingerprint)" != "$baseline" ]; then
+	echo "gen_samples: the working tree changed during the run; not publishing" >&2
+	exit 1
+fi
 new_files="$(generated_files "$stage")"
 removed_files="$(
 	{
 		git ls-files -- "${modules[@]}"
-		git ls-files --others --ignored --exclude-standard -- "${modules[@]}"
+		git ls-files --others --ignored --exclude-standard -- "${modules[@]}" |
+			grep -xF -f <(printf '%s\n' "$owned_mocks") || true
 	} | sort -u | while IFS= read -r f; do
 		if [ -f "$f" ] && is_generated "$f" && ! grep -qxF -- "$f" <<<"$new_files"; then
 			printf '%s\n' "$f"
@@ -170,15 +231,8 @@ while IFS= read -r f; do
 	fi
 done <<<"$new_files"$'\n'"$removed_files"
 
-backup="$(mktemp -d)"
-mkdir -p "$backup/files"
 : >"$backup/.journal"
 : >"$backup/.temps"
-while IFS= read -r f; do
-	[ -n "$f" ] && [ -e "$f" ] || continue
-	mkdir -p "$backup/files/$(dirname -- "$f")"
-	cp -p -- "$f" "$backup/files/$f"
-done <<<"$new_files"$'\n'"$removed_files"
 
 # unchanged PATH: whether PATH still holds what was backed up.
 unchanged() {
