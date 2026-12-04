@@ -486,6 +486,14 @@ if [ ! -x bin/mockgen ]; then
 fi
 mkdir "$stage/bin"
 cp bin/mockgen "$stage/bin/mockgen"
+# make bootstrap may have left an older one, so the copy must be the version that the Makefile pins.
+mockgen_version="$(sed -n 's/^MOCKGEN_VERSION := //p' Makefile)"
+if ! info="$(go version -m "$stage/bin/mockgen")" ||
+	! grep -qE '^[[:space:]]+path[[:space:]]+go\.uber\.org/mock/mockgen$' <<<"$info" ||
+	! grep -qE "^[[:space:]]+mod[[:space:]]+go\.uber\.org/mock[[:space:]]+${mockgen_version//./\\.}[[:space:]]" <<<"$info"; then
+	echo "gen_samples: bin/mockgen is not go.uber.org/mock/mockgen ${mockgen_version:-(no version in the Makefile)}; run make bootstrap" >&2
+	exit 1
+fi
 
 # The copy must hold the inputs as they were recorded.
 while IFS=$'\t' read -r f sum _; do
