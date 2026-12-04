@@ -82,11 +82,6 @@ in_modules() {
 	return 1
 }
 
-# in_modules_root DIR: whether DIR is a module itself or outside the modules.
-in_modules_root() {
-	! in_modules "$1"
-}
-
 # fingerprint: the commit and, one line per path, the content of every input and generated file of
 # the working tree, as "path<TAB>checksum<TAB>kind". The kind is "generated" for the generated
 # files under the modules and "input" for every other file. One scan gives both, so they agree.
@@ -933,19 +928,11 @@ if [ "$current" != "$baseline" ]; then
 	exit 1
 fi
 publishing=1
-# The directories that new files go into.
-new_dirs="$(ancestors <<<"$new_files")"
+# A directory that this leaves empty stays, with what is attached to it: Git does not see it.
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	displace "$f"
 	rm -f -- "$aside"
-	# Remove the directories that this leaves empty, up to the module, but not those that new
-	# files go into: they keep their permissions.
-	d="$(dirname -- "$f")"
-	while ! in_modules_root "$d" && ! grep -qxF -- "$d" <<<"$new_dirs" && ! has_symlink "$d" &&
-		rmdir -- "$d" 2>/dev/null; do
-		d="$(dirname -- "$d")"
-	done
 done <<<"$removal_order"
 # A directory that a new one replaces under another spelling holds only empty directories now.
 while IFS= read -r d; do
