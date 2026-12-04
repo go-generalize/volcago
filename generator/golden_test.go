@@ -462,7 +462,7 @@ func findDirectives(root, binDir string, roots []string) ([]directive, error) {
 		}
 		// go generate ./... skips vendored packages but not a package named vendor, and a build
 		// in vendor mode reads them. make gen_samples does not support them.
-		if d.IsDir() && d.Name() == "vendor" {
+		if d.IsDir() && strings.EqualFold(d.Name(), "vendor") {
 			return fmt.Errorf("%s: vendor directories are not supported in the fixtures", path)
 		}
 		if !strings.HasSuffix(path, ".go") || d.IsDir() {
