@@ -82,12 +82,31 @@ generate() {
 	for m in "${modules[@]}"; do
 		(
 			cd "$dir/$m"
+			# go generate looks for a command in $GOROOT/bin before PATH, so a tool there would run
+			# instead of the one of this side. Each module can select its own toolchain.
+			goroot_bin="$(go env GOROOT)/bin"
+			for tool in volcago mockgen; do
+				if [ -e "$goroot_bin/$tool" ] || [ -e "$goroot_bin/$tool.exe" ]; then
+					echo "$goroot_bin/$tool would run instead of the tools of this check; remove it first" >&2
+					exit 1
+				fi
+			done
 			remove_generated
-			# Every volcago directive must run, or a case would drop out silently.
-			want="$(grep -rE --include='*.go' '^//go:generate[[:space:]].*volcago' . | wc -l)"
+			# Every volcago directive must run, or a case would drop out silently. grep exits with 1
+			# when nothing matches.
+			want="$({ grep -rE --include='*.go' '^//go:generate[[:space:]].*volcago' . || [ "$?" -eq 1 ]; } | wc -l)"
+			if [ "$want" -eq 0 ]; then
+				# Only the fixtures of HEAD can be left without a directive, when every fixture of
+				# the module declares a later first release.
+				if [ -n "$version" ]; then
+					exit 0
+				fi
+				echo "$name $m: no volcago directives" >&2
+				exit 1
+			fi
 			# go generate -n prints the commands to stderr.
 			got="$(PATH="$dir/bin:$PATH" go generate -n -run "$directive" ./... 2>&1 >/dev/null | wc -l)"
-			if [ "$want" -eq 0 ] || [ "$want" -ne "$got" ]; then
+			if [ "$want" -ne "$got" ]; then
 				echo "$name $m: $want volcago directives, $got selected" >&2
 				exit 1
 			fi
