@@ -267,17 +267,10 @@ check_acl() {
 		exit 1
 	fi
 	# A directory that publishing removes loses its extended attributes, which ls does not show.
-	# The security label is the system's, not the directory's own.
-	if [ -n "${2-}" ]; then
-		if ! command -v getfattr >/dev/null; then
-			echo "gen_samples: $1 is in the way of an output, and without getfattr (attr) this run cannot check its extended attributes; move it away first" >&2
-			exit 1
-		fi
-		if ! out="$(getfattr --absolute-names -d -m - -- "$1")" ||
-			grep -vE '^(#|$|security\.selinux=)' <<<"$out" | grep -q .; then
-			echo "gen_samples: $1 has extended attributes, or they cannot be read; remove them to publish" >&2
-			exit 1
-		fi
+	# internal/xattrs lists them, without the security label, which is the system's.
+	if [ -n "${2-}" ] && { ! out="$("$stage/bin/xattrs" "$1")" || [ -n "$out" ]; }; then
+		echo "gen_samples: $1 has extended attributes, or they cannot be read; remove them to publish" >&2
+		exit 1
 	fi
 }
 
@@ -592,6 +585,15 @@ for m in . "${modules[@]}"; do
 	fi
 done
 
+# TestGolden renders for these platforms only (goldenPlatforms), so only they may regenerate.
+case "$(go env GOOS)/$(go env GOARCH)" in
+linux/amd64 | linux/arm64 | linux/386 | darwin/amd64 | darwin/arm64) ;;
+*)
+	echo "gen_samples: $(go env GOOS)/$(go env GOARCH) is not a platform that TestGolden checks; regenerate on another" >&2
+	exit 1
+	;;
+esac
+
 # go generate puts $GOROOT/bin before PATH, so a tool there would run instead of the one here.
 goroot_bin="$(go env GOROOT)/bin"
 for tool in volcago mockgen; do
@@ -604,6 +606,9 @@ done
 # The CLI that the directives run is built from the copy, so that it and TestGolden use the same
 # sources.
 go build -buildvcs=false -o "$stage/bin/volcago" ./cmd/volcago
+if [ "$(uname -s)" != Darwin ]; then
+	go build -buildvcs=false -o "$stage/bin/xattrs" ./internal/xattrs
+fi
 
 # Regeneration reads the inputs only, without the generated files, so that what an earlier or an
 # interrupted run published never decides what this run writes. A fixture package must therefore
