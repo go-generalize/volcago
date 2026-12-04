@@ -558,6 +558,12 @@ while IFS= read -r f; do
 		echo "gen_samples: $f exists and is not a generated file; not publishing" >&2
 		exit 1
 	fi
+	# The new file belongs to this user and takes the mode of the old one, which then applies to
+	# this user as the owner: a file of another user could become unreadable.
+	if [ -f "$f" ] && [ ! -O "$f" ]; then
+		echo "gen_samples: $f belongs to another user; take it over (or remove it) first" >&2
+		exit 1
+	fi
 	# A new file needs directories on its path. A file there is in the way, unless it is a
 	# generated file that is removed first. A file system that ignores case would find a directory
 	# under another spelling and write into it.
