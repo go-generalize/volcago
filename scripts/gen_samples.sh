@@ -501,11 +501,12 @@ go build -buildvcs=false -o "$stage/bin/volcago" ./cmd/volcago
 # load without its generated files and mocks.
 generated_files "$stage" | while IFS= read -r f; do rm -- "./$f"; done
 # The packages without a directive must build too: an output of another package's directive
-# would otherwise make one build only once that output exists.
+# would otherwise make one build only once that output exists. -o /dev/null keeps a sole main
+# package from writing its executable.
 for m in "${modules[@]}"; do
 	for tags in "" internal; do
 		if ! pkgs="$(cd "$m" && go list -tags="$tags" ./...)" ||
-			{ [ -n "$pkgs" ] && ! (cd "$m" && go build -tags="$tags" ./...); }; then
+			{ [ -n "$pkgs" ] && ! (cd "$m" && go build -tags="$tags" -o /dev/null ./...); }; then
 			echo "gen_samples: $m does not build without its generated files and mocks; a fixture package must not need them" >&2
 			exit 1
 		fi
