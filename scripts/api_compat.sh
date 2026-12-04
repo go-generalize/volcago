@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Checks that the generated API stays compatible with the v1 releases.
+# Checks that the generated API stays compatible with the v1 releases, and that the packages of the
+# root module keep their names (gorelease checks the rest of the root API).
 #
 # For each release, the fixtures in examples and generator/testfiles of its tag are generated twice,
 # in temporary copies: with the volcago of the release and with the volcago of this checkout.
@@ -190,8 +191,29 @@ compare() {
 	done
 }
 
+# compare_root_names VERSION compares the package names of the root module with those of the tag
+# VERSION. gorelease checks the rest of the root API, but like apidiff it ignores the names. Packages
+# under internal cannot be imported by other modules.
+compare_root_names() {
+	local version="$1" dir="$tmp/root-$1" released_pkgs current_pkgs report
+	mkdir "$dir"
+	git archive "refs/tags/$version" | tar -x -C "$dir"
+	released_pkgs="$(cd "$dir" && go list -f '{{.ImportPath}} {{.Name}}' ./...)"
+	current_pkgs="$(go list -f '{{.ImportPath}} {{.Name}}' ./...)"
+	report="$(awk 'NR == FNR { name[$1] = $2; next }
+		$1 !~ /(^|\/)internal(\/|$)/ && ($1 in name) && name[$1] != $2 {
+			print "- package " $1 ": name changed from " name[$1] " to " $2
+		}' <(printf '%s\n' "$released_pkgs") <(printf '%s\n' "$current_pkgs"))"
+	if [ -n "$report" ]; then
+		echo "Incompatible changes to the package names of the root module since $version:"
+		echo "$report"
+		status=1
+	fi
+}
+
 status=0
 for v in "${releases[@]}"; do
+	compare_root_names "$v"
 	compare "$v" "refs/tags/$v" "$v"
 done
 # The fixtures of HEAD cover the cases added since the last release. They run with that release.
