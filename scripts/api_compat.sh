@@ -20,6 +20,8 @@
 #   Without arguments, every v1 release from v1.13.1 on is compared.
 set -euo pipefail
 unset CDPATH TAR_OPTIONS
+# awk compares the strings as bytes.
+export LC_ALL=C
 
 # The first release compared. The fixtures of older releases are not set up for this script.
 first_release=v1.13.1
@@ -88,19 +90,54 @@ requirements() {
 		in_require && /"Version":/ { gsub(/[",]/, "", $2); print path, $2 }'
 }
 
+# version_less A B succeeds if the module version A precedes B, by the precedence of semantic
+# versioning that Go uses: a pre-release, a pseudo-version for example, precedes its release, and
+# build metadata such as +incompatible is ignored.
+version_less() {
+	awk -v a="$1" -v b="$2" '
+		function num(x, y) {
+			if (length(x) != length(y)) return length(x) < length(y) ? -1 : 1
+			return x < y ? -1 : x > y
+		}
+		function cmp(a, b,   pa, pb, i, x, y, n, m, k, c, an, bn) {
+			sub(/^v/, "", a); sub(/^v/, "", b); sub(/\+.*/, "", a); sub(/\+.*/, "", b)
+			pa = ""; i = index(a, "-"); if (i) { pa = substr(a, i + 1); a = substr(a, 1, i - 1) }
+			pb = ""; i = index(b, "-"); if (i) { pb = substr(b, i + 1); b = substr(b, 1, i - 1) }
+			split(a, x, "."); split(b, y, ".")
+			for (k = 1; k <= 3; k++) if ((c = num(x[k] + 0 "", y[k] + 0 ""))) return c
+			if (pa == "" || pb == "") return (pa == "") - (pb == "")
+			n = split(pa, x, "."); m = split(pb, y, ".")
+			for (k = 1; k <= n && k <= m; k++) {
+				an = x[k] ~ /^[0-9]+$/; bn = y[k] ~ /^[0-9]+$/
+				if (an && bn) c = num(x[k], y[k])
+				else if (an || bn) c = an ? -1 : 1
+				else c = x[k] < y[k] ? -1 : x[k] > y[k]
+				if (c) return c
+			}
+			return n < m ? -1 : n > m
+		}
+		BEGIN { exit cmp(a, b) < 0 ? 0 : 1 }'
+}
+
 # raise_requirements MODULE raises the requirements of the fixture module MODULE, in the current
 # directory, to those of the same module in this checkout, and adds the checksums of the checkout.
-# The output of this checkout may need a module, or a version of one, that the tag does not require.
-# A requirement is never lowered.
+# The output of this checkout may need a module, or a version of one, that the tag does not require,
+# or a newer language version. Nothing is lowered.
 raise_requirements() {
-	local path version old
+	local path version old go_old go_new
 	while read -r path version; do
 		old="$(requirements | awk -v p="$path" '$1 == p { print $2 }')"
-		if [ -z "$old" ] || { [ "$old" != "$version" ] &&
-			[ "$(printf '%s\n%s\n' "$old" "$version" | sort -V | tail -n 1)" = "$version" ]; }; then
+		if [ -z "$old" ] || version_less "$old" "$version"; then
 			go mod edit -require="$path@$version"
 		fi
 	done < <(cd "$root/$1" && requirements)
+	# The go lines, such as 1.26 or 1.26.0, as versions.
+	go_old="$(go mod edit -json | sed -n 's/^\t"Go": "\(.*\)",$/\1/p')"
+	go_new="$(cd "$root/$1" && go mod edit -json | sed -n 's/^\t"Go": "\(.*\)",$/\1/p')"
+	if [ -n "$go_new" ] && { [ -z "$go_old" ] ||
+		version_less "v${go_old/rc/-rc.}" "v${go_new/rc/-rc.}"; }; then
+		go mod edit -go="$go_new"
+	fi
 	if [ -f "$root/$1/go.sum" ]; then
 		cat "$root/$1/go.sum" >>go.sum
 	fi
