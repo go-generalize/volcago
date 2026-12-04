@@ -111,7 +111,7 @@ func TestGolden(t *testing.T) {
 			if !insideAny(path, roots) {
 				t.Fatalf("%s writes %s, outside %v", d.pos, path, goldenRoots)
 			}
-			if err := checkPathChars(path); err != nil {
+			if err := checkPathChars(path, roots); err != nil {
 				t.Fatalf("%s: %+v", d.pos, err)
 			}
 			// The CLI follows symbolic links when it writes, also dangling ones.
@@ -375,10 +375,21 @@ func copyTree(src, dst string) error {
 }
 
 // checkPathChars rejects a path that make gen_samples cannot pass on, one path per line.
-func checkPathChars(path string) error {
+// Below the root that holds it, the path must be ASCII: a file system that ignores case or
+// normalizes names would match spellings that make gen_samples cannot tell apart.
+func checkPathChars(path string, roots []string) error {
 	// On Windows, a backslash is the separator; make gen_samples does not run there.
 	if i := strings.IndexFunc(filepath.ToSlash(path), func(r rune) bool { return r < 0x20 || r == 0x7f || r == '\\' }); i >= 0 {
 		return fmt.Errorf("%q contains a control character or a backslash", path)
+	}
+	for _, root := range roots {
+		rel, err := filepath.Rel(root, path)
+		if err != nil || rel == parentDir || strings.HasPrefix(rel, parentDir+string(filepath.Separator)) {
+			continue
+		}
+		if i := strings.IndexFunc(rel, func(r rune) bool { return r > 0x7e }); i >= 0 {
+			return fmt.Errorf("%q contains a character that is not ASCII", path)
+		}
 	}
 
 	return nil
@@ -1002,7 +1013,7 @@ func checkMockgenDestination(args []string, dir string, roots []string) (string,
 		!insideAny(filepath.Join(dir, dest.value), roots) {
 		return "", fmt.Errorf("mockgen writes %s, outside the fixtures", dest.value)
 	}
-	if err := checkPathChars(filepath.Join(dir, dest.value)); err != nil {
+	if err := checkPathChars(filepath.Join(dir, dest.value), roots); err != nil {
 		return "", err
 	}
 	// A symbolic link, even one whose target does not exist, could lead mockgen elsewhere.
@@ -1117,12 +1128,16 @@ func TestCheckPathChars(t *testing.T) {
 	if filepath.Separator == '/' {
 		bad = append(bad, `a\b.go`)
 	}
+	bad = append(bad, filepath.Join("examples", "日本語", "x_gen.go"), filepath.Join("examples", "re\u0301sume\u0301.go"))
+	roots := []string{"examples"}
 	for _, path := range bad {
-		if checkPathChars(path) == nil {
+		if checkPathChars(path, roots) == nil {
 			t.Errorf("checkPathChars(%q) = nil, want an error", path)
 		}
 	}
-	if err := checkPathChars("examples/日本語/x_gen.go"); err != nil {
+	// Above the roots, the path may be anything that make gen_samples can pass on.
+	root := filepath.Join("日本語", "examples")
+	if err := checkPathChars(filepath.Join(root, "x_gen.go"), []string{root}); err != nil {
 		t.Errorf("checkPathChars: %+v", err)
 	}
 }
