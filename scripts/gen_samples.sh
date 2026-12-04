@@ -715,8 +715,10 @@ while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	t="$(awk -F '\t' -v p="$f" '$1 == p { print $2 }' <<<"$prepared")"
 	if [ -z "$t" ]; then
-		# A new directory, which only new files are in.
+		# A new directory, which only new files are in. Each step checks the path first.
+		unchanged "$f"
 		mkdir -p -- "$(dirname -- "$f")"
+		unchanged "$f"
 		t="$(prepare "$f")"
 		tmps+="$t"$'\n'
 	fi
