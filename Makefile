@@ -43,5 +43,5 @@ build:
 	go build -buildvcs=false -o $(BIN)/volcago ./cmd/volcago
 
 .PHONY: gen_samples
-gen_samples: bootstrap
+gen_samples:
 	./scripts/gen_samples.sh
