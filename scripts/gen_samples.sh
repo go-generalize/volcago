@@ -11,6 +11,8 @@
 set -euo pipefail
 # cd must resolve relative paths against the current directory only.
 unset CDPATH
+# GNU tar adds the options in TAR_OPTIONS, which could make the copy remove what it reads.
+unset TAR_OPTIONS
 # Paths are compared and sorted as bytes: a locale can collate distinct names as equal.
 export LC_ALL=C
 
