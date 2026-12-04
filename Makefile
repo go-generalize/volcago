@@ -12,6 +12,8 @@ export PATH := $(BIN):$(PATH)
 
 .PHONY: bootstrap
 bootstrap:
+	@# go install would write through a linked bin into the directory that it points to.
+	@if [ -L $(BIN) ]; then echo "$(BIN) is a symbolic link; make it a directory first" >&2; exit 1; fi
 	mkdir -p $(BIN)
 	GOBIN=$(BIN) go install go.uber.org/mock/mockgen@$(MOCKGEN_VERSION)
 
