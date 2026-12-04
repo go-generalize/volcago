@@ -585,8 +585,8 @@ func readDirectives(path, binDir string, roots []string) ([]directive, error) {
 		if generated {
 			want = "mockgen"
 		}
-		if len(fields) == 0 || !isToolCommand(fields[0], want, dir, binDir) {
-			return nil, fmt.Errorf("%s:%d: only %s from %s is allowed here: %q", path, line, want, binDir, text)
+		if len(fields) == 0 || !isToolCommand(fields[0], want, dir, binDir) || !plainCommand(text, fields[0]) {
+			return nil, fmt.Errorf("%s:%d: only %s from %s, written without quotes or variables, is allowed here: %q", path, line, want, binDir, text)
 		}
 		if want != commandName {
 			if _, err := checkMockgenDestination(fields[1:], dir, roots); err != nil {
@@ -936,6 +936,17 @@ func isToolCommand(command, name, dir, binDir string) bool {
 	return filepath.Clean(command) == filepath.Join(binDir, name)
 }
 
+// plainCommand reports whether the directive text, after //go:generate, starts with command as
+// written: make gen_samples tells the mockgen directives from the others by the text.
+func plainCommand(text, command string) bool {
+	raw := strings.TrimLeft(text, " \t")
+	if i := strings.IndexAny(raw, " \t"); i >= 0 {
+		raw = raw[:i]
+	}
+
+	return raw == command
+}
+
 // checkMockgenDestination checks that a mockgen directive writes inside roots.
 func checkMockgenDestination(args []string, dir string, roots []string) (string, error) {
 	// Parse the arguments the way mockgen does, with package flag. Only the flags that the
@@ -1014,8 +1025,8 @@ func mockDirectives(path string, content []byte, binDir string, roots []string) 
 		if err != nil {
 			return nil, fmt.Errorf("line %d: %w", line, err)
 		}
-		if len(fields) == 0 || !isToolCommand(fields[0], "mockgen", dir, binDir) {
-			return nil, fmt.Errorf("line %d: only mockgen from %s is allowed here: %q", line, binDir, text)
+		if len(fields) == 0 || !isToolCommand(fields[0], "mockgen", dir, binDir) || !plainCommand(text, fields[0]) {
+			return nil, fmt.Errorf("line %d: only mockgen from %s, written without quotes or variables, is allowed here: %q", line, binDir, text)
 		}
 
 		dest, err := checkMockgenDestination(fields[1:], dir, roots)
@@ -1090,5 +1101,22 @@ func TestCheckDirectiveLines(t *testing.T) {
 	}
 	if err := checkDirectiveLines([]byte("package x\n\n//go:generate volcago Task\n// no newline")); err != nil {
 		t.Errorf("checkDirectiveLines: %+v", err)
+	}
+}
+
+func TestPlainCommand(t *testing.T) {
+	for _, c := range []struct {
+		text, command string
+		want          bool
+	}{
+		{" mockgen -source a.go", "mockgen", true},
+		{"\tmockgen\t-source a.go", "mockgen", true},
+		{" ../bin/mockgen -source a.go", "../bin/mockgen", true},
+		{` "mockgen" -source a.go`, "mockgen", false},
+		{" mock$DOLLAR -source a.go", "mock$", false},
+	} {
+		if got := plainCommand(c.text, c.command); got != c.want {
+			t.Errorf("plainCommand(%q, %q) = %v, want %v", c.text, c.command, got, c.want)
+		}
 	}
 }
