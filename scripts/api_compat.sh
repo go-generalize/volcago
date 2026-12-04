@@ -3,10 +3,12 @@
 #
 # For each release, the fixtures in examples and generator/testfiles of its tag are generated twice,
 # in temporary copies: with the volcago of the release and with the volcago of this checkout.
-# apidiff then compares the API of the two outputs. The script fails on an incompatible change,
-# such as a removed method, and when this checkout cannot generate a fixture of a release. Since the
-# inputs come from the tags, and every release since the first one checked is compared, removing a
-# fixture in a later commit or release does not take a released case out of the check.
+# apidiff then compares the API of the two outputs. The fixtures of HEAD are compared the same way
+# with the last release, for the cases added since then. The script fails on an incompatible change,
+# such as a removed method, and when a fixture cannot be generated. Since the inputs come from the
+# tags, and every release since the first one checked is compared, removing a fixture in a later
+# commit or release does not take a released case out of the check. A fixture at HEAD that uses a
+# feature the last release does not have fails the check until the next release.
 #
 # The tags must be in the local repository (git fetch --tags).
 #
@@ -56,57 +58,64 @@ go build -o "$tmp/current/volcago" ./cmd/volcago
 GOBIN="$tmp/tools" go install "golang.org/x/exp/cmd/apidiff@$apidiff_version"
 GOBIN="$tmp/tools" go install "go.uber.org/mock/mockgen@$mockgen_version"
 
-# generate VERSION SIDE writes the fixtures of the tag VERSION to $tmp/VERSION/SIDE and generates
-# them with the volcago in $tmp/SIDE. The directives in examples call ../bin/volcago and
-# ../../bin/mockgen.
+# generate NAME REF SIDE writes the fixtures of REF to $tmp/NAME/SIDE and generates them with the
+# volcago in $tmp/SIDE. The directives in examples call ../bin/volcago and ../../bin/mockgen.
 generate() {
-	local version="$1" side="$2" dir="$tmp/$1/$2"
+	local name="$1" ref="$2" side="$3" dir="$tmp/$1/$3"
 	mkdir -p "$dir"
-	git archive "refs/tags/$version" "${modules[@]}" | tar -x -C "$dir"
+	git archive "$ref" "${modules[@]}" | tar -x -C "$dir"
 	mkdir "$dir/bin"
 	cp "$tmp/$side/volcago" "$tmp/tools/mockgen" "$dir/bin/"
 	for m in "${modules[@]}"; do
 		(
 			cd "$dir/$m"
 			find . -name '*_gen.go' -type f -delete
-			# Every volcago directive of the release must run, or a case would drop out silently.
+			# Every volcago directive must run, or a case would drop out silently.
 			want="$(grep -rE --include='*.go' '^//go:generate[[:space:]].*volcago' . | wc -l)"
 			# go generate -n prints the commands to stderr.
 			got="$(PATH="$dir/bin:$PATH" go generate -n -run "$directive" ./... 2>&1 >/dev/null | wc -l)"
 			if [ "$want" -eq 0 ] || [ "$want" -ne "$got" ]; then
-				echo "$version $m: $want volcago directives, $got selected" >&2
+				echo "$name $m: $want volcago directives, $got selected" >&2
 				exit 1
 			fi
 			if ! PATH="$dir/bin:$PATH" go generate -run "$directive" ./...; then
-				echo "the $side volcago cannot generate the fixtures of $version in $m" >&2
+				echo "the $side volcago cannot generate the fixtures of $name in $m" >&2
 				exit 1
 			fi
 		)
 	done
 }
 
-status=0
-for v in "${releases[@]}"; do
-	echo "Comparing the generated API with volcago $v"
-	mkdir "$tmp/$v-bin"
-	GOBIN="$tmp/$v-bin" go install "github.com/go-generalize/volcago/cmd/volcago@$v"
-	mv "$tmp/$v-bin" "$tmp/released"
-	generate "$v" released
-	generate "$v" current
+# compare NAME REF VERSION generates the fixtures of REF with volcago VERSION and with the volcago
+# of this checkout, and compares their API.
+compare() {
+	local name="$1" ref="$2" version="$3"
+	echo "Comparing the generated API with volcago $version, fixtures of $name"
+	mkdir "$tmp/released"
+	GOBIN="$tmp/released" go install "github.com/go-generalize/volcago/cmd/volcago@$version"
+	generate "$name" "$ref" released
+	generate "$name" "$ref" current
 	rm -r "$tmp/released"
 
 	for m in "${modules[@]}"; do
-		modpath="$(cd "$tmp/$v/released/$m" && go list -m)"
-		export_file="$tmp/$v/$(echo "$m" | tr / _).export"
-		(cd "$tmp/$v/released/$m" && "$tmp/tools/apidiff" -m -w "$export_file" "$modpath")
-		report="$(cd "$tmp/$v/current/$m" && "$tmp/tools/apidiff" -m -incompatible "$export_file" "$modpath")"
+		modpath="$(cd "$tmp/$name/released/$m" && go list -m)"
+		export_file="$tmp/$name/$(echo "$m" | tr / _).export"
+		(cd "$tmp/$name/released/$m" && "$tmp/tools/apidiff" -m -w "$export_file" "$modpath")
+		report="$(cd "$tmp/$name/current/$m" && "$tmp/tools/apidiff" -m -incompatible "$export_file" "$modpath")"
 		if [ -n "$report" ]; then
-			echo "Incompatible changes to the generated API in $m since $v:"
+			echo "Incompatible changes to the generated API in $m, fixtures of $name, since $version:"
 			echo "$report"
 			status=1
 		fi
 	done
+}
+
+status=0
+for v in "${releases[@]}"; do
+	compare "$v" "refs/tags/$v" "$v"
 done
+# The fixtures of HEAD cover the cases added since the last release. They run with that release.
+compare HEAD HEAD "${releases[${#releases[@]}-1]}"
 
 if [ "$status" -eq 0 ]; then
 	echo "The generated API is compatible with ${releases[*]}"
