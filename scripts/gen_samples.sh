@@ -890,6 +890,14 @@ while IFS= read -r f; do
 	else
 		chmod "$(file_mode "$stage/$f")" "$scratch/$f"
 	fi
+	# On Linux, the new file must have the security label (SELinux) of the file it replaces: ls -Z
+	# prints it first, or ? without one; the path after it does not matter.
+	# shellcheck disable=SC2012
+	if [ "$(uname -s)" != Darwin ] && [ -f "$f" ] && [ ! -L "$f" ] &&
+		[ "$(ls -Zd -- "$f" | awk '{ print $1 }')" != "$(ls -Zd -- "$scratch/$f" | awk '{ print $1 }')" ]; then
+		echo "gen_samples: $f has another security label than the files this run creates; not publishing" >&2
+		exit 1
+	fi
 	# The scratch directory can pass on a default access control list, which the hard link would
 	# carry into the checkout.
 	if ! (check_acl "$scratch/$f") 2>/dev/null; then
