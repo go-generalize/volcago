@@ -426,6 +426,15 @@ done <<<"$baseline_inputs"
 cd "$stage"
 export PATH="$stage/bin:$PATH"
 
+# A symbolic link in the copy, a go.mod for example, would let go read the live checkout or
+# anything else.
+for m in "${modules[@]}"; do
+	if [ -n "$(find "$stage/$m" -type l -print -quit)" ]; then
+		echo "gen_samples: $m holds a symbolic link; replace it with a file first" >&2
+		exit 1
+	fi
+done
+
 # A local replacement outside the copy would load packages from the live checkout or elsewhere.
 for m in "${modules[@]}"; do
 	if ! replaced="$(cd "$stage/$m" && go list -m -e -f '{{with .Replace}}{{if not .Version}}{{.Path}}{{end}}{{end}}' all)"; then
