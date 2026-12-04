@@ -263,7 +263,7 @@ func TestGolden(t *testing.T) {
 	}
 
 	if !t.Failed() {
-		compareMocks(t, roots, roots[slices.Index(goldenRoots, examplesRoot)], mocks, binDir)
+		compareMocks(t, roots[slices.Index(goldenRoots, examplesRoot)], mocks, binDir)
 	}
 }
 
@@ -272,7 +272,7 @@ func TestGolden(t *testing.T) {
 // and compares it with the file. The examples do not commit their mocks, so one that is missing
 // there is not compared. Elsewhere a missing mock fails with -require-mocks; without it, it is not
 // compared, for make gen_samples, which checks before it writes the mocks.
-func compareMocks(t *testing.T, roots []string, examples string, mocks map[string]mockRun, binDir string) {
+func compareMocks(t *testing.T, examples string, mocks map[string]mockRun, binDir string) {
 	t.Helper()
 
 	var existing []string
@@ -302,24 +302,15 @@ func compareMocks(t *testing.T, roots []string, examples string, mocks map[strin
 		return
 	}
 
-	copies := make(map[string]string) // root -> its copy
+	// The whole repository, so that a replacement with a module next to the fixtures resolves as
+	// it does in the checkout. bin holds the tools, and .git is not read.
+	root := filepath.Dir(binDir)
+	dst := t.TempDir()
+	if err := copyTree(root, dst, filepath.Join(root, ".git"), binDir); err != nil {
+		t.Fatalf("failed to copy %s: %+v", root, err)
+	}
 	for _, path := range existing {
 		run := mocks[path]
-		root := ""
-		for _, r := range roots {
-			if insideAny(run.dir, []string{r}) {
-				root = r
-			}
-		}
-		dst, ok := copies[root]
-		if !ok {
-			dst = t.TempDir()
-			if err := copyTree(root, dst); err != nil {
-				t.Fatalf("failed to copy %s: %+v", root, err)
-			}
-			copies[root] = dst
-		}
-
 		rel, err := filepath.Rel(root, run.dir)
 		if err != nil {
 			t.Fatalf("%s: %+v", run.dir, err)
@@ -351,11 +342,18 @@ func compareMocks(t *testing.T, roots []string, examples string, mocks map[strin
 	}
 }
 
-// copyTree copies the directories and regular files below src to dst.
-func copyTree(src, dst string) error {
+// copyTree copies the directories and regular files below src to dst, except the paths in skip.
+func copyTree(src, dst string, skip ...string) error {
 	return filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if slices.Contains(skip, path) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+
+			return nil
 		}
 		rel, err := filepath.Rel(src, path)
 		if err != nil {
