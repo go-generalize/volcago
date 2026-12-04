@@ -817,10 +817,16 @@ while IFS= read -r f; do
 		exit 1
 	fi
 	# A default ACL there would give the new files access beyond their mode, and ACLs are not
-	# supported. ls marks a file that has one with + after the mode, on Linux and macOS.
+	# supported. ls marks a directory that has one with + after the mode on Linux; on macOS, where
+	# the mark is @ when it has extended attributes too, ls -e lists the entries after it.
 	# shellcheck disable=SC2012 # The path is a directory of the modules, in ASCII.
-	if [ "$(ls -ld -- "$p" | cut -c 11)" = + ]; then
-		echo "gen_samples: $p has an ACL, which this script does not support; remove it first (setfacl -b)" >&2
+	if [ "$(uname -s)" = Darwin ]; then
+		acl="$(ls -lde -- "$p" | sed 1d)" || exit 1
+	else
+		acl="$(ls -ld -- "$p" | cut -c 11 | tr -cd +)" || exit 1
+	fi
+	if [ -n "$acl" ]; then
+		echo "gen_samples: $p has an ACL, which this script does not support; remove it first (setfacl -b, or chmod -N on macOS)" >&2
 		exit 1
 	fi
 done <<<"$changed_files"$'\n'"$removed_files"
