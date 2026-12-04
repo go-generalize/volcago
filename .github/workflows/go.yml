@@ -105,6 +105,13 @@ jobs:
           go test ./generator -run '^TestGolden$' -count=1 -v -require-mocks | tee "$RUNNER_TEMP/golden.log"
           grep -q '^--- PASS: TestGolden ' "$RUNNER_TEMP/golden.log"
 
+      - name: Build the fixtures as committed
+        # Before regenerating: make gen_samples could supply an ignored mock that a test imports.
+        run: |
+          for m in examples generator/testfiles; do
+            (cd "$m" && go vet ./... && go vet -tags=internal ./...) || exit 1
+          done
+
       - name: Ensure samples are generated
         run: |
           make gen_samples
