@@ -155,3 +155,19 @@ jobs:
           go test ./... -count=1
           for m in examples generator/testfiles; do (cd "$m" && go test ./... -count=1) || exit 1; done
 
+  api-compat:
+    # The public API of v1 must stay compatible. gorelease compares it with the latest release and
+    # fails on an incompatible change.
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - name: Check compatibility with the latest release
+        # golang.org/x/exp has no tags; the pseudo-version pins a commit of 2026-11-13.
+        run: go run golang.org/x/exp/cmd/gorelease@v0.0.0-20261113113407-e3970619a1a4
