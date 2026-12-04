@@ -27,7 +27,7 @@ mockgen_directive='^//go:generate[[:space:]]+([^[:space:]]*/)?mockgen[[:space:]]
 
 # What the exit trap removes; set here, so that none comes from the environment.
 stage=""
-tmp=""
+tmps=""
 mocks_list=""
 outputs_list=""
 publishing=""
@@ -207,7 +207,10 @@ file_mode() {
 on_exit() {
 	local status=$?
 	set +e
-	[ -n "$tmp" ] && rm -f -- "$tmp"
+	# The temporary files of this run that are not in place.
+	while IFS= read -r t; do
+		[ -n "$t" ] && rm -f -- "$t"
+	done <<<"$tmps"
 	[ -n "$stage" ] && rm -rf -- "$stage"
 	[ -n "$mocks_list" ] && rm -f -- "$mocks_list"
 	[ -n "$outputs_list" ] && rm -f -- "$outputs_list"
@@ -665,10 +668,43 @@ unchanged() {
 	fi
 }
 
-# Publish: remove the files that are no longer generated, then write each new file to a temporary
-# file next to it and rename that into place, so that no file is left half written. A file that
-# replaces another takes its mode. Every change checks its target against the state at the start
-# of the run. Publishing is not a transaction: if it stops, run the script again.
+# prepare PATH: writes the new PATH to a temporary file next to it, with the mode of the file there
+# or else of the staged one, and prints the name of the temporary file. A temporary file that an
+# interrupted run leaves holds a generated header, which makes it a generated file that the next
+# run removes, or only part of one, which stays for you to remove.
+prepare() {
+	local f="$1" mode t
+	if [ -f "$f" ]; then mode="$(file_mode "$f")"; else mode="$(file_mode "$stage/$f")"; fi
+	t="$(mktemp "$(dirname -- "$f")/.gen_samples-tmp.XXXXXX")"
+	# It runs in a subshell, which does not run the exit trap: the caller records the file.
+	if ! cat -- "$stage/$f" >"$t" || ! chmod "$mode" "$t"; then
+		rm -f -- "$t"
+		exit 1
+	fi
+	# chmod can drop the setgid bit, for a group that this user is not in.
+	if [ "$(file_mode "$t")" != "$mode" ]; then
+		rm -f -- "$t"
+		echo "gen_samples: $f cannot keep its mode $mode; change it first" >&2
+		exit 1
+	fi
+	printf '%s\n' "$t"
+}
+
+# Publish: prepare the new files in the directories that exist, remove the files that are no
+# longer generated, then rename each new file into place, so that no file is left half written and
+# a file that cannot be prepared stops the run before anything is removed. A file that replaces
+# another takes its mode. Every change checks its target against the state at the start of the
+# run. Publishing is not a transaction: if it stops, run the script again.
+prepared=""
+while IFS= read -r f; do
+	[ -n "$f" ] || continue
+	if [ -d "$(dirname -- "$f")" ]; then
+		unchanged "$f"
+		t="$(prepare "$f")"
+		tmps+="$t"$'\n'
+		prepared+="$f"$'\t'"$t"$'\n'
+	fi
+done <<<"$changed_files"
 publishing=1
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
@@ -677,24 +713,18 @@ while IFS= read -r f; do
 done <<<"$removed_files"
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
-	unchanged "$f"
-	mkdir -p -- "$(dirname -- "$f")"
-	if [ -f "$f" ]; then mode="$(file_mode "$f")"; else mode="$(file_mode "$stage/$f")"; fi
-	# A temporary file that an interrupted run leaves holds a generated header, which makes it a
-	# generated file that the next run removes, or only part of one, which stays for you to remove.
-	tmp="$(mktemp "$(dirname -- "$f")/.gen_samples-tmp.XXXXXX")"
-	cat -- "$stage/$f" >"$tmp"
-	chmod "$mode" "$tmp"
-	# chmod can drop the setgid bit, for a group that this user is not in.
-	if [ "$(file_mode "$tmp")" != "$mode" ]; then
-		echo "gen_samples: $f cannot keep its mode $mode; change it first" >&2
-		exit 1
+	t="$(awk -F '\t' -v p="$f" '$1 == p { print $2 }' <<<"$prepared")"
+	if [ -z "$t" ]; then
+		# A new directory, which only new files are in.
+		mkdir -p -- "$(dirname -- "$f")"
+		t="$(prepare "$f")"
+		tmps+="$t"$'\n'
 	fi
 	# Again, as the file may have changed while the new one was prepared.
 	unchanged "$f"
-	mv -f -- "$tmp" "$f"
-	tmp=""
+	mv -f -- "$t" "$f"
 done <<<"$changed_files"
+tmps=""
 
 # The published files come from the inputs that were copied.
 current="$(fingerprint)"
