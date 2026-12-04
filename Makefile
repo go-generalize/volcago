@@ -8,10 +8,11 @@ GOLANGCI_LINT_VERSION := v2.15.0
 SUB_MODULES := examples generator/testfiles
 
 BIN := $(CURDIR)/bin
-export PATH := $(BIN):$(PATH)
 
 .PHONY: bootstrap
 bootstrap:
+	@# go install would write through a linked bin into the directory that it points to.
+	@if [ -L $(BIN) ]; then echo "$(BIN) is a symbolic link; make it a directory first" >&2; exit 1; fi
 	mkdir -p $(BIN)
 	GOBIN=$(BIN) go install go.uber.org/mock/mockgen@$(MOCKGEN_VERSION)
 
@@ -41,7 +42,5 @@ build:
 	go build -buildvcs=false -o $(BIN)/volcago ./cmd/volcago
 
 .PHONY: gen_samples
-gen_samples: build bootstrap
-	cd examples && go generate .
-	go test ./generator
-	cd generator/testfiles/auto && volcago -o different_dir LockMeta
+gen_samples:
+	./scripts/gen_samples.sh

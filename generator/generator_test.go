@@ -1,56 +1,46 @@
-//go:build !emulator
-// +build !emulator
-
 package generator
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
 )
 
-func run(t *testing.T, structName string, subCollection bool) {
-	t.Helper()
+// TestGenerateWritesRenderedFiles checks that Generate writes what render returns.
+func TestGenerateWritesRenderedFiles(t *testing.T) {
+	t.Chdir("testfiles/auto")
 
 	gen, err := NewGenerator(".")
-
 	if err != nil {
 		t.Fatalf("NewGenerator failed: %+v", err)
 	}
 
 	opt := NewDefaultGenerateOption()
-	opt.Subcollection = subCollection
+	opt.OutputDir = t.TempDir()
 
-	if err := gen.Generate(structName, opt); err != nil {
+	sg, err := gen.prepare("Task", opt)
+	if err != nil {
+		t.Fatalf("prepare failed: %+v", err)
+	}
+	want, err := sg.render()
+	if err != nil {
+		t.Fatalf("render failed: %+v", err)
+	}
+
+	if err := gen.Generate("Task", opt); err != nil {
 		t.Fatalf("Generate failed: %+v", err)
 	}
-}
 
-func TestGenerator(t *testing.T) {
-	root, err := os.Getwd()
-
-	if err != nil {
-		t.Fatalf("failed to getwd: %+v", err)
+	for _, f := range want {
+		got, err := os.ReadFile(f.Path)
+		if err != nil {
+			t.Fatalf("failed to read %s: %+v", f.Path, err)
+		}
+		if !bytes.Equal(got, f.Content) {
+			t.Errorf("%s differs from the rendered content", f.Path)
+		}
 	}
-
-	t.Run("AutomaticIDGeneration", func(tr *testing.T) {
-		if err := os.Chdir(filepath.Join(root, "testfiles/auto")); err != nil {
-			tr.Fatalf("chdir failed: %+v", err)
-		}
-
-		run(t, "Task", false)
-		run(t, "Lock", false)
-	})
-
-	t.Run("IDSpecified", func(tr *testing.T) {
-		if err := os.Chdir(filepath.Join(root, "testfiles/not_auto")); err != nil {
-			tr.Fatalf("chdir failed: %+v", err)
-		}
-
-		run(t, "Task", false)
-
-		run(t, "SubTask", true)
-	})
 }
 
 func TestNewGeneratorInModuleRoot(t *testing.T) {

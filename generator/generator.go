@@ -70,6 +70,20 @@ func NewDefaultGenerateOption() GenerateOption {
 }
 
 func (g *Generator) Generate(structName string, opt GenerateOption) error {
+	gen, err := g.prepare(structName, opt)
+	if err != nil {
+		return err
+	}
+
+	if err := gen.generate(); err != nil {
+		return xerrors.Errorf("failed to generate files: %w", err)
+	}
+
+	return nil
+}
+
+// prepare finds structName and parses it into a structGenerator.
+func (g *Generator) prepare(structName string, opt GenerateOption) (*structGenerator, error) {
 	var typ *types.Object
 	for k, v := range g.types {
 		split := strings.Split(k, ".")
@@ -79,29 +93,25 @@ func (g *Generator) Generate(structName string, opt GenerateOption) error {
 			t, ok := v.(*types.Object)
 
 			if !ok {
-				return xerrors.Errorf("Only struct is allowed")
+				return nil, xerrors.Errorf("Only struct is allowed")
 			}
 			typ = t
 		}
 	}
 
 	if typ == nil {
-		return xerrors.Errorf("struct not found: %s", structName)
+		return nil, xerrors.Errorf("struct not found: %s", structName)
 	}
 
 	gen, err := newStructGenerator(typ, structName, g.AppVersion, opt)
 
 	if err != nil {
-		return xerrors.Errorf("failed to initialize generator: %w", err)
+		return nil, xerrors.Errorf("failed to initialize generator: %w", err)
 	}
 
 	if err := gen.parseType(); err != nil {
-		return xerrors.Errorf("failed to parse type: %w", err)
+		return nil, xerrors.Errorf("failed to parse type: %w", err)
 	}
 
-	if err := gen.generate(); err != nil {
-		return xerrors.Errorf("failed to generate files: %w", err)
-	}
-
-	return nil
+	return gen, nil
 }

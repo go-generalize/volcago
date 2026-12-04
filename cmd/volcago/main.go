@@ -6,23 +6,15 @@ import (
 	"os"
 
 	"github.com/go-generalize/volcago/generator"
+	"github.com/go-generalize/volcago/internal/cliflags"
 )
 
-var (
-	isShowVersion   = flag.Bool("v", false, "print version")
-	isSubCollection = flag.Bool("sub-collection", false, "is SubCollection")
-	disableMeta     = flag.Bool("disable-meta", false, "Disable meta fields detection")
-	outputDir       = flag.String("o", "./", "Specify directory to generate code in")
-	packageName     = flag.String("p", "", "Specify the package name, default is the same as the original package")
-	collectionName  = flag.String("c", "", "Specify the collection name, default is the same as the struct name")
-	mockGenPath     = flag.String("mockgen", "mockgen", "Specify mockgen path")
-	mockOutputPath  = flag.String("mock-output", "mock/mock_{{ .GeneratedFileName }}/mock_{{ .GeneratedFileName }}.go", "Specify directory to generate mock code in")
-)
+var flags = cliflags.Register(flag.CommandLine)
 
 func main() {
 	flag.Parse()
 
-	if *isShowVersion {
+	if *flags.ShowVersion {
 		fmt.Printf("Firestore Model Generator: %s\n", AppVersion)
 		return
 	}
@@ -43,15 +35,7 @@ func main() {
 
 	structName := flag.Arg(0)
 
-	err = gen.Generate(structName, generator.GenerateOption{
-		OutputDir:                  *outputDir,
-		PackageName:                *packageName,
-		CollectionName:             *collectionName,
-		MockGenPath:                *mockGenPath,
-		MockOutputPath:             *mockOutputPath,
-		DisableMetaFieldsDetection: *disableMeta,
-		Subcollection:              *isSubCollection,
-	})
+	err = gen.Generate(structName, flags.GenerateOption())
 
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "failed to generate repository for %s: %+v\n", structName, err)

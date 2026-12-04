@@ -23,6 +23,7 @@ import (
 type MockLockMetaRepository struct {
 	ctrl     *gomock.Controller
 	recorder *MockLockMetaRepositoryMockRecorder
+	isgomock struct{}
 }
 
 // MockLockMetaRepositoryMockRecorder is the mock recorder for MockLockMetaRepository.
@@ -590,6 +591,7 @@ func (mr *MockLockMetaRepositoryMockRecorder) UpdateWithTx(ctx, tx, subject any)
 type MockLockMetaRepositoryMiddleware struct {
 	ctrl     *gomock.Controller
 	recorder *MockLockMetaRepositoryMiddlewareMockRecorder
+	isgomock struct{}
 }
 
 // MockLockMetaRepositoryMiddlewareMockRecorder is the mock recorder for MockLockMetaRepositoryMiddleware.

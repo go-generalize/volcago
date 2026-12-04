@@ -14,3 +14,6 @@ firebase-emulators-data/
 
 # Local settings of coding agents
 .claude/settings.local.json
+
+# Temporary files of scripts/gen_samples.sh
+.gen_samples-tmp.*

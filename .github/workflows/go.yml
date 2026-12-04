@@ -6,6 +6,9 @@ on:
     branches:
       - master
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -45,6 +48,24 @@ jobs:
         with:
           go-version: ${{ matrix.go }}
 
+      - name: Compare the committed samples with the generator output
+        # Before regenerating: make gen_samples could recreate an ignored output that the commit lacks.
+        run: |
+          make bootstrap
+          go test ./generator -run '^TestGolden$' -count=1 -v -require-mocks | tee "$RUNNER_TEMP/golden.log"
+          grep -q '^--- PASS: TestGolden ' "$RUNNER_TEMP/golden.log"
+
+      - name: Build the fixtures as committed
+        # Before regenerating: make gen_samples could supply an ignored mock that a test imports.
+        run: |
+          # go vet fails without packages, which a module has when its last fixture is removed.
+          for m in examples generator/testfiles; do
+            for tags in "" internal; do
+              pkgs="$(cd "$m" && go list -tags="$tags" ./...)" || exit 1
+              if [ -n "$pkgs" ]; then (cd "$m" && go vet -tags="$tags" ./...) || exit 1; fi
+            done
+          done
+
       - name: Ensure samples are generated
         env:
           TZ: Asia/Tokyo
@@ -66,3 +87,45 @@ jobs:
       - name: Run tests
         run: |
           make test TEST_OPT='-tags="emulator"'
+
+  golden-macos:
+    # The generated samples must not depend on the platform that generates them.
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - name: Install flock
+        run: brew install flock
+
+      - name: Compare the committed samples with the generator output
+        run: |
+          make bootstrap
+          go test ./generator -run '^TestGolden$' -count=1 -v -require-mocks | tee "$RUNNER_TEMP/golden.log"
+          grep -q '^--- PASS: TestGolden ' "$RUNNER_TEMP/golden.log"
+
+      - name: Build the fixtures as committed
+        # Before regenerating: make gen_samples could supply an ignored mock that a test imports.
+        run: |
+          # go vet fails without packages, which a module has when its last fixture is removed.
+          for m in examples generator/testfiles; do
+            for tags in "" internal; do
+              pkgs="$(cd "$m" && go list -tags="$tags" ./...)" || exit 1
+              if [ -n "$pkgs" ]; then (cd "$m" && go vet -tags="$tags" ./...) || exit 1; fi
+            done
+          done
+
+      - name: Ensure samples are generated
+        run: |
+          make gen_samples
+          if [ -n "$(git status --porcelain --untracked-files=all)" ]; then
+            git status --short --untracked-files=all
+            git diff
+            echo 'make gen_samples on macOS changed the samples'
+            exit 1
+          fi
