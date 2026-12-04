@@ -117,7 +117,9 @@ inputs_of() {
 # without_outputs: the fingerprint lines on stdin, without the paths that this run writes or
 # removes, and the directories that hold them, which it creates or removes.
 without_outputs() {
-	awk -F '\t' 'NR == FNR { out[$0] = 1; next } !($1 in out)' \
+	# Without regard to case: on a file system that ignores it, a path that an interrupted case-only
+	# move left in the index resolves to the output under its new spelling.
+	awk -F '\t' 'NR == FNR { out[tolower($0)] = 1; next } !(tolower($1) in out)' \
 		<(printf '%s\n' "$new_files" "$removed_files" | ancestors; printf '%s\n' "$new_files" "$removed_files") -
 }
 
