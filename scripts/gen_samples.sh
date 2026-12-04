@@ -520,13 +520,11 @@ for m in . "${modules[@]}"; do
 done
 
 # TestGolden renders for these platforms only (goldenPlatforms), so only they may regenerate.
-case "$(go env GOOS)/$(go env GOARCH)" in
-linux/amd64 | linux/arm64 | linux/386 | darwin/amd64 | darwin/arm64) ;;
-*)
+platforms="linux/amd64 linux/arm64 linux/386 darwin/amd64 darwin/arm64"
+if [[ " $platforms " != *" $(go env GOOS)/$(go env GOARCH) "* ]]; then
 	echo "gen_samples: $(go env GOOS)/$(go env GOARCH) is not a platform that TestGolden checks; regenerate on another" >&2
 	exit 1
-	;;
-esac
+fi
 
 # go generate puts $GOROOT/bin before PATH, so a tool there would run instead of the one here. Each
 # module can select its own toolchain.
@@ -550,14 +548,16 @@ go build -buildvcs=false -o "$stage/bin/volcago" ./cmd/volcago
 generated_files "$stage" | while IFS= read -r f; do rm -- "./$f"; done
 # The packages without a directive must build too: an output of another package's directive
 # would otherwise make one build only once that output exists. -o /dev/null keeps a sole main
-# package from writing its executable.
+# package from writing its executable. Every platform that may regenerate must build them.
 for m in "${modules[@]}"; do
-	for tags in "" internal; do
-		if ! pkgs="$(cd "$m" && go list -tags="$tags" ./...)" ||
-			{ [ -n "$pkgs" ] && ! (cd "$m" && go build -tags="$tags" -o /dev/null ./...); }; then
-			echo "gen_samples: $m does not build without its generated files and mocks; a fixture package must not need them" >&2
-			exit 1
-		fi
+	for platform in $platforms; do
+		for tags in "" internal; do
+			if ! pkgs="$(cd "$m" && GOOS="${platform%/*}" GOARCH="${platform#*/}" go list -tags="$tags" ./...)" ||
+				{ [ -n "$pkgs" ] && ! (cd "$m" && GOOS="${platform%/*}" GOARCH="${platform#*/}" go build -tags="$tags" -o /dev/null ./...); }; then
+				echo "gen_samples: $m does not build for $platform without its generated files and mocks; a fixture package must not need them" >&2
+				exit 1
+			fi
+		done
 	done
 done
 mocks_list="$(mktemp)"
@@ -748,7 +748,7 @@ unchanged() {
 		exit 1
 	fi
 	if [ -e "$1" ] || [ -L "$1" ]; then
-		if ! is_generated "$1" ||
+		if [ ! -O "$1" ] || ! is_generated "$1" ||
 			[ "$(cksum <"$1")" != "$(awk -F '\t' -v p="$1" '$1 == p { print $2 }' <<<"$baseline")" ]; then
 			echo "gen_samples: $1 changed during the run; run make gen_samples again" >&2
 			exit 1
