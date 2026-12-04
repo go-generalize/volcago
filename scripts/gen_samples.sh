@@ -280,6 +280,27 @@ check_layout() {
 }
 check_layout "$root"
 
+# A file system mounted under the modules, a bind mount of the same one included, holds files of
+# another tree, which the script would remove as stale. Linux lists the mount points in
+# /proc/self/mountinfo, with octal escapes; macOS has mount.
+mount_points() {
+	local mp
+	if [ -r /proc/self/mountinfo ]; then
+		while read -r _ _ _ _ mp _; do printf '%b\n' "$mp"; done </proc/self/mountinfo
+	else
+		mount | sed -n 's/^.* on \(.*\) (.*$/\1/p'
+	fi
+}
+physical_root="$(cd "$root" && pwd -P)"
+mounts="$(mount_points)"
+for m in "${modules[@]}"; do
+	bad="$(awk -v p="$physical_root/$m" '$0 == p || index($0, p "/") == 1 { print; exit }' <<<"$mounts")"
+	if [ -n "$bad" ]; then
+		echo "gen_samples: $bad is a mount point under $m, which this script does not support; unmount it first" >&2
+		exit 1
+	fi
+done
+
 for m in "${modules[@]}"; do
 	# A sparse checkout leaves tracked files out of the working tree, and their directives with
 	# them, which would make their outputs look stale.
