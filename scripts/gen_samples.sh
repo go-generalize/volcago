@@ -224,11 +224,6 @@ if ! flock -n 9; then
 	exit 1
 fi
 
-# Publishing writes each file through a temporary file next to it, which an interrupted run can
-# leave behind.
-for m in "${modules[@]}"; do
-	find "$root/$m" -type f -name '.gen_samples-tmp.*' -exec rm -f -- {} +
-done
 
 # The script handles paths as lines and tab-separated fields and prints them, so no path under the
 # modules may contain a control character or a backslash. Nor anything but ASCII: a file system
@@ -625,6 +620,8 @@ while IFS= read -r f; do
 	unchanged "$f"
 	mkdir -p -- "$(dirname -- "$f")"
 	if [ -f "$f" ]; then mode="$(file_mode "$f")"; else mode="$(file_mode "$stage/$f")"; fi
+	# A temporary file that an interrupted run leaves holds a generated header, which makes it a
+	# generated file that the next run removes, or only part of one, which stays for you to remove.
 	tmp="$(mktemp "$(dirname -- "$f")/.gen_samples-tmp.XXXXXX")"
 	cat -- "$stage/$f" >"$tmp"
 	chmod "$mode" "$tmp"
