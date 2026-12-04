@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Checks that the generated API stays compatible with the v1 releases, and that the packages of the
-# root module keep their names (gorelease checks the rest of the root API).
+# Checks that the generated API and the API of the root module stay compatible with the v1 releases.
 #
 # For each release, the fixtures in examples and generator/testfiles of its tag are generated twice,
 # in temporary copies: with the volcago of the release and with the volcago of this checkout.
@@ -44,13 +43,20 @@ if [ "$#" -gt 0 ]; then
 	releases=("$@")
 else
 	releases=()
+	if ! git rev-parse -q --verify "refs/tags/$first_release^{commit}" >/dev/null; then
+		echo "tag $first_release is not in the repository; run git fetch --tags" >&2
+		exit 1
+	fi
+	# A tag on HEAD, or on a commit after it, is the code under test, not a release to compare with.
 	while IFS= read -r v; do
-		releases+=("$v")
+		if ! git merge-base --is-ancestor HEAD "refs/tags/$v"; then
+			releases+=("$v")
+		fi
 	done < <(git tag --list 'v1.*' | grep -E '^v1\.[0-9]+\.[0-9]+$' | sort -V |
 		sed -n "/^$first_release\$/,\$p")
 	if [ "${#releases[@]}" -eq 0 ]; then
-		echo "no release tags from $first_release on; run git fetch --tags" >&2
-		exit 1
+		echo "No release before HEAD to compare with"
+		exit 0
 	fi
 fi
 for v in "${releases[@]}"; do
@@ -283,11 +289,11 @@ compare() {
 	done
 }
 
-# compare_root_names VERSION compares the package names of the root module with those of the tag
-# VERSION. gorelease checks the rest of the root API, but like apidiff it ignores the names. Packages
-# under internal cannot be imported by other modules.
-compare_root_names() {
-	local version="$1" dir="$tmp/root-$1" released_pkgs current_pkgs report
+# compare_root VERSION compares the API of the root module with that of the tag VERSION: its path,
+# the names of its packages, which apidiff ignores, and the rest with apidiff. Packages under
+# internal cannot be imported by other modules.
+compare_root() {
+	local version="$1" dir="$tmp/root-$1" released_pkgs current_pkgs report modpath diff
 	mkdir "$dir"
 	git archive "refs/tags/$version" | tar -x -C "$dir"
 	if [ "$(cd "$dir" && go list -m)" != "$(go list -m)" ]; then
@@ -301,8 +307,12 @@ compare_root_names() {
 		$1 !~ /(^|\/)internal(\/|$)/ && ($1 in name) && name[$1] != $2 {
 			print "- package " $1 ": name changed from " name[$1] " to " $2
 		}' <(printf '%s\n' "$released_pkgs") <(printf '%s\n' "$current_pkgs"))"
+	modpath="$(go list -m)"
+	(cd "$dir" && "$tmp/tools/apidiff" -m -w "$tmp/root-$version.export" "$modpath")
+	diff="$("$tmp/tools/apidiff" -m -incompatible "$tmp/root-$version.export" "$modpath")"
+	report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d')"
 	if [ -n "$report" ]; then
-		echo "Incompatible changes to the package names of the root module since $version:"
+		echo "Incompatible changes to the API of the root module since $version:"
 		echo "$report"
 		status=1
 	fi
@@ -310,7 +320,7 @@ compare_root_names() {
 
 status=0
 for v in "${releases[@]}"; do
-	compare_root_names "$v"
+	compare_root "$v"
 	compare "$v" "refs/tags/$v" "$v"
 done
 # The fixtures of HEAD cover the cases added since the last release. They run with that release.
