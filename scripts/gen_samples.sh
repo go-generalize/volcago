@@ -858,6 +858,12 @@ while IFS= read -r f; do
 	else
 		chmod "$(file_mode "$stage/$f")" "$scratch/$f"
 	fi
+	# The scratch directory can pass on a default access control list, which the hard link would
+	# carry into the checkout.
+	if ! (check_acl "$scratch/$f") 2>/dev/null; then
+		echo "gen_samples: $f would get an access control list from the top of the worktree; remove its default list (setfacl -k) to publish" >&2
+		exit 1
+	fi
 	# This run owns the new file, so a mode that let it read the old one through the group or the
 	# others can leave it unable to read the new one, and the next run to check it.
 	if [ ! -r "$scratch/$f" ] || ! cmp -s -- "$stage/$f" "$scratch/$f"; then
