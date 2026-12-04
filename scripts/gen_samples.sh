@@ -51,6 +51,11 @@ for v in TMPDIR GOTMPDIR; do
 		exit 1
 		;;
 	esac
+	# The staging directory goes into PATH, which a colon would split.
+	if [ "$v" = TMPDIR ] && [[ "$p" == *:* ]]; then
+		echo "gen_samples: the temporary directory $d ($v) has a colon, which PATH cannot hold; set $v to another place" >&2
+		exit 1
+	fi
 	export "$v=$p"
 done
 tmp_base="$TMPDIR"
