@@ -15,8 +15,12 @@ const (
 	LabelsIndexLabelUsedNameLike          = "us2" // like-match of UsedName
 	LabelsIndexLabelUsedNamePrefix        = "u9"  // prefix-match of UsedName
 	LabelsIndexLabelUsedNameSuffix        = "us1" // suffix-match of UsedName
-	LabelsIndexLabelNested_UserNameEqual  = "n4"  // perfect-match of Nested.UserName
-	LabelsIndexLabelNested_UserNameLike   = "n3"  // like-match of Nested.UserName
-	LabelsIndexLabelNested_UserNamePrefix = "n1"  // prefix-match of Nested.UserName
-	LabelsIndexLabelNested_UserNameSuffix = "n2"  // suffix-match of Nested.UserName
+	LabelsIndexLabelNickNameEqual         = "n4"  // perfect-match of NickName
+	LabelsIndexLabelNickNameLike          = "n3"  // like-match of NickName
+	LabelsIndexLabelNickNamePrefix        = "n1"  // prefix-match of NickName
+	LabelsIndexLabelNickNameSuffix        = "n2"  // suffix-match of NickName
+	LabelsIndexLabelNested_UserNameEqual  = "n8"  // perfect-match of Nested.UserName
+	LabelsIndexLabelNested_UserNameLike   = "n7"  // like-match of Nested.UserName
+	LabelsIndexLabelNested_UserNamePrefix = "n5"  // prefix-match of Nested.UserName
+	LabelsIndexLabelNested_UserNameSuffix = "n6"  // suffix-match of Nested.UserName
 )

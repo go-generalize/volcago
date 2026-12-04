@@ -183,6 +183,7 @@ func (repo *labelsRepository) saveIndexes(subject *Labels) error {
 		idx.Add(LabelsIndexLabelUserNoteEqual, string(subject.UserNote))
 		idx.Add(LabelsIndexLabelUsedNameEqual, string(subject.UsedName))
 		idx.AddPrefixes(LabelsIndexLabelUsedNamePrefix, string(subject.UsedName))
+		idx.Add(LabelsIndexLabelNickNameEqual, string(subject.NickName))
 		idx.Add(LabelsIndexLabelNested_UserNameEqual, string(subject.Nested.UserName))
 	}
 	indexes, err := idx.Build()
@@ -203,6 +204,7 @@ type LabelsSearchParam struct {
 	UserName *QueryChainer
 	UserNote *QueryChainer
 	UsedName *QueryChainer
+	NickName *QueryChainer
 	Nested   struct {
 		UserName *QueryChainer
 	}
@@ -216,6 +218,7 @@ type LabelsUpdateParam struct {
 	UserName interface{}
 	UserNote interface{}
 	UsedName interface{}
+	NickName interface{}
 	Nested   struct {
 		UserName interface{}
 	}
@@ -975,6 +978,30 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 					continue
 				}
 				filters.Add(LabelsIndexLabelUsedNameEqual, value)
+			}
+		}
+	}
+	if param.NickName != nil {
+		for _, chain := range param.NickName.QueryGroup {
+			query = query.Where("nickName", chain.Operator, chain.Value)
+		}
+		if direction := param.NickName.OrderByDirection; direction > 0 {
+			query = query.OrderBy("nickName", direction)
+			query = param.NickName.BuildCursorQuery(query)
+		}
+		value, ok := param.NickName.Filter.Value.(string)
+		// The value of the "indexer" tag = "e"
+		for _, filter := range param.NickName.Filter.FilterTypes {
+			switch filter {
+			// Treat `Add` or otherwise as `Equal`.
+			case FilterTypeAdd:
+				fallthrough
+			default:
+				if !ok {
+					filters.AddSomething(LabelsIndexLabelNickNameEqual, param.NickName.Filter.Value)
+					continue
+				}
+				filters.Add(LabelsIndexLabelNickNameEqual, value)
 			}
 		}
 	}

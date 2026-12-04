@@ -8,11 +8,12 @@ type Labels struct {
 	UserName string          `firestore:"userName" indexer:"e"`
 	UserNote string          `firestore:"userNote" indexer:"e"`
 	UsedName string          `firestore:"usedName" indexer:"e,p"`
+	NickName string          `firestore:"nickName" indexer:"e"`
 	Nested   LabelsSub       `firestore:"nested"`
 	Indexes  map[string]bool `firestore:"indexes"`
 }
 
-// LabelsSub is a nested struct whose indexed field collides with the fields above.
+// LabelsSub is a nested struct whose indexed field collides with NickName above.
 type LabelsSub struct {
 	UserName string `firestore:"userName" indexer:"e"`
 }
