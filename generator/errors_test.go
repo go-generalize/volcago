@@ -29,7 +29,7 @@ func TestErrors(t *testing.T) {
 			name:    "unsupported type",
 			fields:  key + "\n\tC chan int `firestore:\"c\"`",
 			atParse: true,
-			want:    "failed to parse",
+			want:    "unsupported type: *types.Chan",
 		},
 		{
 			name:       "struct not found",
@@ -82,10 +82,11 @@ func TestErrors(t *testing.T) {
 			want:   "failed to parse indexes field",
 		},
 		{
-			// The generated code does not compile; the error comes from formatting it, with
-			// positions in the template, so only the failure is pinned.
+			// The generated code does not compile. The positions in the error are those of the
+			// template, so only the stage is pinned.
 			name:   "no key field",
 			fields: "Name string `firestore:\"name\"`",
+			want:   "failed to format source",
 		},
 	}
 
@@ -117,9 +118,11 @@ func TestErrors(t *testing.T) {
 }
 
 // writeModule writes a module example.com/model with src as its only file, and returns its
-// directory.
+// directory. A Go workspace from the environment would not include the module, so it is turned off.
 func writeModule(t *testing.T, src string) string {
 	t.Helper()
+
+	t.Setenv("GOWORK", "off")
 
 	dir := t.TempDir()
 	files := map[string]string{
