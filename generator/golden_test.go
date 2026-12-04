@@ -40,7 +40,10 @@ const goldenAppVersion = "(devel)"
 const commandName = "volcago"
 
 // goldenRoots hold the go:generate directives that are the source of truth for the generated files.
-var goldenRoots = []string{"testfiles", "../examples"}
+var goldenRoots = []string{"testfiles", examplesRoot}
+
+// examplesRoot holds the examples, which do not commit their mocks.
+const examplesRoot = "../examples"
 
 type directive struct {
 	pos        string // file:line
@@ -224,23 +227,28 @@ func TestGolden(t *testing.T) {
 	}
 
 	if !t.Failed() {
-		compareMocks(t, roots, mocks, binDir)
+		compareMocks(t, roots, roots[slices.Index(goldenRoots, examplesRoot)], mocks, binDir)
 	}
 }
 
 // compareMocks regenerates each mock that exists, with mockgen from binDir, in a copy of its
 // module, where the command line that mockgen records and the paths that it resolves are the same,
-// and compares it with the file. A mock that does not exist is not compared: the examples do not
-// commit theirs, and make gen_samples checks the ones that it writes.
-func compareMocks(t *testing.T, roots []string, mocks map[string]mockRun, binDir string) {
+// and compares it with the file. The examples do not commit their mocks, so one that is missing
+// there is not compared. Elsewhere a missing mock fails with -require-mocks; without it, it is not
+// compared, for make gen_samples, which checks before it writes the mocks.
+func compareMocks(t *testing.T, roots []string, examples string, mocks map[string]mockRun, binDir string) {
 	t.Helper()
 
 	var existing []string
 	for path := range mocks {
-		if _, err := os.Lstat(path); err == nil {
+		_, err := os.Lstat(path)
+		switch {
+		case err == nil:
 			existing = append(existing, path)
-		} else if !errors.Is(err, fs.ErrNotExist) {
+		case !errors.Is(err, fs.ErrNotExist):
 			t.Errorf("%s: %+v", path, err)
+		case *requireMocks && !insideAny(path, []string{examples}):
+			t.Errorf("%s is missing (from %s); run make gen_samples and commit it", path, mocks[path].from)
 		}
 	}
 	if len(existing) == 0 {
