@@ -381,7 +381,12 @@ while IFS=$'\t' read -r f sum _; do
 	if [ "$f" != HEAD ] && [ "$sum" != missing ] && [ "$sum" != directory ]; then printf '%s\0' "$f"; fi
 done <<<"$baseline_inputs" | tar --null -T - -cf - | tar -xf - -C "$stage"
 # The CLI is built from the copy below; mockgen is the pinned tool that make bootstrap installs.
-if [ ! -x bin/mockgen ]; then
+# The tool of the checkout, not one that a symbolic link leads to.
+if [ -L bin ] || [ -L bin/mockgen ]; then
+	echo "gen_samples: bin or bin/mockgen is a symbolic link; make bin a directory and run make bootstrap" >&2
+	exit 1
+fi
+if [ ! -f bin/mockgen ] || [ ! -x bin/mockgen ]; then
 	echo "gen_samples: bin/mockgen is missing; run make bootstrap first" >&2
 	exit 1
 fi
