@@ -248,6 +248,60 @@ if ! flock -n 9; then
 fi
 
 
+# A file system mounted under the modules, or over a directory that holds one, holds files of another
+# tree, which the script would remove as stale, or receives outputs. Every directory of a module,
+# and every directory between the checkout and the module, must be on the device of the checkout. A bind mount of the same file system
+# is only in the mount table, which Linux has in /proc/self/mountinfo, with octal escapes; macOS has
+# no bind mounts.
+# devices DIR...: the device numbers of DIR..., one per line.
+devices() {
+	if [ "$(uname -s)" = Darwin ]; then stat -f '%d' -- "$@"; else stat -c '%d' -- "$@"; fi
+}
+physical_root="$(cd "$root" && pwd -P)"
+if [ "$(uname -s)" != Darwin ] && [ ! -r /proc/self/mountinfo ]; then
+	echo "gen_samples: cannot read /proc/self/mountinfo to check for mount points" >&2
+	exit 1
+fi
+# check_mounts: stops at a mount point in a module or above one.
+check_mounts() {
+	local m p q root_dev devs bad mp
+	local -a between
+	for m in "${modules[@]}"; do
+		p="$physical_root/$m"
+		# The module and the directories above it; never empty, which Bash 3.2 cannot expand with set -u.
+		between=("$p")
+		q="$(dirname -- "$p")"
+		while [ "$q" != "$physical_root" ]; do
+			between+=("$q")
+			q="$(dirname -- "$q")"
+		done
+		bad=""
+		if [ "$(uname -s)" != Darwin ]; then
+			while read -r _ _ _ _ mp _; do
+				mp="$(printf '%b' "$mp")"
+				case "$mp" in "$p" | "$p"/*) bad="$mp" && break ;; esac
+				for q in "${between[@]}"; do
+					if [ "$mp" = "$q" ]; then bad="$mp" && break 2; fi
+				done
+			done </proc/self/mountinfo
+		fi
+		# The mount table first, as a walk into a stale network mount may not return.
+		if [ -z "$bad" ]; then
+			if ! root_dev="$(devices "$physical_root")" ||
+				! devs="$({ devices "${between[@]}" && find "$p" -type d -exec sh -c 'if [ "$(uname -s)" = Darwin ]; then stat -f %d -- "$@"; else stat -c %d -- "$@"; fi' sh {} +; } | sort -u)"; then
+				echo "gen_samples: cannot read the file systems of $m" >&2
+				exit 1
+			fi
+			[ "$devs" = "$root_dev" ] || bad="another file system"
+		fi
+		if [ -n "$bad" ]; then
+			echo "gen_samples: $m has a mount point ($bad), which this script does not support; unmount it first" >&2
+			exit 1
+		fi
+	done
+}
+check_mounts
+
 # check_layout BASE: stops if the modules under BASE hold what this script does not handle. It
 # runs on the checkout and on the regenerated copy, whose outputs publishing would bring in.
 check_layout() {
@@ -287,56 +341,6 @@ check_layout() {
 check_layout "$root"
 
 
-# A file system mounted under the modules, or over a directory that holds one, holds files of another
-# tree, which the script would remove as stale, or receives outputs. Every directory of a module,
-# and every directory between the checkout and the module, must be on the device of the checkout. A bind mount of the same file system
-# is only in the mount table, which Linux has in /proc/self/mountinfo, with octal escapes; macOS has
-# no bind mounts.
-# devices DIR...: the device numbers of DIR..., one per line.
-devices() {
-	if [ "$(uname -s)" = Darwin ]; then stat -f '%d' -- "$@"; else stat -c '%d' -- "$@"; fi
-}
-physical_root="$(cd "$root" && pwd -P)"
-if [ "$(uname -s)" != Darwin ] && [ ! -r /proc/self/mountinfo ]; then
-	echo "gen_samples: cannot read /proc/self/mountinfo to check for mount points" >&2
-	exit 1
-fi
-# check_mounts: stops at a mount point in a module or above one.
-check_mounts() {
-	local m p q root_dev devs bad mp
-	local -a between
-	for m in "${modules[@]}"; do
-		p="$physical_root/$m"
-		# The module and the directories above it; never empty, which Bash 3.2 cannot expand with set -u.
-		between=("$p")
-		q="$(dirname -- "$p")"
-		while [ "$q" != "$physical_root" ]; do
-			between+=("$q")
-			q="$(dirname -- "$q")"
-		done
-		if ! root_dev="$(devices "$physical_root")" ||
-			! devs="$({ devices "${between[@]}" && find "$p" -type d -exec sh -c 'if [ "$(uname -s)" = Darwin ]; then stat -f %d -- "$@"; else stat -c %d -- "$@"; fi' sh {} +; } | sort -u)"; then
-			echo "gen_samples: cannot read the file systems of $m" >&2
-			exit 1
-		fi
-		bad=""
-		[ "$devs" = "$root_dev" ] || bad="another file system"
-		if [ -z "$bad" ] && [ "$(uname -s)" != Darwin ]; then
-			while read -r _ _ _ _ mp _; do
-				mp="$(printf '%b' "$mp")"
-				case "$mp" in "$p" | "$p"/*) bad="$mp" && break ;; esac
-				for q in "${between[@]}"; do
-					if [ "$mp" = "$q" ]; then bad="$mp" && break 2; fi
-				done
-			done </proc/self/mountinfo
-		fi
-		if [ -n "$bad" ]; then
-			echo "gen_samples: $m has a mount point ($bad), which this script does not support; unmount it first" >&2
-			exit 1
-		fi
-	done
-}
-check_mounts
 
 for m in "${modules[@]}"; do
 	# A sparse checkout leaves tracked files out of the working tree, and their directives with
@@ -375,6 +379,11 @@ leftover() {
 	[[ "$1" =~ ^(examples|generator/testfiles)/([^/]+/)*\.gen_samples-tmp\.[A-Za-z0-9]{6}$ ]] &&
 		[[ "/$1/" != */../* ]] && ! (cd "$root" && has_symlink "$1") && [ -f "$root/$1" ] && [ ! -L "$root/$1" ] && [ -O "$root/$1" ]
 }
+# Git keeps it, and nothing but a regular file of this user may be there.
+if [ -L "$journal" ] || { [ -e "$journal" ] && { [ ! -f "$journal" ] || [ ! -O "$journal" ]; }; }; then
+	echo "gen_samples: $journal is not a regular file of yours; remove it first" >&2
+	exit 1
+fi
 if [ -f "$journal" ]; then
 	while IFS= read -r t; do
 		if leftover "$t"; then leftovers+="$t"$'\n'; fi
@@ -799,7 +808,12 @@ check_mounts
 while IFS= read -r t; do
 	if [ -n "$t" ] && leftover "$t"; then rm -f -- "$t"; fi
 done <<<"$leftovers"
-: >"$journal"
+# Removed and created anew, so that nothing in its place is written to.
+rm -f -- "$journal"
+if ! (set -C && : >"$journal"); then
+	echo "gen_samples: cannot create $journal" >&2
+	exit 1
+fi
 prepared=""
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
