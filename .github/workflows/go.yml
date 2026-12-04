@@ -50,7 +50,10 @@ jobs:
 
       - name: Compare the committed samples with the generator output
         # Before regenerating: make gen_samples could recreate an ignored output that the commit lacks.
-        run: go test ./generator -run '^TestGolden$' -count=1
+        run: |
+          make bootstrap
+          go test ./generator -run '^TestGolden$' -count=1 -v -require-mocks | tee "$RUNNER_TEMP/golden.log"
+          grep -q '^--- PASS: TestGolden ' "$RUNNER_TEMP/golden.log"
 
       - name: Build the fixtures as committed
         # Before regenerating: make gen_samples could supply an ignored mock that a test imports.
@@ -97,7 +100,10 @@ jobs:
         run: brew install flock
 
       - name: Compare the committed samples with the generator output
-        run: go test ./generator -run '^TestGolden$' -count=1
+        run: |
+          make bootstrap
+          go test ./generator -run '^TestGolden$' -count=1 -v -require-mocks | tee "$RUNNER_TEMP/golden.log"
+          grep -q '^--- PASS: TestGolden ' "$RUNNER_TEMP/golden.log"
 
       - name: Ensure samples are generated
         run: |
