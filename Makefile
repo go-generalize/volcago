@@ -8,7 +8,6 @@ GOLANGCI_LINT_VERSION := v2.15.0
 SUB_MODULES := examples generator/testfiles
 
 BIN := $(CURDIR)/bin
-export PATH := $(BIN):$(PATH)
 
 .PHONY: bootstrap
 bootstrap:
