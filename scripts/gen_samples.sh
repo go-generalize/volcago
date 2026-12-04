@@ -525,7 +525,7 @@ golden
 for m in "${modules[@]}"; do
 	(cd "$m" && go generate -run "$mockgen_directive" ./...)
 done
-golden
+golden -require-mocks
 
 # go generate skips some directories, testdata for example. Every mock that TestGolden expects
 # must have been written.
