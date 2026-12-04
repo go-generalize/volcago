@@ -283,7 +283,8 @@ check_layout "$root"
 # A file system mounted under the modules holds files of another tree, which the script would
 # remove as stale. find -xdev does not enter one, so it finds fewer files. A bind mount of the same
 # file system is only in the mount table, which Linux has in /proc/self/mountinfo, with octal
-# escapes; macOS has no bind mounts.
+# escapes; macOS has no bind mounts. A mount at the module itself has another device than its
+# parent.
 physical_root="$(cd "$root" && pwd -P)"
 for m in "${modules[@]}"; do
 	p="$physical_root/$m"
@@ -293,6 +294,13 @@ for m in "${modules[@]}"; do
 	fi
 	bad=""
 	[ "$all" = "$here" ] || bad="another file system"
+	# A file system mounted at the module itself is where find -xdev starts.
+	if ! dev="$(stat -c '%d' -- "$p" 2>/dev/null || stat -f '%d' -- "$p")" ||
+		! parent_dev="$(stat -c '%d' -- "$(dirname -- "$p")" 2>/dev/null || stat -f '%d' -- "$(dirname -- "$p")")"; then
+		echo "gen_samples: cannot read the file system of $m" >&2
+		exit 1
+	fi
+	[ "$dev" = "$parent_dev" ] || bad="$p"
 	if [ -z "$bad" ] && [ -r /proc/self/mountinfo ]; then
 		while read -r _ _ _ _ mp _; do
 			mp="$(printf '%b' "$mp")"
