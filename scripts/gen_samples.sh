@@ -127,9 +127,10 @@ inputs_of() {
 # without_outputs: the fingerprint lines on stdin, without the paths that this run writes or
 # removes, and the directories that hold them, which it creates or removes.
 without_outputs() {
-	# Without regard to case: on a file system that ignores it, a path that an interrupted case-only
+	# On a file system that ignores case, without regard to it: a path that an interrupted case-only
 	# move left in the index resolves to the output under its new spelling.
-	awk -F '\t' 'NR == FNR { out[tolower($0)] = 1; next } !(tolower($1) in out)' \
+	awk -F '\t' -v ic="$ignores_case" 'function k(s) { return ic ? tolower(s) : s }
+		NR == FNR { out[k($0)] = 1; next } !(k($1) in out)' \
 		<(printf '%s\n' "$new_files" "$removed_files" | ancestors; printf '%s\n' "$new_files" "$removed_files") -
 }
 
@@ -311,11 +312,11 @@ if ! flock -n 9; then
 	exit 1
 fi
 
-# The script handles paths as lines and tab-separated fields, so no path under the modules may
-# contain a newline, a tab or a backslash.
+# The script handles paths as lines and tab-separated fields and prints them, so no path under the
+# modules may contain a control character or a backslash.
 for m in "${modules[@]}"; do
-	if [ -n "$(find "$root/$m" \( -name "*"$'\n'"*" -o -name "*"$'\t'"*" -o -name '*\\*' \) -print -quit)" ]; then
-		echo "gen_samples: a path under $m contains a newline, a tab or a backslash; rename it first" >&2
+	if [ -n "$(find "$root/$m" \( -name '*[[:cntrl:]]*' -o -name '*\\*' \) -print -quit)" ]; then
+		echo "gen_samples: a path under $m contains a control character or a backslash; rename it first" >&2
 		exit 1
 	fi
 	# A sparse checkout leaves tracked files out of the working tree, and their directives with
@@ -371,6 +372,7 @@ mkdir -p -- "$recovery"
 
 # The checks below record each probe file and directory here before they create it. Remove the
 # probes that an interrupted run left.
+cd "$root"
 remove_probes
 probes_checked=1
 : >"$recovery/probes"
