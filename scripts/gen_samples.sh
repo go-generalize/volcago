@@ -371,6 +371,7 @@ remove_probes() {
 on_exit() {
 	local status=$?
 	set +e
+	[ -n "${check-}" ] && rm -f -- "$check" "$check.moved" "$check.target"
 	[ -n "${scratch-}" ] && rm -rf -- "$scratch"
 	# Only the run that holds the lock and checked the recovery directory.
 	[ -n "${probes_checked-}" ] && remove_probes
@@ -849,18 +850,19 @@ while IFS= read -r f; do
 		echo "gen_samples: $f is on another file system than $scratch; not publishing" >&2
 		exit 1
 	fi
-	# A file there is moved aside first. Linking it shows that it is not immutable or
-	# append-only, and in a sticky directory, this user must own the file or the directory.
+	# A file there is moved aside first, with a hard link into the recovery directory. Trying one
+	# shows that it is not immutable or append-only and that the recovery directory takes it, and
+	# in a sticky directory, this user must own the file or the directory.
 	if [ -f "$f" ] && [ ! -L "$f" ]; then
 		if [ -k "$(dirname -- "$f")" ] && [ ! -O "$f" ] && [ ! -O "$(dirname -- "$f")" ]; then
 			echo "gen_samples: $f is in a sticky directory and cannot be moved; not publishing" >&2
 			exit 1
 		fi
-		if ! ln -- "$f" "$scratch/.target" 2>/dev/null; then
-			echo "gen_samples: $f cannot be moved; not publishing" >&2
+		if ! ln -- "$f" "$check.target" 2>/dev/null; then
+			echo "gen_samples: $f cannot be linked into $recovery; not publishing" >&2
 			exit 1
 		fi
-		rm -f -- "$scratch/.target"
+		rm -f -- "$check.target"
 	fi
 done <<<"$changed_files"$'\n'"$removed_files"
 
@@ -910,7 +912,9 @@ displace() {
 	want="$(awk -F '\t' -v p="$f" '$1 == p { print $2 }' <<<"$baseline")"
 	record sum "$want"
 	record path "$f"
-	mv -- "$f" "$aside"
+	# A link and a removal, where mv could fall back to a copy that an interruption cuts short.
+	ln -- "$f" "$aside"
+	rm -f -- "$f"
 	# A file whose replacement took its mode and attributes must still have them.
 	meta="$(awk -F '\t' -v p="$f" '$1 == p { print $2 }' <<<"$prepared_meta")"
 	if [ ! -L "$aside" ] && [ -f "$aside" ] && [ "$(cksum <"$aside")" = "$want" ] &&
