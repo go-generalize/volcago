@@ -269,7 +269,18 @@ if ! tar --null -T /dev/null -cf /dev/null 2>/dev/null; then
 	exit 1
 fi
 git_dir="$(git -C "$root" rev-parse --path-format=absolute --git-dir)"
-exec 9>>"$git_dir/volcago-gen-samples.lock"
+# The lock and the journal below are files of this user in the Git directory, and nothing else may
+# be at their place: a symbolic link would be followed, and a named pipe would block the open.
+lock="$git_dir/volcago-gen-samples.lock"
+if [ -L "$lock" ] || { [ -e "$lock" ] && { [ ! -f "$lock" ] || [ ! -O "$lock" ]; }; }; then
+	echo "gen_samples: $lock is not a regular file of yours; remove it first" >&2
+	exit 1
+fi
+if [ ! -e "$lock" ] && ! (set -C && : >"$lock") 2>/dev/null && [ ! -f "$lock" ]; then
+	echo "gen_samples: cannot create $lock" >&2
+	exit 1
+fi
+exec 9>>"$lock"
 if ! flock -n 9; then
 	echo "gen_samples: another run is in progress" >&2
 	exit 1
