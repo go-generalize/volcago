@@ -779,7 +779,8 @@ prepare() {
 	if [ -f "$f" ]; then mode="$(file_mode "$f")"; else mode="$(file_mode "$stage/$f")"; fi
 	t="$(mktemp -u "$(dirname -- "$f")/.gen_samples-tmp.XXXXXX")"
 	printf '%s\n' "$t" >>"$journal"
-	if ! (set -C && : >"$t"); then
+	# Readable by this user only until it takes its mode, which may be stricter than the umask.
+	if ! (set -C && umask 077 && : >"$t"); then
 		echo "gen_samples: cannot create $t" >&2
 		exit 1
 	fi
