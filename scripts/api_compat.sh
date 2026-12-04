@@ -119,9 +119,9 @@ version_less() {
 		BEGIN { exit cmp(a, b) < 0 ? 0 : 1 }'
 }
 
-# raise_requirements MODULE raises the requirements of the fixture module MODULE, in the current
-# directory, to those of the same module in this checkout, and adds the checksums of the checkout.
-# The output of this checkout may need a module, or a version of one, that the tag does not require,
+# raise_requirements SOURCE raises the requirements of the module in the current directory to those
+# of the module in the directory SOURCE, and adds the checksums of SOURCE. The output of one side
+# may need a module, or a version of one, that the fixtures of the other side no longer require,
 # or a newer language version. Nothing is lowered.
 raise_requirements() {
 	local path version old go_old go_new
@@ -130,16 +130,16 @@ raise_requirements() {
 		if [ -z "$old" ] || version_less "$old" "$version"; then
 			go mod edit -require="$path@$version"
 		fi
-	done < <(cd "$root/$1" && requirements)
+	done < <(cd "$1" && requirements)
 	# The go lines, such as 1.26 or 1.26.0, as versions.
 	go_old="$(go mod edit -json | sed -n 's/^\t"Go": "\(.*\)",$/\1/p')"
-	go_new="$(cd "$root/$1" && go mod edit -json | sed -n 's/^\t"Go": "\(.*\)",$/\1/p')"
+	go_new="$(cd "$1" && go mod edit -json | sed -n 's/^\t"Go": "\(.*\)",$/\1/p')"
 	if [ -n "$go_new" ] && { [ -z "$go_old" ] ||
 		version_less "v${go_old/rc/-rc.}" "v${go_new/rc/-rc.}"; }; then
 		go mod edit -go="$go_new"
 	fi
-	if [ -f "$root/$1/go.sum" ]; then
-		cat "$root/$1/go.sum" >>go.sum
+	if [ -f "$1/go.sum" ]; then
+		cat "$1/go.sum" >>go.sum
 	fi
 }
 
@@ -154,16 +154,24 @@ generate() {
 	if [ -n "$version" ]; then
 		skip_newer_fixtures "$dir" "$version"
 	fi
+	if [ -n "$version" ] && [ ! -d "$tmp/release-modules" ]; then
+		mkdir "$tmp/release-modules"
+		git archive "refs/tags/$version" "${modules[@]}" | tar -x -C "$tmp/release-modules"
+	fi
 	mkdir "$dir/bin"
 	cp "$tmp/$side/volcago" "$tmp/$side/mockgen" "$dir/bin/"
 	for m in "${modules[@]}"; do
 		(
 			cd "$dir/$m"
+			# The current side gets the requirements of the checkout. The released side of the
+			# comparison of HEAD gets those of its release, which HEAD may have dropped.
 			if [ "$side" = current ]; then
-				raise_requirements "$m"
-				# The raised requirements can need checksums that neither go.sum has.
-				export GOFLAGS=-mod=mod
+				raise_requirements "$root/$m"
+			elif [ -n "$version" ]; then
+				raise_requirements "$tmp/release-modules/$m"
 			fi
+			# The raised requirements can need checksums that no go.sum has.
+			export GOFLAGS=-mod=mod
 			# go generate looks for a command in $GOROOT/bin before PATH, so a tool there would run
 			# instead of the one of this side. Each module can select its own toolchain.
 			goroot_bin="$(go env GOROOT)/bin"
@@ -251,7 +259,7 @@ compare() {
 		# apidiff matches the packages by import path and does not compare their names, and it
 		# cannot load a module without packages. Packages under internal are part of the API too:
 		# code in the module of the model can import them.
-		released_pkgs="$(cd "$tmp/$name/released/$m" && go list -f '{{.ImportPath}} {{.Name}}' ./...)"
+		released_pkgs="$(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod go list -f '{{.ImportPath}} {{.Name}}' ./...)"
 		current_pkgs="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod go list -f '{{.ImportPath}} {{.Name}}' ./...)"
 		report="$(awk 'NR == FNR { name[$1] = $2; next }
 			($1 in name) && name[$1] != $2 { print "- package " $1 ": name changed from " name[$1] " to " $2 }' \
@@ -259,9 +267,9 @@ compare() {
 		if [ -n "$released_pkgs" ] && [ -z "$current_pkgs" ]; then
 			report="- every package removed"
 		elif [ -n "$released_pkgs" ]; then
-			modpath="$(cd "$tmp/$name/released/$m" && go list -m)"
+			modpath="$(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod go list -m)"
 			export_file="$tmp/$name/$(echo "$m" | tr / _).export"
-			(cd "$tmp/$name/released/$m" && "$tmp/tools/apidiff" -m -allow-internal -w "$export_file" "$modpath")
+			(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff" -m -allow-internal -w "$export_file" "$modpath")
 			diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff" -m -allow-internal -incompatible "$export_file" "$modpath")"
 			report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d')"
 		fi
@@ -280,6 +288,11 @@ compare_root_names() {
 	local version="$1" dir="$tmp/root-$1" released_pkgs current_pkgs report
 	mkdir "$dir"
 	git archive "refs/tags/$version" | tar -x -C "$dir"
+	if [ "$(cd "$dir" && go list -m)" != "$(go list -m)" ]; then
+		echo "The path of the root module changed since $version: $(cd "$dir" && go list -m) to $(go list -m)"
+		status=1
+		return
+	fi
 	released_pkgs="$(cd "$dir" && go list -f '{{.ImportPath}} {{.Name}}' ./...)"
 	current_pkgs="$(go list -f '{{.ImportPath}} {{.Name}}' ./...)"
 	report="$(awk 'NR == FNR { name[$1] = $2; next }
