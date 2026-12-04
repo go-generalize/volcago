@@ -156,8 +156,9 @@ jobs:
           for m in examples generator/testfiles; do (cd "$m" && go test ./... -count=1) || exit 1; done
 
   api-compat:
-    # The public API of v1 must stay compatible. gorelease compares it with the latest release and
-    # fails on an incompatible change.
+    # The Go API of the root module (cmd, generator, pkg) must stay compatible within v1. gorelease
+    # compares it with the latest release and fails on an incompatible change. It does not check the
+    # CLI flags or the generated code; TestGolden covers the generated code.
     runs-on: ubuntu-latest
 
     steps:
