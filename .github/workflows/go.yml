@@ -45,6 +45,10 @@ jobs:
         with:
           go-version: ${{ matrix.go }}
 
+      - name: Compare the committed samples with the generator output
+        # Before regenerating: make gen_samples could recreate an ignored output that the commit lacks.
+        run: go test ./generator -run '^TestGolden$' -count=1
+
       - name: Ensure samples are generated
         env:
           TZ: Asia/Tokyo
@@ -81,6 +85,9 @@ jobs:
 
       - name: Install flock
         run: brew install flock
+
+      - name: Compare the committed samples with the generator output
+        run: go test ./generator -run '^TestGolden$' -count=1
 
       - name: Ensure samples are generated
         run: |
