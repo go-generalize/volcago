@@ -513,7 +513,8 @@ for m in "${modules[@]}"; do
 done
 mocks_list="$(mktemp)"
 outputs_list="$(mktemp)"
-if ! golden -validate-only -mocks-file "$mocks_list" -outputs-file "$outputs_list"; then
+# Rendering for the other platforms takes long; the last check does it.
+if ! golden -skip '^TestGolden/platforms$' -validate-only -mocks-file "$mocks_list" -outputs-file "$outputs_list"; then
 	echo "gen_samples: note that a fixture package must load without its generated files and mocks" >&2
 	exit 1
 fi
@@ -530,7 +531,7 @@ while IFS= read -r f; do mkdir -p -- "$(dirname -- "$f")"; done <"$outputs_list"
 for m in "${modules[@]}"; do
 	(cd "$m" && go generate -skip "$mockgen_directive" ./...)
 done
-golden
+golden -skip '^TestGolden/platforms$'
 for m in "${modules[@]}"; do
 	(cd "$m" && go generate -run "$mockgen_directive" ./...)
 done
@@ -786,8 +787,16 @@ while IFS= read -r f; do
 		chmod "$(file_mode "$f")" "$scratch/$f"
 	elif [ ! -e "$f" ] && [[ "$mode" =~ ^[0-7]{3,4}$ ]]; then
 		chmod "$mode" "$scratch/$f"
+		# A recorded mode that this run could not read with is dropped, as there is no file to fix.
+		[ -r "$scratch/$f" ] || chmod "$(file_mode "$stage/$f")" "$scratch/$f"
 	else
 		chmod "$(file_mode "$stage/$f")" "$scratch/$f"
+	fi
+	# This run owns the new file, so a mode that let it read the old one through the group or the
+	# others can leave it unable to read the new one, and the next run to check it.
+	if [ ! -r "$scratch/$f" ] || ! cmp -s -- "$stage/$f" "$scratch/$f"; then
+		echo "gen_samples: $f would not be readable with the mode $(file_mode "$scratch/$f"); change its mode first" >&2
+		exit 1
 	fi
 done <<<"$new_files"
 # Nothing has changed yet. The last chance to stop cleanly if the working tree did.
