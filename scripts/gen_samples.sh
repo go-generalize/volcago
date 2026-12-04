@@ -280,6 +280,19 @@ check_layout() {
 }
 check_layout "$root"
 
+# The temporary files of publishing that an interrupted run left, which its journal names. Only
+# those names, which are random, in the modules, and only regular files.
+journal="$git_dir/volcago-gen-samples.tmps"
+if [ -f "$journal" ]; then
+	while IFS= read -r t; do
+		if [[ "$t" =~ ^(examples|generator/testfiles)/([^/]+/)*\.gen_samples-tmp\.[A-Za-z0-9]{6}$ ]] &&
+			[[ "/$t/" != */../* ]] && [ -f "$root/$t" ] && [ ! -L "$root/$t" ]; then
+			rm -f -- "$root/$t"
+		fi
+	done <"$journal"
+fi
+: >"$journal"
+
 # A file system mounted under the modules holds files of another tree, which the script would
 # remove as stale, or receives outputs. Every directory of a module, the module itself included,
 # must be on the device of the directory that holds the module. A bind mount of the same file system
@@ -724,13 +737,17 @@ unchanged() {
 }
 
 # prepare PATH: writes the new PATH to a temporary file next to it, with the mode of the file there
-# or else of the staged one, and prints the name of the temporary file. A temporary file that an
-# interrupted run leaves holds a generated header, which makes it a generated file that the next
-# run removes, or only part of one, which stays for you to remove.
+# or else of the staged one, and prints the name of the temporary file. The name is recorded in the
+# journal before the file is created, so that the next run removes it if this one is interrupted.
 prepare() {
 	local f="$1" mode t
 	if [ -f "$f" ]; then mode="$(file_mode "$f")"; else mode="$(file_mode "$stage/$f")"; fi
-	t="$(mktemp "$(dirname -- "$f")/.gen_samples-tmp.XXXXXX")"
+	t="$(mktemp -u "$(dirname -- "$f")/.gen_samples-tmp.XXXXXX")"
+	printf '%s\n' "$t" >>"$journal"
+	if ! (set -C && : >"$t"); then
+		echo "gen_samples: cannot create $t" >&2
+		exit 1
+	fi
 	# It runs in a subshell, which does not run the exit trap: the caller records the file.
 	if ! cat -- "$stage/$f" >"$t" || ! chmod "$mode" "$t"; then
 		rm -f -- "$t"
