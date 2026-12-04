@@ -816,6 +816,13 @@ while IFS= read -r f; do
 		echo "gen_samples: $p is not writable; not publishing" >&2
 		exit 1
 	fi
+	# A default ACL there would give the new files access beyond their mode, and ACLs are not
+	# supported. ls marks a file that has one with + after the mode, on Linux and macOS.
+	# shellcheck disable=SC2012 # The path is a directory of the modules, in ASCII.
+	if [ "$(ls -ld -- "$p" | cut -c 11)" = + ]; then
+		echo "gen_samples: $p has an ACL, which this script does not support; remove it first (setfacl -b)" >&2
+		exit 1
+	fi
 done <<<"$changed_files"$'\n'"$removed_files"
 
 # unchanged PATH: stops unless the commit is the one that the run started from, and PATH, if it
