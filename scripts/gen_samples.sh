@@ -301,36 +301,42 @@ if [ "$(uname -s)" != Darwin ] && [ ! -r /proc/self/mountinfo ]; then
 	echo "gen_samples: cannot read /proc/self/mountinfo to check for mount points" >&2
 	exit 1
 fi
-for m in "${modules[@]}"; do
-	p="$physical_root/$m"
-	# The module and the directories above it; never empty, which Bash 3.2 cannot expand with set -u.
-	between=("$p")
-	q="$(dirname -- "$p")"
-	while [ "$q" != "$physical_root" ]; do
-		between+=("$q")
-		q="$(dirname -- "$q")"
+# check_mounts: stops at a mount point in a module or above one.
+check_mounts() {
+	local m p q root_dev devs bad mp
+	local -a between
+	for m in "${modules[@]}"; do
+		p="$physical_root/$m"
+		# The module and the directories above it; never empty, which Bash 3.2 cannot expand with set -u.
+		between=("$p")
+		q="$(dirname -- "$p")"
+		while [ "$q" != "$physical_root" ]; do
+			between+=("$q")
+			q="$(dirname -- "$q")"
+		done
+		if ! root_dev="$(devices "$physical_root")" ||
+			! devs="$({ devices "${between[@]}" && find "$p" -type d -exec sh -c 'if [ "$(uname -s)" = Darwin ]; then stat -f %d -- "$@"; else stat -c %d -- "$@"; fi' sh {} +; } | sort -u)"; then
+			echo "gen_samples: cannot read the file systems of $m" >&2
+			exit 1
+		fi
+		bad=""
+		[ "$devs" = "$root_dev" ] || bad="another file system"
+		if [ -z "$bad" ] && [ "$(uname -s)" != Darwin ]; then
+			while read -r _ _ _ _ mp _; do
+				mp="$(printf '%b' "$mp")"
+				case "$mp" in "$p" | "$p"/*) bad="$mp" && break ;; esac
+				for q in "${between[@]}"; do
+					if [ "$mp" = "$q" ]; then bad="$mp" && break 2; fi
+				done
+			done </proc/self/mountinfo
+		fi
+		if [ -n "$bad" ]; then
+			echo "gen_samples: $m has a mount point ($bad), which this script does not support; unmount it first" >&2
+			exit 1
+		fi
 	done
-	if ! root_dev="$(devices "$physical_root")" ||
-		! devs="$({ devices "${between[@]}" && find "$p" -type d -exec sh -c 'if [ "$(uname -s)" = Darwin ]; then stat -f %d -- "$@"; else stat -c %d -- "$@"; fi' sh {} +; } | sort -u)"; then
-		echo "gen_samples: cannot read the file systems of $m" >&2
-		exit 1
-	fi
-	bad=""
-	[ "$devs" = "$root_dev" ] || bad="another file system"
-	if [ -z "$bad" ] && [ "$(uname -s)" != Darwin ]; then
-		while read -r _ _ _ _ mp _; do
-			mp="$(printf '%b' "$mp")"
-			case "$mp" in "$p" | "$p"/*) bad="$mp" && break ;; esac
-			for q in "${between[@]}"; do
-				if [ "$mp" = "$q" ]; then bad="$mp" && break 2; fi
-			done
-		done </proc/self/mountinfo
-	fi
-	if [ -n "$bad" ]; then
-		echo "gen_samples: $m has a mount point ($bad), which this script does not support; unmount it first" >&2
-		exit 1
-	fi
-done
+}
+check_mounts
 
 for m in "${modules[@]}"; do
 	# A sparse checkout leaves tracked files out of the working tree, and their directives with
@@ -787,6 +793,8 @@ prepare() {
 # a file that cannot be prepared stops the run before anything is removed. A file that replaces
 # another takes its mode. Every change checks its target against the state at the start of the
 # run. Publishing is not a transaction: if it stops, run the script again.
+# A mount can appear while the run regenerates.
+check_mounts
 # First the temporary files that an interrupted run left, checked again.
 while IFS= read -r t; do
 	if [ -n "$t" ] && leftover "$t"; then rm -f -- "$t"; fi
@@ -819,8 +827,12 @@ while IFS= read -r f; do
 		t="$(prepare "$f")"
 		tmps+="$t"$'\n'
 	fi
-	# Again, as the file may have changed while the new one was prepared.
+	# Again, as the file may have changed while the new one was prepared, its mode too.
 	unchanged "$f"
+	if [ -f "$f" ] && [ "$(file_mode "$f")" != "$(file_mode "$t")" ]; then
+		echo "gen_samples: the mode of $f changed during the run; run make gen_samples again" >&2
+		exit 1
+	fi
 	mv -f -- "$t" "$f"
 done <<<"$changed_files"
 tmps=""
