@@ -857,8 +857,19 @@ record() {
 # displace PATH: moves the file at PATH aside, to "$aside", and checks that it is the file that
 # was there when the run started. Otherwise it puts the file back, or keeps it in a conflict
 # directory if something else took its place meanwhile, and stops.
+# meta_of FILE: what publishing carries over from FILE to its replacement, its mode and, on Linux,
+# its extended attributes, which internal/xattrs lists.
+meta_of() {
+	local m x
+	m="$(file_mode "$1")" || return 1
+	if [ "$(uname -s)" != Darwin ]; then
+		x="$("$stage/bin/xattrs" "$1" | cut -f 2- | cksum)" || return 1
+	fi
+	printf '%s %s\n' "$m" "${x-}"
+}
+
 displace() {
-	local f="$1" want keep
+	local f="$1" want keep meta
 	same_head
 	if has_symlink "$f"; then
 		echo "gen_samples: $f goes through a symbolic link now; run make gen_samples again" >&2
@@ -873,7 +884,10 @@ displace() {
 	record sum "$want"
 	record path "$f"
 	mv -- "$f" "$aside"
-	if [ ! -L "$aside" ] && [ -f "$aside" ] && [ "$(cksum <"$aside")" = "$want" ]; then
+	# A file whose replacement took its mode and attributes must still have them.
+	meta="$(awk -F '\t' -v p="$f" '$1 == p { print $2 }' <<<"$prepared_meta")"
+	if [ ! -L "$aside" ] && [ -f "$aside" ] && [ "$(cksum <"$aside")" = "$want" ] &&
+		{ [ -z "$meta" ] || [ "$(meta_of "$aside")" = "$meta" ]; }; then
 		return 0
 	fi
 	# Put it back without replacing anything that appeared at the path meanwhile.
@@ -907,8 +921,15 @@ removal_order="$(
 	done
 )"
 
+# The mode and attributes that each replacement takes from the file it replaces, recorded before
+# they are read, as "path<TAB>meta", so that a change to them before publishing is not undone.
+prepared_meta=""
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
+	if [ -f "$f" ] && [ ! -L "$f" ] && { [ -z "$ignores_case" ] || [ "$(actual_path "$f")" = "$f" ]; }; then
+		meta="$(meta_of "$f")" || exit 1
+		prepared_meta+="$f"$'\t'"$meta"$'\n'
+	fi
 	mkdir -p "$scratch/$(dirname -- "$f")"
 	if [ "$(uname -s)" != Darwin ] && [ -f "$f" ] && [ ! -L "$f" ] &&
 		{ [ -z "$ignores_case" ] || [ "$(actual_path "$f")" = "$f" ]; }; then
@@ -963,6 +984,12 @@ if [ "$current" != "$baseline" ]; then
 	echo "gen_samples: the working tree changed during the run; not publishing" >&2
 	exit 1
 fi
+while IFS=$'\t' read -r f meta; do
+	if [ -n "$f" ] && [ "$(meta_of "$f")" != "$meta" ]; then
+		echo "gen_samples: the mode or attributes of $f changed during the run; not publishing" >&2
+		exit 1
+	fi
+done <<<"$prepared_meta"
 publishing=1
 # A directory that this leaves empty stays, with what is attached to it: Git does not see it.
 while IFS= read -r f; do

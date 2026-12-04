@@ -1,8 +1,9 @@
 //go:build linux
 
-// Command xattrs prints the extended attributes of each path, one "path<TAB>name" per line, and
-// fails if it cannot read them. scripts/gen_samples.sh runs it on Linux before it removes a
-// directory, which would lose them: ls does not show them all, and getfattr may be missing.
+// Command xattrs prints the extended attributes of each path, one "path<TAB>name<TAB>value" per
+// line with the value in hex, and fails if it cannot read them. scripts/gen_samples.sh runs it on
+// Linux to check what publishing would lose or change: ls does not show them all, and getfattr
+// may be missing.
 package main
 
 import (
@@ -24,14 +25,41 @@ func main() {
 			continue
 		}
 		for _, name := range names {
-			// The security label comes from the system's policy, not from the directory.
+			// The security label comes from the system's policy, not from the file.
 			if name == "security.selinux" {
 				continue
 			}
-			fmt.Printf("%s\t%s\n", path, name)
+			value, err := get(path, name)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "xattrs: %s: %s: %v\n", path, name, err)
+				status = 1
+
+				continue
+			}
+			fmt.Printf("%s\t%s\t%x\n", path, name, value)
 		}
 	}
 	os.Exit(status)
+}
+
+// get returns the value of the extended attribute name of path.
+func get(path, name string) ([]byte, error) {
+	for {
+		size, err := syscall.Getxattr(path, name, nil)
+		if err != nil || size == 0 {
+			return nil, err
+		}
+		buf := make([]byte, size)
+		n, err := syscall.Getxattr(path, name, buf)
+		if errors.Is(err, syscall.ERANGE) {
+			continue // the value grew meanwhile
+		}
+		if err != nil {
+			return nil, err
+		}
+
+		return buf[:n], nil
+	}
 }
 
 // list returns the names of the extended attributes of path.
