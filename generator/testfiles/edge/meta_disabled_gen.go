@@ -54,6 +54,9 @@ type MetaDisabledRepository interface {
 	GetCollectionName() string
 	GetDocRef(id string) *firestore.DocumentRef
 	RunInTransaction() func(ctx context.Context, f func(context.Context, *firestore.Transaction) error, opts ...firestore.TransactionOption) (err error)
+	// get by unique field
+	GetByEmail(ctx context.Context, email string) (*MetaDisabled, error)
+	GetByEmailWithTx(tx *firestore.Transaction, email string) (*MetaDisabled, error)
 }
 
 // MetaDisabledRepositoryMiddleware - middleware of MetaDisabledRepository
@@ -176,6 +179,7 @@ func (repo *metaDisabledRepository) RunInTransaction() func(ctx context.Context,
 type MetaDisabledSearchParam struct {
 	ID        *QueryChainer
 	Name      *QueryChainer
+	Email     *QueryChainer
 	CreatedAt *QueryChainer
 	CreatedBy *QueryChainer
 	UpdatedAt *QueryChainer
@@ -854,6 +858,15 @@ func (repo *metaDisabledRepository) searchByParam(v interface{}, param *MetaDisa
 			query = param.Name.BuildCursorQuery(query)
 		}
 	}
+	if param.Email != nil {
+		for _, chain := range param.Email.QueryGroup {
+			query = query.Where("email", chain.Operator, chain.Value)
+		}
+		if direction := param.Email.OrderByDirection; direction > 0 {
+			query = query.OrderBy("email", direction)
+			query = param.Email.BuildCursorQuery(query)
+		}
+	}
 	if param.CreatedAt != nil {
 		for _, chain := range param.CreatedAt.QueryGroup {
 			query = query.Where("createdAt", chain.Operator, chain.Value)
@@ -986,4 +999,25 @@ func (repo *metaDisabledRepository) search(v interface{}, param *MetaDisabledSea
 	}
 
 	return repo.runQuery(v, query)
+}
+
+// GetByEmail - get by Email
+func (repo *metaDisabledRepository) GetByEmail(ctx context.Context, email string) (*MetaDisabled, error) {
+	return repo.getByXXX(ctx, "email", email)
+}
+
+// GetByEmailWithTx - get by Email in transaction
+func (repo *metaDisabledRepository) GetByEmailWithTx(tx *firestore.Transaction, email string) (*MetaDisabled, error) {
+	return repo.getByXXX(tx, "email", email)
+}
+
+func (repo *metaDisabledRepository) getByXXX(v interface{}, field, value string) (*MetaDisabled, error) {
+	query := repo.GetCollection().Query.Where(field, OpTypeEqual, value).Limit(1)
+	results, err := repo.runQuery(v, query)
+	if err != nil {
+		return nil, xerrors.Errorf("failed to run query: %w", err)
+	} else if len(results) == 0 {
+		return nil, ErrNotFound
+	}
+	return results[0], nil
 }
