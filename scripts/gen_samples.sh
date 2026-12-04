@@ -457,11 +457,18 @@ done
 if [ -e "$aside" ]; then
 	if [ -f "$recovery/sum" ] && [ -f "$aside" ] && [ ! -L "$aside" ] &&
 		[ "$(cksum <"$aside")" = "$(cat -- "$recovery/sum")" ]; then
-		# If nothing took its place, its replacement takes its mode, in this run or, if this one
-		# fails, a later one: the mode is kept until a run publishes.
+		# If nothing took its place, it goes back, with its mode and extended attributes, and this
+		# run replaces or removes it as usual. ln fails if anything appeared at the path.
 		target="$(cat -- "$recovery/path" 2>/dev/null)" || target=
 		if [ -n "$target" ] && [ ! -e "$root/$target" ] && [ ! -L "$root/$target" ]; then
-			printf '%s\t%s\n' "$(file_mode "$aside")" "$target" >>"$recovery/modes"
+			if in_modules "$target" && [[ "/$target/" != */../* ]] && [ -d "$root/$(dirname -- "$target")" ] &&
+				! (cd "$root" && has_symlink "$target") && ln -- "$aside" "$root/$target" 2>/dev/null; then
+				:
+			else
+				# Its replacement takes its mode, in this run or, if this one fails, a later one:
+				# the mode is kept until a run publishes.
+				printf '%s\t%s\n' "$(file_mode "$aside")" "$target" >>"$recovery/modes"
+			fi
 		fi
 		rm -f -- "$aside"
 	else
