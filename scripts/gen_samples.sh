@@ -843,13 +843,20 @@ while IFS= read -r f; do
 		exit 1
 	fi
 	# A default ACL there would give the new files access beyond their mode, and ACLs are not
-	# supported. ls marks a directory that has one with + after the mode on Linux; on macOS, where
-	# the mark is @ when it has extended attributes too, ls -e lists the entries after it.
+	# supported. On macOS, ls -e lists the entries of one after the mode line. On Linux, getfacl
+	# lists them, and without it GNU ls and uutils mark a directory that has one with + after the
+	# mode; BusyBox ls has no such mark and no --version.
 	# shellcheck disable=SC2012 # The path is a directory of the modules, in ASCII.
 	if [ "$(uname -s)" = Darwin ]; then
 		acl="$(ls -lde -- "$p" | sed 1d)" || exit 1
-	else
+	elif command -v getfacl >/dev/null; then
+		acl="$(getfacl --skip-base --omit-header -- "$p")" || exit 1
+		acl="${acl//$'\n'/}"
+	elif ls --version >/dev/null 2>&1; then
 		acl="$(ls -ld -- "$p" | cut -c 11 | tr -cd +)" || exit 1
+	else
+		echo "gen_samples: cannot tell whether $p has an ACL; install getfacl (the acl package)" >&2
+		exit 1
 	fi
 	if [ -n "$acl" ]; then
 		echo "gen_samples: $p has an ACL, which this script does not support; remove it first (setfacl -b, or chmod -N on macOS)" >&2
