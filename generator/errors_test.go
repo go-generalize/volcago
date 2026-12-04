@@ -118,13 +118,15 @@ func TestErrors(t *testing.T) {
 }
 
 // writeModule writes a module example.com/model with src as its only file, and returns its
-// directory. A Go workspace or a go/packages driver from the environment would not load the
-// module, so both are turned off, as for TestGolden.
+// directory. A Go workspace, flags such as -modfile, a go/packages driver or cgo from the
+// environment would load something else, so the environment is set as for TestGolden.
 func writeModule(t *testing.T, src string) string {
 	t.Helper()
 
 	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "-mod=readonly")
 	t.Setenv("GOPACKAGESDRIVER", "off")
+	t.Setenv("CGO_ENABLED", "0")
 
 	dir := t.TempDir()
 	files := map[string]string{
