@@ -134,6 +134,20 @@ in_modules() {
 	return 1
 }
 
+# on_disk_marks: each path of stdin as "mark<TAB>path", the mark "other" for a path under the
+# modules that is not on disk under that spelling, and "same" for the others.
+on_disk_marks() {
+	local disk
+	disk="$(cd "$root" && find "${modules[@]}")" || exit 1
+	awk -v modules="${modules[*]}" '
+		NR == FNR { disk[$0] = 1; next }
+		{
+			n = split(modules, m, " "); under = 0
+			for (i = 1; i <= n; i++) if (index($0, m[i] "/") == 1) under = 1
+			print ((under && !($0 in disk)) ? "other" : "same") "\t" $0
+		}' <(printf '%s\n' "$disk") -
+}
+
 # fingerprint: the commit and, one line per path, the content of every input and generated file of
 # the working tree, as "path<TAB>checksum<TAB>kind". The kind is "generated" for the generated
 # files under the modules and "input" for every other file. One scan gives both, so they agree.
@@ -149,10 +163,11 @@ fingerprint() {
 		generated_files "$root" || exit 1
 		# The directories too, empty ones included: an embed pattern can match one.
 		(cd "$root" && find "${modules[@]}" -type d) || exit 1
-	} | without_leftovers | sort -u | while IFS= read -r f; do
+	} | without_leftovers | sort -u | on_disk_marks | while IFS=$'\t' read -r mark f; do
 		# Git may list a file under the spelling of the index; the generator names its outputs
-		# after the spelling on disk.
-		if [ -n "$ignores_case" ] && in_modules "$f" && [ -e "$f" ]; then
+		# after the spelling on disk. Linux can ignore case in single directories, so whatever
+		# the modules have under another spelling is looked up.
+		if [ "$mark" = other ] && [ -e "$f" ]; then
 			f="$(actual_path "$f")" || exit 1
 		fi
 		if [ -L "$f" ]; then
