@@ -306,7 +306,17 @@ func compareMocks(t *testing.T, roots []string, examples string, mocks map[strin
 	// it does in the checkout. bin holds the tools, and .git is not read.
 	root := filepath.Dir(binDir)
 	dst := t.TempDir()
-	if err := copyTree(root, dst, roots, filepath.Join(root, ".git"), binDir); err != nil {
+	// The temporary directory can be inside the repository, and must not be copied into itself.
+	dstReal, err := filepath.EvalSymlinks(dst)
+	if err != nil {
+		t.Fatalf("failed to resolve %s: %+v", dst, err)
+	}
+	// Walk the physical path, so that the paths below compare with dstReal.
+	src, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		t.Fatalf("failed to resolve %s: %+v", root, err)
+	}
+	if err := copyTree(src, dst, roots, filepath.Join(src, ".git"), filepath.Join(src, "bin"), dst, dstReal); err != nil {
 		t.Fatalf("failed to copy %s: %+v", root, err)
 	}
 	for _, path := range existing {
@@ -372,7 +382,7 @@ func copyTree(src, dst string, roots []string, skip ...string) error {
 			}
 
 			return os.WriteFile(target, b, 0o644)
-		case insideAny(path, roots):
+		case insideAny(filepath.Dir(path), roots): // the link itself would resolve elsewhere
 			return fmt.Errorf("%s is not a regular file or a directory", path)
 		default:
 			return nil
