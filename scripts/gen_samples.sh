@@ -258,9 +258,10 @@ check_acl() {
 		fi
 		return 0
 	fi
-	# GNU ls marks a file that has an access control list with a + after the mode.
+	# GNU ls marks a file that has an access control list, or other extended attributes that
+	# publishing would not keep, with a + after the mode.
 	if ! out="$(ls -ld -- "$1")" || [[ "${out%% *}" == *+ ]]; then
-		echo "gen_samples: $1 has an access control list, or it cannot be read; remove it (setfacl -b) to publish" >&2
+		echo "gen_samples: $1 has an access control list or extended attributes, or it cannot be read; remove them to publish" >&2
 		exit 1
 	fi
 }
@@ -306,6 +307,16 @@ file_mode() {
 remove_probes() {
 	local p
 	[ -f "$recovery/probes" ] && [ ! -L "$recovery/probes" ] || return 0
+	# The whole list is checked before anything is removed: only names that this script gives its
+	# probes, in the worktree, not through a symbolic link.
+	while IFS= read -r p; do
+		[ -n "$p" ] || continue
+		if [[ ! "$p" =~ ^([^/]+/)*\.gen_samples-probe\.[A-Za-z0-9]+(\.d)?$ ]] || [[ "/$p/" == */../* ]] ||
+			has_symlink "$(dirname -- "$p")"; then
+			echo "gen_samples: $recovery/probes lists $p, which is not a probe of this script; check the file and remove it" >&2
+			exit 1
+		fi
+	done <"$recovery/probes"
 	while IFS= read -r p; do
 		if [ -f "$p" ] && [ ! -L "$p" ] && [ ! -s "$p" ]; then rm -f -- "$p"; fi
 	done <"$recovery/probes"
@@ -624,6 +635,18 @@ removed_files="$(
 		fi
 	done
 )"
+# A file that already holds the new bytes, under the same spelling, is left alone, with its inode
+# and everything attached to it.
+changed_files="$(
+	while IFS= read -r f; do
+		[ -n "$f" ] || continue
+		if [ -f "$f" ] && [ ! -L "$f" ] && cmp -s -- "$stage/$f" "$f" &&
+			{ [ -z "$ignores_case" ] || [ "$(actual_path "$f")" = "$f" ]; }; then
+			continue
+		fi
+		printf '%s\n' "$f"
+	done <<<"$new_files"
+)"
 
 # Check the working tree before changing anything: no path goes through a symlink, and every
 # file to replace is a generated file.
@@ -691,7 +714,7 @@ while IFS= read -r f; do
 	check_acl "$p"
 	if [ -e "$f" ]; then check_acl "$f"; fi
 	# A file that is only removed keeps no group.
-	if grep -qxF -- "$f" <<<"$new_files"; then
+	if grep -qxF -- "$f" <<<"$changed_files"; then
 		check_group "$p"
 		if [ -e "$f" ]; then check_group "$f"; fi
 	fi
@@ -745,7 +768,7 @@ while IFS= read -r f; do
 		fi
 		rm -f -- "$scratch/.target"
 	fi
-done <<<"$new_files"$'\n'"$removed_files"
+done <<<"$changed_files"$'\n'"$removed_files"
 
 # same_head: stops unless HEAD is the commit that the run started from. A branch switch can leave
 # a file with the same contents that the new branch still needs.
@@ -841,7 +864,7 @@ while IFS= read -r f; do
 		echo "gen_samples: $f would not be readable with the mode $(file_mode "$scratch/$f"); change its mode first" >&2
 		exit 1
 	fi
-done <<<"$new_files"
+done <<<"$changed_files"
 # Nothing has changed yet. The last chance to stop cleanly if the working tree did.
 # A standalone assignment, so that a failed scan stops the run.
 current="$(fingerprint)"
@@ -899,7 +922,7 @@ while IFS= read -r f; do
 		exit 1
 	fi
 	rm -f -- "$scratch/$f" "$aside"
-done <<<"$new_files"
+done <<<"$changed_files"
 
 # The published files come from the inputs that were copied.
 current="$(fingerprint)"
