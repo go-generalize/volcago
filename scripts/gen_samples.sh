@@ -381,6 +381,8 @@ cd "$root"
 export GOFLAGS=-mod=readonly
 # A go.work file from the environment or a parent directory would load modules from elsewhere.
 export GOWORK=off
+# A go/packages driver would load the fixture packages from somewhere other than the staged inputs.
+export GOPACKAGESDRIVER=off
 
 # golden ARGS: runs TestGolden in the current directory and fails unless it ran and passed.
 golden() {

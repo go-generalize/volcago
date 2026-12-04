@@ -50,6 +50,9 @@ type directive struct {
 // TestGolden renders every `//go:generate volcago` directive of the fixtures and compares the result with the
 // files in the repository. make gen_samples regenerates them.
 func TestGolden(t *testing.T) {
+	// The generator loads the fixtures with go/packages; a driver would load them from elsewhere.
+	t.Setenv("GOPACKAGESDRIVER", "off")
+
 	// The roots are resolved before rendering changes the working directory.
 	roots := make([]string, 0, len(goldenRoots))
 	for _, root := range goldenRoots {
