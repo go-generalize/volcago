@@ -265,15 +265,19 @@ check_acl() {
 	fi
 }
 
-# check_group PATH: stops if publishing would give PATH, a file, another group, or would not give
-# the files that it creates in PATH, a directory, the group that the directory gives them. The
-# files come from the scratch directory, with its group.
+# check_group PATH: stops if publishing would give PATH, a file, another owner or group, or would
+# not give the files that it creates in PATH, a directory, the group that the directory gives
+# them. The files come from the scratch directory, with its owner and group.
 check_group() {
-	local gid
-	# stat takes different options on Linux and macOS; ls -n prints the group as a number on both.
+	local ids
+	# stat takes different options on Linux and macOS; ls -n prints the ids as numbers on both.
 	# shellcheck disable=SC2012
-	gid="$(ls -nd -- "$1" | awk '{ print $4 }')" || exit 1
-	[ "$gid" != "$scratch_gid" ] || return 0
+	ids="$(ls -nd -- "$1" | awk '{ print $3, $4 }')" || exit 1
+	if [ -f "$1" ] && [ "${ids% *}" != "${scratch_ids% *}" ]; then
+		echo "gen_samples: $1 belongs to another user than the one running this; not publishing" >&2
+		exit 1
+	fi
+	[ "${ids#* }" != "${scratch_ids#* }" ] || return 0
 	if [ -f "$1" ]; then
 		echo "gen_samples: $1 belongs to another group than the files this run creates; not publishing" >&2
 		exit 1
@@ -387,10 +391,10 @@ done < <(printf '%s\n' "$staged_paths"; ancestors <<<"$staged_paths")
 # Publishing prepares every file in a directory of its own, in the worktree so that it is on the
 # same file system as the targets, then moves it into place.
 scratch="$(mktemp -d "$root/.gen_samples.tmp.XXXXXX")"
-# The group of the files that this run publishes.
+# The owner and the group of the files that this run publishes.
 : >"$scratch/.group"
 # shellcheck disable=SC2012
-scratch_gid="$(ls -nd -- "$scratch/.group" | awk '{ print $4 }')"
+scratch_ids="$(ls -nd -- "$scratch/.group" | awk '{ print $3, $4 }')"
 rm -- "$scratch/.group"
 
 # Publishing moves a file aside before it replaces or removes it, to "$aside", and records what the
