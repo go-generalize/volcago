@@ -11,6 +11,8 @@
 set -euo pipefail
 # cd must resolve relative paths against the current directory only.
 unset CDPATH
+# Paths are compared and sorted as bytes: a locale can collate distinct names as equal.
+export LC_ALL=C
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 # Whether the file system of the checkout ignores case.
