@@ -933,6 +933,13 @@ while IFS= read -r f; do
 		prepared+="$f"$'\t'"$t"$'\n'
 	fi
 done <<<"$changed_files"
+# The whole working tree again, as removing comes next, without the temporary files just prepared:
+# a directive restored in the meantime would still need a file that is about to be removed.
+leftovers+="$tmps"
+if [ "$(fingerprint)" != "$baseline" ]; then
+	echo "gen_samples: the working tree changed during the run; not publishing" >&2
+	exit 1
+fi
 publishing=1
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
