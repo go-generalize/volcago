@@ -49,6 +49,13 @@ jobs:
         # Before regenerating: make gen_samples could recreate an ignored output that the commit lacks.
         run: go test ./generator -run '^TestGolden$' -count=1
 
+      - name: Build the fixtures as committed
+        # Before regenerating: make gen_samples could supply an ignored mock that a test imports.
+        run: |
+          for m in examples generator/testfiles; do
+            (cd "$m" && go vet ./... && go vet -tags=internal ./...) || exit 1
+          done
+
       - name: Ensure samples are generated
         env:
           TZ: Asia/Tokyo
