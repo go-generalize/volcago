@@ -435,7 +435,13 @@ if [ -L "$journal" ] || { [ -e "$journal" ] && { [ ! -f "$journal" ] || [ ! -O "
 fi
 if [ -f "$journal" ]; then
 	while IFS= read -r t; do
-		if leftover "$t"; then leftovers+="$t"$'\n'; fi
+		if leftover "$t"; then
+			leftovers+="$t"$'\n'
+		elif [ -n "$t" ] && { [ -e "$root/$t" ] || [ -L "$root/$t" ]; }; then
+			# Something else at a journaled name, a file cut short within its header for example.
+			echo "gen_samples: $t is named in the journal of an interrupted run, but is not a temporary file that it left; check it and remove it by hand" >&2
+			exit 1
+		fi
 	done <"$journal"
 fi
 
