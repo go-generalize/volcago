@@ -417,14 +417,16 @@ while IFS= read -r p; do
 done < <(printf '%s\n' "$staged_paths"; ancestors <<<"$staged_paths")
 
 # The temporary files of publishing that an interrupted run left, which its journal names. Only
-# those names, which are random, in the modules, and only regular files of this user, reached
-# without a symbolic link. The run leaves them out of what it records and copies, and publishing
-# removes them first, after every check.
+# those names, which are random, in the modules, and only regular files of this user that are empty
+# or start with a generated header, as the temporary files do, reached without a symbolic link. A
+# run that succeeds removes the journal. The run leaves them out of what it records and copies,
+# and publishing removes them first, after every check.
 journal="$git_dir/volcago-gen-samples.tmps"
 # leftover PATH: whether PATH is such a file.
 leftover() {
 	[[ "$1" =~ ^(examples|generator/testfiles)/([^/]+/)*\.gen_samples-tmp\.[A-Za-z0-9]{6}$ ]] &&
-		[[ "/$1/" != */../* ]] && ! (cd "$root" && has_symlink "$1") && [ -f "$root/$1" ] && [ ! -L "$root/$1" ] && [ -O "$root/$1" ]
+		[[ "/$1/" != */../* ]] && ! (cd "$root" && has_symlink "$1") && [ -f "$root/$1" ] && [ ! -L "$root/$1" ] && [ -O "$root/$1" ] &&
+		{ [ ! -s "$root/$1" ] || is_generated "$root/$1"; }
 }
 # Git keeps it, and nothing but a regular file of this user may be there.
 if [ -L "$journal" ] || { [ -e "$journal" ] && { [ ! -f "$journal" ] || [ ! -O "$journal" ]; }; }; then
@@ -923,3 +925,5 @@ while IFS= read -r f; do
 	fi
 done <<<"$new_files"
 publishing=""
+# Every temporary file is in place now, so the journal names none that is left.
+rm -f -- "$journal"
