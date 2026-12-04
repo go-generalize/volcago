@@ -188,14 +188,15 @@ check_flags() {
 	exit 1
 }
 
-# probe_dir DIR: stops unless a file can be created in DIR and removed again. The name is new to
-# this run and is recorded before the file is created, exclusively.
+# probe_dir DIR: stops unless a file of the scratch directory can be linked into DIR and removed
+# again, as publishing does. The name is new to this run and is recorded before it is created.
 probe_dir() {
 	local name="$1/.gen_samples-probe.${scratch##*.}"
 	check_flags "$1"
+	[ -e "$scratch/.probe" ] || : >"$scratch/.probe"
 	printf '%s\n' "$name" >>"$recovery/probes"
-	if ! (set -C && : >"$name") 2>/dev/null || ! rm -f -- "$name" 2>/dev/null || [ -e "$name" ]; then
-		echo "gen_samples: cannot create and remove files in $1; not publishing" >&2
+	if ! ln -- "$scratch/.probe" "$name" 2>/dev/null || ! rm -f -- "$name" 2>/dev/null || [ -e "$name" ]; then
+		echo "gen_samples: cannot link files from $scratch into $1 and remove them; not publishing" >&2
 		exit 1
 	fi
 }
@@ -371,7 +372,6 @@ on_exit() {
 	local status=$?
 	set +e
 	[ -n "${scratch-}" ] && rm -rf -- "$scratch"
-	[ -n "${probe-}" ] && rm -f -- "$probe"
 	# Only the run that holds the lock and checked the recovery directory.
 	[ -n "${probes_checked-}" ] && remove_probes
 	[ -n "$stage" ] && rm -rf -- "$stage"
@@ -821,27 +821,14 @@ while IFS= read -r f; do
 		if [ -e "$f" ]; then check_group "$f"; fi
 	fi
 	# Publishing creates files with hard links from the scratch directory. Try one in each
-	# directory, as a file system can refuse them even on the same device.
+	# directory, as a file system can refuse them even on the same device, for example when the
+	# directory gives its files another project (ext4, XFS).
 	if ! grep -qxF -- "$p" <<<"${probed-}"; then
-		# The name is new to this run and is recorded before the file is created, exclusively.
-		name="$p/.gen_samples-probe.${scratch##*.}"
-		check_flags "$p"
-		printf '%s\n' "$name" >>"$recovery/probes"
-		if ! (set -C && : >"$name") 2>/dev/null; then
-			echo "gen_samples: cannot create $name; not publishing" >&2
-			exit 1
-		fi
-		probe="$name"
-		if ! ln -- "$probe" "$scratch/.probe" 2>/dev/null; then
-			echo "gen_samples: cannot create hard links in $p; not publishing" >&2
-			exit 1
-		fi
-		rm -f -- "$probe" "$scratch/.probe"
-		probe=""
+		probe_dir "$p"
 		probed="${probed-}$p"$'\n'
 	fi
 	# The directories that publishing creates there take its default access control list, if
-	# any. Try one.
+	# any, and its project. Try one, with a link into it.
 	if [ "$p" != "$(dirname -- "$f")" ] && ! grep -qxF -- "$p" <<<"${probed_dirs-}"; then
 		name="$p/.gen_samples-probe.${scratch##*.}.d"
 		printf '%s\n' "$name" >>"$recovery/probes"
