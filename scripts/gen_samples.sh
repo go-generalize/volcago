@@ -563,6 +563,11 @@ while IFS= read -r f; do
 		echo "gen_samples: $f exists and is not a generated file; not publishing" >&2
 		exit 1
 	fi
+	# A file under another spelling is removed before the new one is written, and its mode with it.
+	if [ -n "$ignores_case" ] && [ -f "$f" ] && [ "$(actual_path "$f")" != "$f" ]; then
+		echo "gen_samples: $f exists as $(actual_path "$f"); rename it first" >&2
+		exit 1
+	fi
 	# The new file belongs to this user and takes the mode of the old one, which then applies to
 	# this user as the owner: a file of another user could become unreadable.
 	if [ -f "$f" ] && [ ! -O "$f" ]; then
