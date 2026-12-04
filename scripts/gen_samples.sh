@@ -261,11 +261,23 @@ check_acl() {
 		fi
 		return 0
 	fi
-	# GNU ls marks a file that has an access control list, or other extended attributes that
-	# publishing would not keep, with a + after the mode.
+	# GNU ls marks a file that has an access control list with a + after the mode.
 	if ! out="$(ls -ld -- "$1")" || [[ "${out%% *}" == *+ ]]; then
-		echo "gen_samples: $1 has an access control list or extended attributes, or it cannot be read; remove them to publish" >&2
+		echo "gen_samples: $1 has an access control list, or it cannot be read; remove it (setfacl -b) to publish" >&2
 		exit 1
+	fi
+	# A directory that publishing removes loses its extended attributes, which ls does not show.
+	# The security label is the system's, not the directory's own.
+	if [ -n "${2-}" ]; then
+		if ! command -v getfattr >/dev/null; then
+			echo "gen_samples: $1 is in the way of an output, and without getfattr (attr) this run cannot check its extended attributes; move it away first" >&2
+			exit 1
+		fi
+		if ! out="$(getfattr --absolute-names -d -m - -- "$1")" ||
+			grep -vE '^(#|$|security\.selinux=)' <<<"$out" | grep -q .; then
+			echo "gen_samples: $1 has extended attributes, or they cannot be read; remove them to publish" >&2
+			exit 1
+		fi
 	fi
 }
 
@@ -884,7 +896,17 @@ removal_order="$(
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	mkdir -p "$scratch/$(dirname -- "$f")"
-	cp -- "$stage/$f" "$scratch/$f"
+	if [ "$(uname -s)" != Darwin ] && [ -f "$f" ] && [ ! -L "$f" ] &&
+		{ [ -z "$ignores_case" ] || [ "$(actual_path "$f")" = "$f" ]; }; then
+		# On Linux the new file takes the extended attributes of the one it replaces, which
+		# ls does not show: a copy of it that keeps them, with the new bytes written into it.
+		if ! cp --preserve=xattr -- "$f" "$scratch/$f" || ! cat -- "$stage/$f" >"$scratch/$f"; then
+			echo "gen_samples: cannot prepare $f with the extended attributes of the file there; not publishing" >&2
+			exit 1
+		fi
+	else
+		cp -- "$stage/$f" "$scratch/$f"
+	fi
 	# Only a file keeps its mode, not a directory that a file replaces. A file that an
 	# interrupted run moved aside left its mode.
 	mode="$(awk -F '\t' -v p="$f" '$2 == p { m = $1 } END { print m }' "$recovery/modes" 2>/dev/null)" || mode=
