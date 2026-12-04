@@ -43,6 +43,7 @@ const commandName = "volcago"
 var goldenRoots = []string{"testfiles", examplesRoot}
 
 // goldenPlatforms are the platforms that must render the same files as the one that runs the test.
+// scripts/gen_samples.sh regenerates only on the Linux and macOS ones; keep the two lists together.
 var goldenPlatforms = []string{"linux/amd64", "linux/arm64", "linux/386", "darwin/amd64", "darwin/arm64", "windows/amd64"}
 
 // examplesRoot holds the examples, which do not commit their mocks.
