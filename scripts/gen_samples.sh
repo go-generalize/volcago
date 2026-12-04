@@ -255,9 +255,12 @@ check_tree() {
 check_acl() {
 	local out
 	if [ "$(uname -s)" = Darwin ]; then
-		# ls -lde prints each entry of the list on a line of its own, after the line of the file.
-		if ! out="$(ls -lde -- "$1")" || [ "$(wc -l <<<"$out")" -ne 1 ]; then
-			echo "gen_samples: $1 has an access control list, or it cannot be read; remove it (chmod -N) to publish" >&2
+		# ls -lde prints each entry of the list on a line of its own, after the line of the file,
+		# and marks a file with extended attributes, which publishing would not keep either, with
+		# an @ after the mode. A directory stays, with its attributes.
+		if ! out="$(ls -lde -- "$1")" || [ "$(wc -l <<<"$out")" -ne 1 ] ||
+			{ [ -f "$1" ] && [[ "${out%% *}" == *@ ]]; }; then
+			echo "gen_samples: $1 has an access control list or extended attributes, or it cannot be read; remove them (chmod -N, xattr -c) to publish" >&2
 			exit 1
 		fi
 		return 0
