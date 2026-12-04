@@ -280,23 +280,27 @@ check_layout() {
 }
 check_layout "$root"
 
-# A file system mounted under the modules, a bind mount of the same one included, holds files of
-# another tree, which the script would remove as stale. Linux lists the mount points in
-# /proc/self/mountinfo, with octal escapes; macOS has mount.
-mount_points() {
-	local mp
-	if [ -r /proc/self/mountinfo ]; then
-		while read -r _ _ _ _ mp _; do printf '%b\n' "$mp"; done </proc/self/mountinfo
-	else
-		mount | sed -n 's/^.* on \(.*\) (.*$/\1/p'
-	fi
-}
+# A file system mounted under the modules holds files of another tree, which the script would
+# remove as stale. find -xdev does not enter one, so it finds fewer files. A bind mount of the same
+# file system is only in the mount table, which Linux has in /proc/self/mountinfo, with octal
+# escapes; macOS has no bind mounts.
 physical_root="$(cd "$root" && pwd -P)"
-mounts="$(mount_points)"
 for m in "${modules[@]}"; do
-	bad="$(awk -v p="$physical_root/$m" '$0 == p || index($0, p "/") == 1 { print; exit }' <<<"$mounts")"
+	p="$physical_root/$m"
+	if ! all="$(find "$p" | wc -l)" || ! here="$(find "$p" -xdev | wc -l)"; then
+		echo "gen_samples: cannot list $m" >&2
+		exit 1
+	fi
+	bad=""
+	[ "$all" = "$here" ] || bad="another file system"
+	if [ -z "$bad" ] && [ -r /proc/self/mountinfo ]; then
+		while read -r _ _ _ _ mp _; do
+			mp="$(printf '%b' "$mp")"
+			case "$mp" in "$p" | "$p"/*) bad="$mp" && break ;; esac
+		done </proc/self/mountinfo
+	fi
 	if [ -n "$bad" ]; then
-		echo "gen_samples: $bad is a mount point under $m, which this script does not support; unmount it first" >&2
+		echo "gen_samples: $m has a mount point ($bad), which this script does not support; unmount it first" >&2
 		exit 1
 	fi
 done
