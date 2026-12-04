@@ -245,14 +245,42 @@ check_tree() {
 	done <<<"$entries"
 }
 
-# check_acl PATH: on macOS, stops if PATH has an access control list. One can deny removing or
-# renaming a file that the permission bits and the probes here allow.
+# check_acl PATH: stops if PATH has an access control list. One can deny removing or renaming a
+# file that the permission bits and the probes here allow, and publishing would not keep a list
+# on a file or apply a directory's default list to the files it creates.
 check_acl() {
 	local out
-	[ "$(uname -s)" = Darwin ] || return 0
-	# ls -lde prints each entry of the list on a line of its own, after the line of the file.
-	if ! out="$(ls -lde -- "$1")" || [ "$(wc -l <<<"$out")" -ne 1 ]; then
-		echo "gen_samples: $1 has an access control list, or it cannot be read; remove it (chmod -N) to publish" >&2
+	if [ "$(uname -s)" = Darwin ]; then
+		# ls -lde prints each entry of the list on a line of its own, after the line of the file.
+		if ! out="$(ls -lde -- "$1")" || [ "$(wc -l <<<"$out")" -ne 1 ]; then
+			echo "gen_samples: $1 has an access control list, or it cannot be read; remove it (chmod -N) to publish" >&2
+			exit 1
+		fi
+		return 0
+	fi
+	# GNU ls marks a file that has an access control list with a + after the mode.
+	if ! out="$(ls -ld -- "$1")" || [[ "${out%% *}" == *+ ]]; then
+		echo "gen_samples: $1 has an access control list, or it cannot be read; remove it (setfacl -b) to publish" >&2
+		exit 1
+	fi
+}
+
+# check_group PATH: stops if publishing would give PATH, a file, another group, or would not give
+# the files that it creates in PATH, a directory, the group that the directory gives them. The
+# files come from the scratch directory, with its group.
+check_group() {
+	local gid
+	# stat takes different options on Linux and macOS; ls -n prints the group as a number on both.
+	# shellcheck disable=SC2012
+	gid="$(ls -nd -- "$1" | awk '{ print $4 }')" || exit 1
+	[ "$gid" != "$scratch_gid" ] || return 0
+	if [ -f "$1" ]; then
+		echo "gen_samples: $1 belongs to another group than the files this run creates; not publishing" >&2
+		exit 1
+	fi
+	# On macOS a new file takes the group of its directory; elsewhere only under the setgid bit.
+	if [ -d "$1" ] && { [ "$(uname -s)" = Darwin ] || [ -g "$1" ]; }; then
+		echo "gen_samples: $1 gives the files created in it its group, which publishing does not; not publishing" >&2
 		exit 1
 	fi
 }
@@ -359,6 +387,11 @@ done < <(printf '%s\n' "$staged_paths"; ancestors <<<"$staged_paths")
 # Publishing prepares every file in a directory of its own, in the worktree so that it is on the
 # same file system as the targets, then moves it into place.
 scratch="$(mktemp -d "$root/.gen_samples.tmp.XXXXXX")"
+# The group of the files that this run publishes.
+: >"$scratch/.group"
+# shellcheck disable=SC2012
+scratch_gid="$(ls -nd -- "$scratch/.group" | awk '{ print $4 }')"
+rm -- "$scratch/.group"
 
 # Publishing moves a file aside before it replaces or removes it, to "$aside", and records what the
 # file should hold. A file left there by an interrupted run is removed only if it holds that.
@@ -653,6 +686,11 @@ while IFS= read -r f; do
 	fi
 	check_acl "$p"
 	if [ -e "$f" ]; then check_acl "$f"; fi
+	# A file that is only removed keeps no group.
+	if grep -qxF -- "$f" <<<"$new_files"; then
+		check_group "$p"
+		if [ -e "$f" ]; then check_group "$f"; fi
+	fi
 	# Publishing creates files with hard links from the scratch directory. Try one in each
 	# directory, as a file system can refuse them even on the same device.
 	if ! grep -qxF -- "$p" <<<"${probed-}"; then
