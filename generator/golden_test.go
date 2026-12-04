@@ -42,6 +42,9 @@ const commandName = "volcago"
 // goldenRoots hold the go:generate directives that are the source of truth for the generated files.
 var goldenRoots = []string{"testfiles", examplesRoot}
 
+// goldenPlatforms are the platforms that must render the same files as the one that runs the test.
+var goldenPlatforms = []string{"linux/amd64", "linux/386", "darwin/arm64", "windows/amd64"}
+
 // examplesRoot holds the examples, which do not commit their mocks.
 const examplesRoot = "../examples"
 
@@ -129,6 +132,35 @@ func TestGolden(t *testing.T) {
 			rendered[path] = f.Content
 			writers[path] = d.pos
 		}
+	}
+
+	// The generator expands the fields of imported types, which can differ between platforms,
+	// syscall.Stat_t for example. Every platform must render the same files.
+	t.Run("platforms", func(t *testing.T) {
+		for _, platform := range goldenPlatforms {
+			goos, goarch, _ := strings.Cut(platform, "/")
+			t.Setenv("GOOS", goos)
+			t.Setenv("GOARCH", goarch)
+			for i := range directives {
+				d := &directives[i]
+				files, err := renderDirective(t, d)
+				if err != nil {
+					t.Fatalf("%s for %s: %+v", d.pos, platform, err)
+				}
+				for _, f := range files {
+					path := f.Path
+					if !filepath.IsAbs(path) {
+						path = filepath.Join(d.dir, path)
+					}
+					if want, ok := rendered[filepath.Clean(path)]; !ok || !bytes.Equal(f.Content, want) {
+						t.Errorf("%s renders %s differently for %s", d.pos, path, platform)
+					}
+				}
+			}
+		}
+	})
+	if t.Failed() {
+		return
 	}
 
 	paths := make([]string, 0, len(rendered))
