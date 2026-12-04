@@ -170,6 +170,24 @@ probe_dir() {
 	fi
 }
 
+# actual_path PATH: the existing PATH, relative to the current directory, spelled as its entries
+# are on disk. A file system that ignores case finds a path under another spelling.
+actual_path() {
+	local out="" c m
+	local -a cs
+	IFS=/ read -r -a cs <<<"$1"
+	for c in "${cs[@]}"; do
+		if ls -a -- "${out:-.}" | grep -qxF -- "$c"; then
+			m="$c"
+		else
+			m="$(ls -a -- "${out:-.}" | grep -ixF -- "$c" | head -n 1)" || m=
+			[ -n "$m" ] || m="$c"
+		fi
+		out="${out:+$out/}$m"
+	done
+	printf '%s\n' "$out"
+}
+
 # check_tree DIR: stops unless publishing can remove the directory DIR: it holds only directories
 # and files that are removed, and each directory can be removed.
 check_tree() {
@@ -456,7 +474,7 @@ while IFS= read -r f; do
 	fi
 	# A directory at the path of a new file goes away if it holds only files that are removed.
 	if [ -d "$f" ] && [ ! -L "$f" ]; then
-		check_tree "$f"
+		check_tree "$(actual_path "$f")"
 	elif [ -e "$f" ] && { [ ! -f "$f" ] || ! is_generated "$f"; }; then
 		echo "gen_samples: $f exists and is not a generated file; not publishing" >&2
 		exit 1
@@ -465,7 +483,8 @@ while IFS= read -r f; do
 	# halfway, unless it is a generated file that is removed before anything is written.
 	p="$(dirname -- "$f")"
 	while [ "$p" != "." ]; do
-		if { [ -e "$p" ] || [ -L "$p" ]; } && [ ! -d "$p" ] && ! grep -qxF -- "$p" <<<"$removed_files"; then
+		if { [ -e "$p" ] || [ -L "$p" ]; } && [ ! -d "$p" ] &&
+			! grep -qxF -- "$(actual_path "$p")" <<<"$removed_files"; then
 			echo "gen_samples: $p is in the way of $f; not publishing" >&2
 			exit 1
 		fi
@@ -498,7 +517,7 @@ while IFS= read -r f; do
 	# Publishing changes the directory that holds the path, or creates it in the nearest one that
 	# exists.
 	p="$(dirname -- "$f")"
-	while [ ! -e "$p" ] || { [ ! -d "$p" ] && grep -qxF -- "$p" <<<"$removed_files"; }; do
+	while [ ! -e "$p" ] || { [ ! -d "$p" ] && grep -qxF -- "$(actual_path "$p")" <<<"$removed_files"; }; do
 		p="$(dirname -- "$p")"
 	done
 	if [ ! -w "$p" ] || [ ! -x "$p" ]; then
@@ -636,7 +655,9 @@ while IFS= read -r f; do
 	# Only a file keeps its mode, not a directory that a file replaces. A file that an
 	# interrupted run moved aside left its mode.
 	mode="$(awk -F '\t' -v p="$f" '$2 == p { m = $1 } END { print m }' "$recovery/modes" 2>/dev/null)" || mode=
-	if [ -f "$f" ] && [ ! -L "$f" ]; then
+	# A file under another spelling is removed before the new one is written, as by an
+	# interrupted run, so the new one does not take its mode either.
+	if [ -f "$f" ] && [ ! -L "$f" ] && [ "$(actual_path "$f")" = "$f" ]; then
 		chmod "$(file_mode "$f")" "$scratch/$f"
 	elif [ ! -e "$f" ] && [[ "$mode" =~ ^[0-7]{3,4}$ ]]; then
 		chmod "$mode" "$scratch/$f"
