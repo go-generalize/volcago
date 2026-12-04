@@ -379,6 +379,8 @@ cd "$root"
 
 # GOFLAGS from the environment could change what go test and go generate do, -n for example.
 export GOFLAGS=-mod=readonly
+# A go.work file from the environment or a parent directory would load modules from elsewhere.
+export GOWORK=off
 
 # golden ARGS: runs TestGolden in the current directory and fails unless it ran and passed.
 golden() {
@@ -423,6 +425,22 @@ done <<<"$baseline_inputs"
 # Regenerate in the copy, with the tools of the copy.
 cd "$stage"
 export PATH="$stage/bin:$PATH"
+
+# A local replacement outside the copy would load packages from the live checkout or elsewhere.
+for m in "${modules[@]}"; do
+	if ! replaced="$(cd "$stage/$m" && go list -m -e -f '{{with .Replace}}{{if not .Version}}{{.Path}}{{end}}{{end}}' all)"; then
+		echo "gen_samples: cannot list the modules of $m" >&2
+		exit 1
+	fi
+	while IFS= read -r r; do
+		[ -n "$r" ] || continue
+		case "$r" in /*) d="$r" ;; *) d="$stage/$m/$r" ;; esac
+		if ! d="$(cd "$d" 2>/dev/null && pwd -P)" || { [ "$d" != "$stage" ] && [ "${d#"$stage"/}" = "$d" ]; }; then
+			echo "gen_samples: $m replaces a module with $r, outside the fixtures; not publishing" >&2
+			exit 1
+		fi
+	done <<<"$replaced"
+done
 
 # Regeneration reads the inputs only, without the generated files, so that what an earlier or an
 # interrupted run published never decides what this run writes. A fixture package must therefore
