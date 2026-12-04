@@ -330,12 +330,31 @@ for m in "${modules[@]}"; do
 		echo "gen_samples: $m has files that the sparse checkout leaves out; check them out first" >&2
 		exit 1
 	fi
+	# The copy to staging follows symbolic links, so a linked directory or file would be staged as
+	# ordinary ones that the checkout does not have.
+	if [ -n "$(find "$root/$m" -type l -print -quit)" ]; then
+		echo "gen_samples: $m holds a symbolic link; replace it with what it points to first" >&2
+		exit 1
+	fi
 	# Git lists another checkout inside as one entry, so its files would not be copied to staging.
 	if [ -n "$(find "$root/$m" -mindepth 1 -name .git -print -quit)" ]; then
 		echo "gen_samples: $m holds another Git checkout or a submodule; move it away first" >&2
 		exit 1
 	fi
 done
+
+# The same holds for every other file that is staged, and for the directories that hold it; Git
+# lists the files below a linked directory from its index.
+if ! staged_paths="$(git -C "$root" ls-files --cached --others --exclude-standard)"; then
+	echo "gen_samples: cannot list the files of the worktree" >&2
+	exit 1
+fi
+while IFS= read -r p; do
+	if [ -n "$p" ] && [ -L "$root/$p" ]; then
+		echo "gen_samples: $p is a symbolic link; replace it with what it points to first" >&2
+		exit 1
+	fi
+done < <(printf '%s\n' "$staged_paths"; ancestors <<<"$staged_paths")
 
 # Publishing prepares every file in a directory of its own, in the worktree so that it is on the
 # same file system as the targets, then moves it into place.
