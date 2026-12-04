@@ -1,2 +1,4 @@
-# Generated files are compared byte for byte by TestGolden.
+# Generated files are compared byte for byte by TestGolden, mocks under any name included.
 *_gen.go text eol=lf
+examples/**/*.go text eol=lf
+generator/testfiles/**/*.go text eol=lf
