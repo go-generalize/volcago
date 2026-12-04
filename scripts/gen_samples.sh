@@ -391,6 +391,17 @@ if ! command -v flock >/dev/null; then
 	echo "gen_samples: flock is required (util-linux; on macOS: brew install flock)" >&2
 	exit 1
 fi
+# Staging lists its inputs to tar with --null, which GNU tar and bsdtar take, and on Linux
+# publishing copies extended attributes with cp --preserve=xattr (GNU coreutils). BusyBox has
+# neither.
+if ! tar --null -T /dev/null -cf /dev/null 2>/dev/null; then
+	echo "gen_samples: tar must take --null -T (GNU tar or bsdtar)" >&2
+	exit 1
+fi
+if [ "$(uname -s)" != Darwin ] && ! cp --help 2>&1 | grep -q -- '--preserve'; then
+	echo "gen_samples: cp must take --preserve=xattr (GNU coreutils)" >&2
+	exit 1
+fi
 git_dir="$(git -C "$root" rev-parse --path-format=absolute --git-dir)"
 exec 9>>"$git_dir/volcago-gen-samples.lock"
 if ! flock -n 9; then
@@ -631,6 +642,7 @@ done
 # The CLI that the directives run is built from the copy, so that it and TestGolden use the same
 # sources.
 go build -buildvcs=false -o "$stage/bin/volcago" ./cmd/volcago
+go build -buildvcs=false -o "$stage/bin/rename" ./internal/rename
 if [ "$(uname -s)" != Darwin ]; then
 	go build -buildvcs=false -o "$stage/bin/xattrs" ./internal/xattrs
 fi
@@ -852,8 +864,8 @@ while IFS= read -r f; do
 		echo "gen_samples: $f is on another file system than $scratch; not publishing" >&2
 		exit 1
 	fi
-	# A file there is moved aside first, with a hard link into the recovery directory. Trying one
-	# shows that it is not immutable or append-only and that the recovery directory takes it, and
+	# A file there is moved aside first, renamed into the recovery directory. A hard link there
+	# shows that it is not immutable or append-only and that the rename can work, and
 	# in a sticky directory, this user must own the file or the directory.
 	if [ -f "$f" ] && [ ! -L "$f" ]; then
 		if [ -k "$(dirname -- "$f")" ] && [ ! -O "$f" ] && [ ! -O "$(dirname -- "$f")" ]; then
@@ -914,9 +926,8 @@ displace() {
 	want="$(awk -F '\t' -v p="$f" '$1 == p { print $2 }' <<<"$baseline")"
 	record sum "$want"
 	record path "$f"
-	# A link and a removal, where mv could fall back to a copy that an interruption cuts short.
-	ln -- "$f" "$aside"
-	rm -f -- "$f"
+	# One rename, where mv could fall back to a copy that an interruption cuts short.
+	"$stage/bin/rename" "$f" "$aside"
 	# A file whose replacement took its mode and attributes must still have them.
 	meta="$(awk -F '\t' -v p="$f" '$1 == p { print $2 }' <<<"$prepared_meta")"
 	if [ ! -L "$aside" ] && [ -f "$aside" ] && [ "$(cksum <"$aside")" = "$want" ] &&
