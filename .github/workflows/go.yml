@@ -157,7 +157,9 @@ jobs:
 
   api-compat:
     # The Go API of the root module (cmd, generator, pkg) and the generated API must stay compatible
-    # within v1. Both are compared with the latest release. The CLI flags are not checked.
+    # within v1. gorelease compares the root module with the latest release; scripts/api_compat.sh
+    # compares the generated API, and the package names, with every release from v1.13.1 on. The
+    # CLI flags are not checked.
     runs-on: ubuntu-latest
 
     steps:
@@ -175,5 +177,5 @@ jobs:
         # golang.org/x/exp has no tags; the pseudo-version pins a commit of 2026-11-13.
         run: go run golang.org/x/exp/cmd/gorelease@v0.0.0-20261113113407-e3970619a1a4
 
-      - name: Check the generated API against the latest release
+      - name: Check the generated API and the package names against the releases
         run: scripts/api_compat.sh
