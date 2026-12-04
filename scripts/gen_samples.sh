@@ -348,9 +348,10 @@ check_layout() {
 		# be planned as removed. Any case, as a file system that ignores case finds go.mod as GO.MOD.
 		# Go would build a vendor directory in vendor mode, which the checks of this run skip. Git
 		# lists another checkout inside as one entry, so its files would not be copied to staging.
-		bad="$(find "$base/$m" -mindepth 1 \( \( -iname go.mod ! -ipath "$base/$m/go.mod" \) -o -iname vendor -o -iname .git \) -print -quit)"
+		# From the module, as -ipath takes a pattern, and the path of the checkout may have brackets.
+		bad="$(cd "$base/$m" && find . -mindepth 1 \( \( -iname go.mod ! -ipath ./go.mod \) -o -iname vendor -o -iname .git \) -print -quit)"
 		if [ -n "$bad" ]; then
-			echo "gen_samples: ${bad#"$base/"} is a nested module, a vendor directory or a Git checkout, which this script does not support; move it away first" >&2
+			echo "gen_samples: $m/${bad#./} is a nested module, a vendor directory or a Git checkout, which this script does not support; move it away first" >&2
 			exit 1
 		fi
 	done
@@ -529,12 +530,14 @@ export PATH="$stage/bin:$PATH"
 
 # A symbolic link in the copy, a go.mod or a file of a replacement module for example, would let
 # go read the live checkout or anything else.
-if ! links="$(find "$stage" -path "$stage/bin" -prune -o -type l -print)"; then
+# From the copy, as -path takes a pattern, and TMPDIR may have brackets.
+if ! links="$(find . -path ./bin -prune -o -type l -print)"; then
 	echo "gen_samples: cannot scan the staging copy" >&2
 	exit 1
 fi
 if [ -n "$links" ]; then
-	echo "gen_samples: ${links%%$'\n'*} is a symbolic link; replace it with a file first" >&2
+	links="${links%%$'\n'*}"
+	echo "gen_samples: ${links#./} is a symbolic link; replace it with a file first" >&2
 	exit 1
 fi
 
