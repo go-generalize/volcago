@@ -263,7 +263,7 @@ func TestGolden(t *testing.T) {
 	}
 
 	if !t.Failed() {
-		compareMocks(t, roots[slices.Index(goldenRoots, examplesRoot)], mocks, binDir)
+		compareMocks(t, roots, roots[slices.Index(goldenRoots, examplesRoot)], mocks, binDir)
 	}
 }
 
@@ -272,7 +272,7 @@ func TestGolden(t *testing.T) {
 // and compares it with the file. The examples do not commit their mocks, so one that is missing
 // there is not compared. Elsewhere a missing mock fails with -require-mocks; without it, it is not
 // compared, for make gen_samples, which checks before it writes the mocks.
-func compareMocks(t *testing.T, examples string, mocks map[string]mockRun, binDir string) {
+func compareMocks(t *testing.T, roots []string, examples string, mocks map[string]mockRun, binDir string) {
 	t.Helper()
 
 	var existing []string
@@ -306,7 +306,7 @@ func compareMocks(t *testing.T, examples string, mocks map[string]mockRun, binDi
 	// it does in the checkout. bin holds the tools, and .git is not read.
 	root := filepath.Dir(binDir)
 	dst := t.TempDir()
-	if err := copyTree(root, dst, filepath.Join(root, ".git"), binDir); err != nil {
+	if err := copyTree(root, dst, roots, filepath.Join(root, ".git"), binDir); err != nil {
 		t.Fatalf("failed to copy %s: %+v", root, err)
 	}
 	for _, path := range existing {
@@ -343,7 +343,9 @@ func compareMocks(t *testing.T, examples string, mocks map[string]mockRun, binDi
 }
 
 // copyTree copies the directories and regular files below src to dst, except the paths in skip.
-func copyTree(src, dst string, skip ...string) error {
+// Other files fail inside roots, the fixtures, and are left out elsewhere: neither Go nor mockgen
+// reads them.
+func copyTree(src, dst string, roots []string, skip ...string) error {
 	return filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -370,8 +372,10 @@ func copyTree(src, dst string, skip ...string) error {
 			}
 
 			return os.WriteFile(target, b, 0o644)
-		default:
+		case insideAny(path, roots):
 			return fmt.Errorf("%s is not a regular file or a directory", path)
+		default:
+			return nil
 		}
 	})
 }
