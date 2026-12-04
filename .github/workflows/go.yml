@@ -175,9 +175,10 @@ jobs:
 
       - name: Check the Go API against the latest release
         # golang.org/x/exp has no tags; the pseudo-version pins a commit of 2026-11-13. The base is
-        # given, so a changed module path cannot make gorelease treat the module as new.
+        # given, so a changed module path cannot make gorelease treat the module as new. A tag on
+        # the commit under test is not a base.
         run: |
-          base="$(git tag --list 'v1.*' | grep -E '^v1\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+          base="$(git tag --list 'v1.*' --no-contains HEAD | grep -E '^v1\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
           test -n "$base"
           go run golang.org/x/exp/cmd/gorelease@v0.0.0-20261113113407-e3970619a1a4 -base="$base"
 
