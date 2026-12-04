@@ -101,7 +101,10 @@ fingerprint() {
 		if [ -n "$ignores_case" ] && in_modules "$f" && [ -e "$f" ]; then
 			f="$(actual_path "$f")" || exit 1
 		fi
-		if [ -f "$f" ]; then
+		if [ -L "$f" ]; then
+			# A symbolic link that replaced a file after the copy, to the same bytes or not.
+			printf '%s\tsymlink\tinput\n' "$f"
+		elif [ -f "$f" ]; then
 			sum="$(cksum <"$f")" || exit 1
 			# The templates start with the volcago header too, and they are inputs.
 			if in_modules "$f" && is_generated "$f"; then
@@ -156,51 +159,6 @@ has_symlink() {
 	return 1
 }
 
-# link_exact SOURCE TARGET: creates TARGET as a hard link to SOURCE. It fails if anything exists
-# at TARGET, also a directory, into which ln would put the link.
-link_exact() {
-	local inner
-	ln -- "$1" "$2" 2>/dev/null || return 1
-	if [ ! -d "$2" ] && [ "$2" -ef "$1" ]; then
-		return 0
-	fi
-	inner="$2/$(basename -- "$1")"
-	if [ "$inner" -ef "$1" ]; then
-		rm -f -- "$inner"
-	fi
-	return 1
-}
-
-# check_flags DIR: stops if DIR is append-only or immutable, where a probe could be created but
-# not removed, and publishing could not move or remove files. On Linux internal/xattrs reads the
-# flags, as lsattr may be missing; on macOS ls -O prints them.
-check_flags() {
-	local out
-	if [ "$(uname -s)" = Darwin ]; then
-		# shellcheck disable=SC2012
-		out="$(ls -ldO -- "$1" | awk '{ print $5 }')" || exit 1
-		[[ ",$out," =~ ,(uappnd|sappnd|uchg|schg), ]] || return 0
-	else
-		out="$("$stage/bin/xattrs" -flags "$1")" || exit 1
-		[ -n "$out" ] || return 0
-	fi
-	echo "gen_samples: $1 is append-only or immutable; clear that (chattr -a -i, or chflags nouappnd,nouchg) to publish" >&2
-	exit 1
-}
-
-# probe_dir DIR: stops unless a file of the scratch directory can be linked into DIR and removed
-# again, as publishing does. The name is new to this run and is recorded before it is created.
-probe_dir() {
-	local name="$1/.gen_samples-probe.${scratch##*.}"
-	check_flags "$1"
-	[ -e "$scratch/.probe" ] || : >"$scratch/.probe"
-	printf '%s\n' "$name" >>"$recovery/probes"
-	if ! ln -- "$scratch/.probe" "$name" 2>/dev/null || ! rm -f -- "$name" 2>/dev/null || [ -e "$name" ]; then
-		echo "gen_samples: cannot link files from $scratch into $1 and remove them; not publishing" >&2
-		exit 1
-	fi
-}
-
 # spelling DIR NAME: the entry of DIR named NAME, or else the first one that differs only in case,
 # or nothing. The whole listing is read first, so that a match cannot cut it short.
 spelling() {
@@ -229,170 +187,15 @@ actual_path() {
 	printf '%s\n' "$out"
 }
 
-# check_tree DIR: stops unless publishing can remove the directory DIR: it holds only directories
-# and files that are removed, and each directory can be removed.
-check_tree() {
-	local entries g
-	if ! entries="$(find "$1" -print0 | tr '\0' '\n')"; then
-		echo "gen_samples: cannot read the directory $1; not publishing" >&2
-		exit 1
-	fi
-	while IFS= read -r g; do
-		if [ -d "$g" ] && [ ! -L "$g" ]; then
-			# Removing the directory needs its parent writable and searchable, and in a sticky
-			# parent, this user must own the directory or the parent.
-			if [ ! -w "$(dirname -- "$g")" ] || [ ! -x "$(dirname -- "$g")" ] || [ ! -x "$g" ] ||
-				{ [ -k "$(dirname -- "$g")" ] && [ ! -O "$g" ] && [ ! -O "$(dirname -- "$g")" ]; }; then
-				echo "gen_samples: $g cannot be removed; not publishing" >&2
-				exit 1
-			fi
-			# A mount point cannot be removed, a bind mount on the same device included.
-			if { command -v mountpoint >/dev/null && mountpoint -q -- "$g"; } ||
-				[ "$(device "$g")" != "$(device "$(dirname -- "$g")")" ]; then
-				echo "gen_samples: $g is a mount point; not publishing" >&2
-				exit 1
-			fi
-			# An immutable or append-only directory cannot have entries added or removed, nor
-			# be removed.
-			probe_dir "$g"
-			check_acl "$g" removed
-		elif ! grep -qxF -- "$g" <<<"$removed_files"; then
-			echo "gen_samples: $1 is a directory with other files; not publishing" >&2
-			exit 1
-		fi
-	done <<<"$entries"
-}
-
-# check_acl PATH [removed]: stops if PATH has an access control list. One can deny removing or
-# renaming a file that the permission bits and the probes here allow, and publishing would not
-# keep a list on a file or apply a directory's default list to the files it creates.
-check_acl() {
-	local out
-	if [ "$(uname -s)" = Darwin ]; then
-		# ls -lde prints each entry of the list on a line of its own, after the line of the file,
-		# and marks a file with extended attributes, which publishing would not keep either, with
-		# an @ after the mode. A directory that publishing keeps stays with its attributes; one
-		# that it removes, the second argument says so, loses them.
-		if ! out="$(ls -lde -- "$1")" || [ "$(wc -l <<<"$out")" -ne 1 ] ||
-			{ { [ -f "$1" ] || [ -n "${2-}" ]; } && [[ "${out%% *}" == *@ ]]; }; then
-			echo "gen_samples: $1 has an access control list or extended attributes, or it cannot be read; remove them (chmod -N, xattr -c) to publish" >&2
-			exit 1
-		fi
-		return 0
-	fi
-	# GNU ls marks a file that has an access control list with a + after the mode.
-	if ! out="$(ls -ld -- "$1")" || [[ "${out%% *}" == *+ ]]; then
-		echo "gen_samples: $1 has an access control list, or it cannot be read; remove it (setfacl -b) to publish" >&2
-		exit 1
-	fi
-	# A directory that publishing removes loses its extended attributes, which ls does not show.
-	# internal/xattrs lists them, without the security label, which is the system's.
-	if [ -n "${2-}" ] && { ! out="$("$stage/bin/xattrs" "$1")" || [ -n "$out" ]; }; then
-		echo "gen_samples: $1 has extended attributes, or they cannot be read; remove them to publish" >&2
-		exit 1
-	fi
-}
-
-# check_label DIR: on Linux, stops if DIR has another security label (SELinux) than the scratch
-# directory. A new file there would take the label of DIR, and the file that publishing links in
-# has the one of the scratch directory. ls -Z prints the label first, or ? without one.
-check_label() {
-	[ "$(uname -s)" != Darwin ] || return 0
-	# shellcheck disable=SC2012
-	if [ "$(ls -Zd -- "$1" | awk '{ print $1 }')" != "$(ls -Zd -- "$scratch" | awk '{ print $1 }')" ]; then
-		echo "gen_samples: $1 has another security label than the files this run creates; not publishing" >&2
-		exit 1
-	fi
-}
-
-# probe_group DIR: stops unless a file created in DIR gets the group of the files that this run
-# publishes there, which come from the scratch directory with its group. The group a new file
-# gets depends on the setgid bit, the system and the mount, so a probe file shows it.
-probe_group() {
-	local name="$1/.gen_samples-probe.${scratch##*.}" group
-	check_flags "$1"
-	printf '%s\n' "$name" >>"$recovery/probes"
-	if ! (set -C && : >"$name") 2>/dev/null; then
-		echo "gen_samples: cannot create files in $1; not publishing" >&2
-		exit 1
-	fi
-	# shellcheck disable=SC2012
-	group="$(ls -nd -- "$name" | awk '{ print $4 }')" || exit 1
-	rm -f -- "$name"
-	if [ "$group" != "${scratch_ids#* }" ]; then
-		echo "gen_samples: files created in $1 get another group than the files this run publishes; not publishing" >&2
-		exit 1
-	fi
-}
-
-# check_group PATH: stops if publishing would give PATH, a file, another owner or group, or would
-# not give the files that it creates in PATH, a directory, the group that the directory gives
-# them. The files come from the scratch directory, with its owner and group.
-check_group() {
-	local ids
-	# stat takes different options on Linux and macOS; ls -n prints the ids as numbers on both.
-	# shellcheck disable=SC2012
-	ids="$(ls -nd -- "$1" | awk '{ print $3, $4 }')" || exit 1
-	if [ -f "$1" ] && [ "${ids% *}" != "${scratch_ids% *}" ]; then
-		echo "gen_samples: $1 belongs to another user than the one running this; not publishing" >&2
-		exit 1
-	fi
-	if [ -f "$1" ] && [ "${ids#* }" != "${scratch_ids#* }" ]; then
-		echo "gen_samples: $1 belongs to another group than the files this run creates; not publishing" >&2
-		exit 1
-	fi
-	if [ -d "$1" ] && ! grep -qxF -- "$1" <<<"${grouped-}"; then
-		probe_group "$1"
-		grouped="${grouped-}$1"$'\n'
-	fi
-}
-
-# device PATH: the file system of PATH, or of its nearest existing parent.
-device() {
-	local p="$1"
-	while [ ! -e "$p" ]; do p="$(dirname -- "$p")"; done
-	stat -c '%d' -- "$p" 2>/dev/null || stat -f '%d' -- "$p"
-}
-
 # file_mode FILE: the permission bits of FILE, for chmod.
 file_mode() {
 	stat -c '%a' -- "$1" 2>/dev/null || stat -f '%Lp' -- "$1"
 }
 
-# remove_probes: removes the probes recorded in "$recovery/probes" that are still there: empty
-# files and directories, at the recorded paths. It fails, naming each, if it cannot remove one.
-remove_probes() {
-	local p failed=""
-	[ -f "$recovery/probes" ] && [ ! -L "$recovery/probes" ] || return 0
-	# The whole list is checked before anything is removed: only names that this script gives its
-	# probes, in the worktree, not through a symbolic link.
-	while IFS= read -r p; do
-		[ -n "$p" ] || continue
-		if [[ ! "$p" =~ ^([^/]+/)*\.gen_samples-probe\.[A-Za-z0-9]+(\.d)?$ ]] || [[ "/$p/" == */../* ]] ||
-			has_symlink "$(dirname -- "$p")"; then
-			echo "gen_samples: $recovery/probes lists $p, which is not a probe of this script; check the file and remove it" >&2
-			exit 1
-		fi
-	done <"$recovery/probes"
-	while IFS= read -r p; do
-		if [ -f "$p" ] && [ ! -L "$p" ] && [ ! -s "$p" ] && ! rm -f -- "$p" 2>/dev/null; then
-			echo "gen_samples: cannot remove $p, a probe of this script; remove it (if its directory is append-only or immutable, clear that first) and run again" >&2
-			failed=1
-		fi
-	done <"$recovery/probes"
-	while IFS= read -r p; do
-		if [ -d "$p" ] && [ ! -L "$p" ]; then rmdir -- "$p" 2>/dev/null || true; fi
-	done <"$recovery/probes"
-	[ -z "$failed" ]
-}
-
 on_exit() {
 	local status=$?
 	set +e
-	[ -n "${check-}" ] && rm -f -- "$check" "$check.moved" "$check.target"
-	[ -n "${scratch-}" ] && rm -rf -- "$scratch"
-	# Only the run that holds the lock and checked the recovery directory.
-	[ -n "${probes_checked-}" ] && remove_probes
+	[ -n "${tmp-}" ] && rm -f -- "$tmp"
 	[ -n "$stage" ] && rm -rf -- "$stage"
 	[ -n "${mocks_list-}" ] && rm -f -- "$mocks_list"
 	[ -n "${outputs_list-}" ] && rm -f -- "$outputs_list"
@@ -409,15 +212,9 @@ if ! command -v flock >/dev/null; then
 	echo "gen_samples: flock is required (util-linux; on macOS: brew install flock)" >&2
 	exit 1
 fi
-# Staging lists its inputs to tar with --null, which GNU tar and bsdtar take, and on Linux
-# publishing copies extended attributes with cp --preserve=xattr (GNU coreutils). BusyBox has
-# neither.
+# Staging lists its inputs to tar with --null, which GNU tar and bsdtar take, and BusyBox not.
 if ! tar --null -T /dev/null -cf /dev/null 2>/dev/null; then
 	echo "gen_samples: tar must take --null -T (GNU tar or bsdtar)" >&2
-	exit 1
-fi
-if [ "$(uname -s)" != Darwin ] && ! cp --help 2>&1 | grep -q -- '--preserve'; then
-	echo "gen_samples: cp must take --preserve=xattr (GNU coreutils)" >&2
 	exit 1
 fi
 git_dir="$(git -C "$root" rev-parse --path-format=absolute --git-dir)"
@@ -426,6 +223,12 @@ if ! flock -n 9; then
 	echo "gen_samples: another run is in progress" >&2
 	exit 1
 fi
+
+# Publishing writes each file through a temporary file next to it, which an interrupted run can
+# leave behind.
+for m in "${modules[@]}"; do
+	find "$root/$m" -type f -name '.gen_samples-tmp.*' -exec rm -f -- {} +
+done
 
 # The script handles paths as lines and tab-separated fields and prints them, so no path under the
 # modules may contain a control character or a backslash. Nor anything but ASCII: a file system
@@ -463,6 +266,11 @@ for m in "${modules[@]}"; do
 		echo "gen_samples: $m holds another Go module; move it out first" >&2
 		exit 1
 	fi
+	# Go would build a vendor directory there in vendor mode, which the checks of this run skip.
+	if [ -n "$(find "$root/$m" -type d -name vendor -print -quit)" ]; then
+		echo "gen_samples: $m holds a vendor directory, which is not supported; remove it first" >&2
+		exit 1
+	fi
 	# Git lists another checkout inside as one entry, so its files would not be copied to staging.
 	if [ -n "$(find "$root/$m" -mindepth 1 -name .git -print -quit)" ]; then
 		echo "gen_samples: $m holds another Git checkout or a submodule; move it away first" >&2
@@ -483,60 +291,6 @@ while IFS= read -r p; do
 	fi
 done < <(printf '%s\n' "$staged_paths"; ancestors <<<"$staged_paths")
 
-# Publishing prepares every file in a directory of its own, in the worktree so that it is on the
-# same file system as the targets, then moves it into place.
-scratch="$(mktemp -d "$root/.gen_samples.tmp.XXXXXX")"
-# The owner and the group of the files that this run publishes.
-: >"$scratch/.group"
-# shellcheck disable=SC2012
-scratch_ids="$(ls -nd -- "$scratch/.group" | awk '{ print $3, $4 }')"
-rm -- "$scratch/.group"
-
-# Publishing moves a file aside before it replaces or removes it, to "$aside", and records what the
-# file should hold. A file left there by an interrupted run is removed only if it holds that.
-recovery="$root/.gen_samples.displaced"
-aside="$recovery/file"
-# Only this script writes there, so anything but plain files in a plain directory is foreign.
-for p in "$recovery" "$aside" "$recovery/sum" "$recovery/path" "$recovery/probes" "$recovery/modes"; do
-	if [ -L "$p" ] || { [ "$p" = "$recovery" ] && [ -e "$p" ] && [ ! -d "$p" ]; } ||
-		{ [ "$p" != "$recovery" ] && [ -e "$p" ] && [ ! -f "$p" ]; }; then
-		echo "gen_samples: $p is not what this script left there; move it away and run again" >&2
-		exit 1
-	fi
-done
-if [ -e "$aside" ]; then
-	if [ -f "$recovery/sum" ] && [ -f "$aside" ] && [ ! -L "$aside" ] &&
-		[ "$(cksum <"$aside")" = "$(cat -- "$recovery/sum")" ]; then
-		# If nothing took its place, it goes back, with its mode and extended attributes, and this
-		# run replaces or removes it as usual. ln fails if anything appeared at the path.
-		# Until it is back, it stays where it is, with the records that verify it.
-		target="$(cat -- "$recovery/path" 2>/dev/null)" || target=
-		if [ -n "$target" ] && [ ! -e "$root/$target" ] && [ ! -L "$root/$target" ]; then
-			if ! in_modules "$target" || [[ "/$target/" == */../* ]]; then
-				echo "gen_samples: $recovery/path names $target, which this script does not write; check $recovery and move it away" >&2
-				exit 1
-			fi
-			if (cd "$root" && has_symlink "$target") ||
-				! mkdir -p -- "$root/$(dirname -- "$target")" || ! ln -- "$aside" "$root/$target"; then
-				echo "gen_samples: cannot put $aside back to $target, where an interrupted run moved it from; fix that and run again" >&2
-				exit 1
-			fi
-		fi
-		rm -f -- "$aside"
-	else
-		echo "gen_samples: an interrupted run left $aside, which may hold an edit of $(cat -- "$recovery/path" 2>/dev/null); move it away and run again" >&2
-		exit 1
-	fi
-fi
-mkdir -p -- "$recovery"
-
-# The checks below record each probe file and directory here before they create it. Remove the
-# probes that an interrupted run left.
-cd "$root"
-remove_probes || exit 1
-probes_checked=1
-: >"$recovery/probes"
-
 cd "$root"
 
 # GOFLAGS from the environment could change what go test and go generate do, -n for example.
@@ -545,6 +299,23 @@ export GOFLAGS=-mod=readonly
 export GOWORK=off
 # A go/packages driver would load the fixture packages from somewhere other than the staged inputs.
 export GOPACKAGESDRIVER=off
+# The same as TestGolden: the supported platforms need no C toolchain, and cgo can select other files.
+export CGO_ENABLED=0
+
+# A local replacement would load packages from a directory whose inputs the run does not record:
+# the live checkout, another module of it, or elsewhere. The generator and the fixtures use none.
+# go mod edit reads go.mod alone, before anything loads a package; a local path starts with ./,
+# ../ or /.
+for m in . "${modules[@]}"; do
+	if ! mod="$(cd "$m" && go mod edit -print)"; then
+		echo "gen_samples: cannot read the go.mod of $m" >&2
+		exit 1
+	fi
+	if grep -qE '=>[[:space:]]+(\.\.?/|/)' <<<"$mod"; then
+		echo "gen_samples: ${m/#./the root module} replaces a module with a local directory; local replacements are not supported" >&2
+		exit 1
+	fi
+done
 
 # Ignored files are inputs only in the modules and root_sources, so every package of the root
 # module must be in root_sources.
@@ -577,6 +348,13 @@ baseline_inputs="$(inputs_of <<<"$baseline")"
 
 # The physical path, as go reports the files that it loads by it.
 stage="$(cd "$(mktemp -d)" && pwd -P)"
+# A temporary directory inside the checkout would be scanned as part of it.
+case "$stage/" in
+"$(cd "$root" && pwd -P)"/*)
+	echo "gen_samples: the temporary directory $stage is inside the checkout; set TMPDIR to another place" >&2
+	exit 1
+	;;
+esac
 
 # Copy the inputs that were recorded (tracked and untracked files, and ignored Go files in the
 # modules, without the generated files) and the tools. The copy is checked against the record below.
@@ -651,22 +429,21 @@ linux/amd64 | linux/arm64 | linux/386 | darwin/amd64 | darwin/arm64) ;;
 	;;
 esac
 
-# go generate puts $GOROOT/bin before PATH, so a tool there would run instead of the one here.
-goroot_bin="$(go env GOROOT)/bin"
-for tool in volcago mockgen; do
-	if [ -e "$goroot_bin/$tool" ] || [ -e "$goroot_bin/$tool.exe" ]; then
-		echo "gen_samples: $goroot_bin/$tool would run instead of the tools of this run; remove it first" >&2
-		exit 1
-	fi
+# go generate puts $GOROOT/bin before PATH, so a tool there would run instead of the one here. Each
+# module can select its own toolchain.
+for m in . "${modules[@]}"; do
+	goroot_bin="$(cd "$m" && go env GOROOT)/bin"
+	for tool in volcago mockgen; do
+		if [ -e "$goroot_bin/$tool" ] || [ -e "$goroot_bin/$tool.exe" ]; then
+			echo "gen_samples: $goroot_bin/$tool would run instead of the tools of this run; remove it first" >&2
+			exit 1
+		fi
+	done
 done
 
 # The CLI that the directives run is built from the copy, so that it and TestGolden use the same
 # sources.
 go build -buildvcs=false -o "$stage/bin/volcago" ./cmd/volcago
-go build -buildvcs=false -o "$stage/bin/rename" ./internal/rename
-if [ "$(uname -s)" != Darwin ]; then
-	go build -buildvcs=false -o "$stage/bin/xattrs" ./internal/xattrs
-fi
 
 # Regeneration reads the inputs only, without the generated files, so that what an earlier or an
 # interrupted run published never decides what this run writes. A fixture package must therefore
@@ -760,8 +537,7 @@ removed_files="$(
 		fi
 	done <<<"$on_disk"
 )"
-# A file that already holds the new bytes, under the same spelling, is left alone, with its inode
-# and everything attached to it.
+# A file that already holds the new bytes, under the same spelling, is left alone.
 changed_files="$(
 	while IFS= read -r f; do
 		[ -n "$f" ] || continue
@@ -772,40 +548,24 @@ changed_files="$(
 	done <<<"$new_files"
 )"
 
-# Publishing moves files aside to the recovery directory and records them there, and a rerun
-# links a file back from there, so it must be able to link, rename and remove files in it. A link
-# from the scratch directory also fails across a mount, where mv would copy instead.
-check_flags "$recovery"
-[ -e "$scratch/.probe" ] || : >"$scratch/.probe"
-check="$recovery/.check.${scratch##*.}"
-if [ ! -w "$recovery" ] || [ ! -x "$recovery" ] || ! ln -- "$scratch/.probe" "$check" 2>/dev/null ||
-	! mv -f -- "$check" "$check.moved" || ! rm -f -- "$check.moved"; then
-	rm -f -- "$check" "$check.moved" 2>/dev/null
-	echo "gen_samples: cannot link, rename and remove files in $recovery; not publishing" >&2
-	exit 1
-fi
-if [ "$(device "$recovery")" != "$(device "$scratch")" ]; then
-	echo "gen_samples: $recovery is on another file system than $scratch; not publishing" >&2
-	exit 1
-fi
-
-# Check the working tree before changing anything: no path goes through a symlink, and every
-# file to replace is a generated file.
+# Check the working tree before changing anything. Whatever this does not handle stops the run
+# here, for the maintainer to fix: publishing only removes generated files and writes new ones.
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
 	if has_symlink "$f"; then
 		echo "gen_samples: $f goes through a symbolic link; not publishing" >&2
 		exit 1
 	fi
-	# A directory at the path of a new file goes away if it holds only files that are removed.
 	if [ -d "$f" ] && [ ! -L "$f" ]; then
-		check_tree "$(actual_path "$f")"
+		echo "gen_samples: $f is a directory; move it away first" >&2
+		exit 1
 	elif [ -e "$f" ] && { [ ! -f "$f" ] || ! is_generated "$f"; }; then
 		echo "gen_samples: $f exists and is not a generated file; not publishing" >&2
 		exit 1
 	fi
-	# A new file needs directories on its path, and something else there would stop publishing
-	# halfway, unless it is a generated file that is removed before anything is written.
+	# A new file needs directories on its path. A file there is in the way, unless it is a
+	# generated file that is removed first. A file system that ignores case would find a directory
+	# under another spelling and write into it.
 	p="$(dirname -- "$f")"
 	while [ "$p" != "." ]; do
 		if { [ -e "$p" ] || [ -L "$p" ]; } && [ ! -d "$p" ] &&
@@ -813,299 +573,63 @@ while IFS= read -r f; do
 			echo "gen_samples: $p is in the way of $f; not publishing" >&2
 			exit 1
 		fi
-		p="$(dirname -- "$p")"
-	done
-	# A file system that ignores case finds a directory under another spelling, which publishing
-	# would then write into. Each directory on the path, from the top down, must have the exact
-	# name, or the directory under the other spelling must go: it holds only directories and files
-	# that are removed, and publishing removes it before it writes the new files.
-	cur=""
-	IFS=/ read -r -a comps <<<"$(dirname -- "$f")"
-	for c in "${comps[@]}"; do
-		parent="${cur:-.}"
-		cur="${cur:+$cur/}$c"
-		if grep -qxF -- "$cur" <<<"${spelled-}"; then continue; fi
-		[ -d "$cur" ] || break
-		m="$(spelling "$parent" "$c")"
-		if [ "$m" != "$c" ]; then
-			old="${cur%"$c"}$m"
-			if [ -z "$m" ] || [ -L "$old" ]; then
-				echo "gen_samples: $cur exists under another spelling; rename it first" >&2
-				exit 1
-			fi
-			check_tree "$old"
-			renamed_dirs="${renamed_dirs-}$old"$'\n'
-			break
+		if [ -n "$ignores_case" ] && [ -d "$p" ] && [ "$(actual_path "$p")" != "$p" ]; then
+			echo "gen_samples: $p exists as $(actual_path "$p"); rename it first" >&2
+			exit 1
 		fi
-		spelled="${spelled-}$cur"$'\n'
+		p="$(dirname -- "$p")"
 	done
 	# Publishing changes the directory that holds the path, or creates it in the nearest one that
 	# exists.
 	p="$(dirname -- "$f")"
-	# A directory under another spelling goes before the new one is created, so it counts as
-	# absent.
-	while [ ! -e "$p" ] || { [ ! -d "$p" ] && grep -qxF -- "$(actual_path "$p")" <<<"$removed_files"; } ||
-		{ [ -n "$ignores_case" ] && [ "$(actual_path "$p")" != "$p" ]; }; do
-		p="$(dirname -- "$p")"
-	done
+	while [ ! -d "$p" ]; do p="$(dirname -- "$p")"; done
 	if [ ! -w "$p" ] || [ ! -x "$p" ]; then
 		echo "gen_samples: $p is not writable; not publishing" >&2
 		exit 1
 	fi
-	check_acl "$p"
-	if [ -e "$f" ]; then check_acl "$f"; fi
-	# A file that is only removed keeps no group.
-	if grep -qxF -- "$f" <<<"$changed_files"; then
-		check_group "$p"
-		check_label "$p"
-		if [ -e "$f" ]; then check_group "$f"; fi
-	fi
-	# Publishing creates files with hard links from the scratch directory. Try one in each
-	# directory, as a file system can refuse them even on the same device, for example when the
-	# directory gives its files another project (ext4, XFS).
-	if ! grep -qxF -- "$p" <<<"${probed-}"; then
-		probe_dir "$p"
-		probed="${probed-}$p"$'\n'
-	fi
-	# The directories that publishing creates there take its default access control list, if
-	# any, and its project. Try one, with a link into it.
-	if [ "$p" != "$(dirname -- "$f")" ] && ! grep -qxF -- "$p" <<<"${probed_dirs-}"; then
-		name="$p/.gen_samples-probe.${scratch##*.}.d"
-		printf '%s\n' "$name" >>"$recovery/probes"
-		if ! mkdir -- "$name" 2>/dev/null; then
-			echo "gen_samples: cannot create directories in $p; not publishing" >&2
-			exit 1
-		fi
-		probe_dir "$name"
-		probe_group "$name"
-		rmdir -- "$name"
-		probed_dirs="${probed_dirs-}$p"$'\n'
-	fi
-	# Files are moved into place from the scratch directory, which needs one file system.
-	if [ "$(device "$f")" != "$(device "$scratch")" ]; then
-		echo "gen_samples: $f is on another file system than $scratch; not publishing" >&2
-		exit 1
-	fi
-	# A file there is moved aside first, renamed into the recovery directory. A hard link there
-	# shows that it is not immutable or append-only and that the rename can work, and
-	# in a sticky directory, this user must own the file or the directory.
-	if [ -f "$f" ] && [ ! -L "$f" ]; then
-		if [ -k "$(dirname -- "$f")" ] && [ ! -O "$f" ] && [ ! -O "$(dirname -- "$f")" ]; then
-			echo "gen_samples: $f is in a sticky directory and cannot be moved; not publishing" >&2
-			exit 1
-		fi
-		if ! ln -- "$f" "$check.target" 2>/dev/null; then
-			echo "gen_samples: $f cannot be linked into $recovery; not publishing" >&2
-			exit 1
-		fi
-		rm -f -- "$check.target"
-	fi
 done <<<"$changed_files"$'\n'"$removed_files"
 
-# same_head: stops unless HEAD is the commit that the run started from. A branch switch can leave
-# a file with the same contents that the new branch still needs.
-same_head() {
+# unchanged PATH: stops unless the commit is the one that the run started from, and PATH, if it
+# exists, is the generated file that was there then. A branch switch can leave a file with the same
+# contents that the new branch still needs.
+unchanged() {
 	if [ "$(git rev-parse HEAD)" != "$(head -n 1 <<<"$baseline" | cut -f 2)" ]; then
 		echo "gen_samples: HEAD changed during the run; run make gen_samples again" >&2
 		exit 1
 	fi
-}
-
-# record NAME VALUE: writes VALUE to the recovery file NAME, through a new file and a rename.
-record() {
-	local tmp
-	tmp="$(mktemp "$recovery/.$1.XXXXXX")"
-	printf '%s\n' "$2" >"$tmp"
-	mv -f -- "$tmp" "$recovery/$1"
-}
-
-# displace PATH: moves the file at PATH aside, to "$aside", and checks that it is the file that
-# was there when the run started. Otherwise it puts the file back, or keeps it in a conflict
-# directory if something else took its place meanwhile, and stops.
-# meta_of FILE: what publishing carries over from FILE to its replacement, its mode and, on Linux,
-# its extended attributes, which internal/xattrs lists.
-meta_of() {
-	local m x
-	m="$(file_mode "$1")" || return 1
-	if [ "$(uname -s)" != Darwin ]; then
-		x="$("$stage/bin/xattrs" "$1" | cut -f 2- | cksum)" || return 1
-	fi
-	printf '%s %s\n' "$m" "${x-}"
-}
-
-displace() {
-	local f="$1" want keep meta
-	same_head
-	if has_symlink "$f"; then
-		echo "gen_samples: $f goes through a symbolic link now; run make gen_samples again" >&2
+	if has_symlink "$1"; then
+		echo "gen_samples: $1 goes through a symbolic link now; run make gen_samples again" >&2
 		exit 1
 	fi
-	# Only a generated file is moved; anything else that took its place stays where it is.
-	if ! is_generated "$f"; then
-		echo "gen_samples: $f changed during the run; run make gen_samples again" >&2
-		exit 1
-	fi
-	want="$(awk -F '\t' -v p="$f" '$1 == p { print $2 }' <<<"$baseline")"
-	record sum "$want"
-	record path "$f"
-	# One rename, where mv could fall back to a copy that an interruption cuts short.
-	"$stage/bin/rename" "$f" "$aside"
-	# A file whose replacement took its mode and attributes must still have them.
-	meta="$(awk -F '\t' -v p="$f" '$1 == p { print $2 }' <<<"$prepared_meta")"
-	if [ ! -L "$aside" ] && [ -f "$aside" ] && [ "$(cksum <"$aside")" = "$want" ] &&
-		{ [ -z "$meta" ] || [ "$(meta_of "$aside")" = "$meta" ]; }; then
-		return 0
-	fi
-	# Put it back without replacing anything that appeared at the path meanwhile.
-	if { [ -d "$aside" ] && [ ! -L "$aside" ] && mv -n -- "$aside" "$f" && [ ! -e "$aside" ]; } ||
-		link_exact "$aside" "$f"; then
-		rm -f -- "$aside"
-	else
-		keep="$root/.gen_samples.conflict.$$/$f"
-		mkdir -p -- "$(dirname -- "$keep")"
-		mv -- "$aside" "$keep"
-		echo "gen_samples: the file that was at $f is kept in $keep" >&2
-	fi
-	echo "gen_samples: $f changed during the run; run make gen_samples again" >&2
-	exit 1
-}
-
-# Publish: prepare every file in the scratch directory, remove the files that are no longer
-# generated, then move the prepared files into place, so that no file is left half written. An
-# existing file keeps its mode. Every change checks its target against the state at the start of
-# the run. Removing first, and mocks before the files whose directives name them, lets a run after
-# an interruption find the files that are left to remove.
-# Mocks are removed before the files whose directives name them. The order comes from the headers
-# as they are now; displace checks each file against the start of the run.
-removal_order="$(
-	for header in "$mockgen_header" "$volcago_header"; do
-		while IFS= read -r f; do
-			[ -n "$f" ] || continue
-			first="$(header_of "$f")" || exit 1
-			if [ "$first" = "$header" ]; then printf '%s\n' "$f"; fi
-		done <<<"$removed_files"
-	done
-)"
-
-# The mode and attributes that each replacement takes from the file it replaces, recorded before
-# they are read, as "path<TAB>meta", so that a change to them before publishing is not undone.
-prepared_meta=""
-while IFS= read -r f; do
-	[ -n "$f" ] || continue
-	meta=""
-	if [ -f "$f" ] && [ ! -L "$f" ] && { [ -z "$ignores_case" ] || [ "$(actual_path "$f")" = "$f" ]; }; then
-		meta="$(meta_of "$f")" || exit 1
-		prepared_meta+="$f"$'\t'"$meta"$'\n'
-	fi
-	mkdir -p "$scratch/$(dirname -- "$f")"
-	if [ "$(uname -s)" != Darwin ] && [ -f "$f" ] && [ ! -L "$f" ] &&
-		{ [ -z "$ignores_case" ] || [ "$(actual_path "$f")" = "$f" ]; }; then
-		# On Linux the new file takes the extended attributes of the one it replaces, which
-		# ls does not show: a copy of it that keeps them, with the new bytes written into it. The
-		# copy takes the mode of the file, which may not let us write; its mode is set below.
-		if ! cp --preserve=xattr -- "$f" "$scratch/$f" || ! chmod u+w "$scratch/$f" ||
-			! cat -- "$stage/$f" >"$scratch/$f"; then
-			echo "gen_samples: cannot prepare $f with the extended attributes of the file there; not publishing" >&2
+	if [ -e "$1" ] || [ -L "$1" ]; then
+		if ! is_generated "$1" ||
+			[ "$(cksum <"$1")" != "$(awk -F '\t' -v p="$1" '$1 == p { print $2 }' <<<"$baseline")" ]; then
+			echo "gen_samples: $1 changed during the run; run make gen_samples again" >&2
 			exit 1
 		fi
-	else
-		cp -- "$stage/$f" "$scratch/$f"
 	fi
-	# Only a file keeps its mode, not a directory that a file replaces. A file that an
-	# interrupted run moved aside left its mode.
-	mode="$(awk -F '\t' -v p="$f" '$2 == p { m = $1 } END { print m }' "$recovery/modes" 2>/dev/null)" || mode=
-	# A file under another spelling is removed before the new one is written, as by an
-	# interrupted run, so the new one does not take its mode either.
-	if [ -f "$f" ] && [ ! -L "$f" ] && [ "$(actual_path "$f")" = "$f" ]; then
-		chmod "$(file_mode "$f")" "$scratch/$f"
-	elif [ ! -e "$f" ] && [[ "$mode" =~ ^[0-7]{3,4}$ ]]; then
-		chmod "$mode" "$scratch/$f"
-		# A recorded mode that this run could not read with is dropped, as there is no file to fix.
-		[ -r "$scratch/$f" ] || chmod "$(file_mode "$stage/$f")" "$scratch/$f"
-	else
-		chmod "$(file_mode "$stage/$f")" "$scratch/$f"
-	fi
-	# On Linux, the new file must have the security label (SELinux) of the file it replaces: ls -Z
-	# prints it first, or ? without one; the path after it does not matter.
-	# shellcheck disable=SC2012
-	if [ "$(uname -s)" != Darwin ] && [ -f "$f" ] && [ ! -L "$f" ] &&
-		[ "$(ls -Zd -- "$f" | awk '{ print $1 }')" != "$(ls -Zd -- "$scratch/$f" | awk '{ print $1 }')" ]; then
-		echo "gen_samples: $f has another security label than the files this run creates; not publishing" >&2
-		exit 1
-	fi
-	# The scratch directory can pass on a default access control list, which the hard link would
-	# carry into the checkout.
-	if ! (check_acl "$scratch/$f") 2>/dev/null; then
-		echo "gen_samples: $f would get an access control list from the top of the worktree; remove its default list (setfacl -k) to publish" >&2
-		exit 1
-	fi
-	# This run owns the new file, so a mode that let it read the old one through the group or the
-	# others can leave it unable to read the new one, and the next run to check it.
-	if [ ! -r "$scratch/$f" ] || ! cmp -s -- "$stage/$f" "$scratch/$f"; then
-		echo "gen_samples: $f would not be readable with the mode $(file_mode "$scratch/$f"); change its mode first" >&2
-		exit 1
-	fi
-	# Writing the new bytes can drop an attribute, such as a file capability.
-	if [ -n "$meta" ] && [ "$(meta_of "$scratch/$f")" != "$meta" ]; then
-		echo "gen_samples: the new $f would not keep the mode or attributes of the file there; not publishing" >&2
-		exit 1
-	fi
-done <<<"$changed_files"
-# Nothing has changed yet. The last chance to stop cleanly if the working tree did.
-# A standalone assignment, so that a failed scan stops the run.
-current="$(fingerprint)"
-if [ "$current" != "$baseline" ]; then
-	echo "gen_samples: the working tree changed during the run; not publishing" >&2
-	exit 1
-fi
-while IFS=$'\t' read -r f meta; do
-	if [ -n "$f" ] && [ "$(meta_of "$f")" != "$meta" ]; then
-		echo "gen_samples: the mode or attributes of $f changed during the run; not publishing" >&2
-		exit 1
-	fi
-done <<<"$prepared_meta"
+}
+
+# Publish: remove the files that are no longer generated, then write each new file to a temporary
+# file next to it and rename that into place, so that no file is left half written. A file that
+# replaces another takes its mode. Every change checks its target against the state at the start
+# of the run. Publishing is not a transaction: if it stops, run the script again.
 publishing=1
-# A directory that this leaves empty stays, with what is attached to it: Git does not see it.
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
-	displace "$f"
-	rm -f -- "$aside"
-done <<<"$removal_order"
-# A directory that a new one replaces under another spelling holds only empty directories now.
-while IFS= read -r d; do
-	[ -n "$d" ] || continue
-	if [ -d "$d" ] && { has_symlink "$d" || ! find "$d" -depth -type d -exec rmdir -- {} +; }; then
-		echo "gen_samples: $d is not empty; run make gen_samples again" >&2
-		exit 1
-	fi
-done <<<"${renamed_dirs-}"
+	unchanged "$f"
+	rm -f -- "$f"
+done <<<"$removed_files"
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
-	# Check the path again before anything is created or removed on it.
-	same_head
-	if has_symlink "$f"; then
-		echo "gen_samples: $f goes through a symbolic link now; run make gen_samples again" >&2
-		exit 1
-	fi
-	mkdir -p "$(dirname -- "$f")"
-	# A file that was there is moved aside and checked first. The new file is created with a hard
-	# link, which fails if anything appeared at the path meanwhile.
-	# A directory there held only removed files, as preflight checked; what is left of it is empty
-	# directories, removed bottom-up. rmdir fails on anything else.
-	if [ -d "$f" ] && [ ! -L "$f" ]; then
-		if ! find "$f" -depth -type d -exec rmdir -- {} +; then
-			echo "gen_samples: $f is a directory that is not empty; run make gen_samples again" >&2
-			exit 1
-		fi
-	elif [ -e "$f" ] || [ -L "$f" ]; then
-		displace "$f"
-	fi
-	same_head
-	if has_symlink "$f" || ! link_exact "$scratch/$f" "$f"; then
-		echo "gen_samples: could not create $f; run make gen_samples again" >&2
-		exit 1
-	fi
-	rm -f -- "$scratch/$f" "$aside"
+	unchanged "$f"
+	mkdir -p -- "$(dirname -- "$f")"
+	if [ -f "$f" ]; then mode="$(file_mode "$f")"; else mode="$(file_mode "$stage/$f")"; fi
+	tmp="$(mktemp "$(dirname -- "$f")/.gen_samples-tmp.XXXXXX")"
+	cat -- "$stage/$f" >"$tmp"
+	chmod "$mode" "$tmp"
+	mv -f -- "$tmp" "$f"
+	tmp=""
 done <<<"$changed_files"
 
 # The published files come from the inputs that were copied.
@@ -1128,5 +652,3 @@ while IFS= read -r f; do
 	fi
 done <<<"$new_files"
 publishing=""
-# The modes of files that an interrupted run moved aside have been used.
-: >"$recovery/modes"
