@@ -358,10 +358,11 @@ if ! flock -n 9; then
 fi
 
 # The script handles paths as lines and tab-separated fields and prints them, so no path under the
-# modules may contain a control character or a backslash.
+# modules may contain a control character or a backslash. Nor anything but ASCII: a file system
+# that ignores case or normalizes names would match other spellings than the script can tell.
 for m in "${modules[@]}"; do
-	if [ -n "$(find "$root/$m" \( -name '*[[:cntrl:]]*' -o -name '*\\*' \) -print -quit)" ]; then
-		echo "gen_samples: a path under $m contains a control character or a backslash; rename it first" >&2
+	if [ -n "$(find "$root/$m" \( -name '*[[:cntrl:]]*' -o -name '*\\*' -o -name '*[! -~]*' \) -print -quit)" ]; then
+		echo "gen_samples: a path under $m contains a control character, a backslash or a character that is not ASCII; rename it first" >&2
 		exit 1
 	fi
 	# A sparse checkout leaves tracked files out of the working tree, and their directives with
@@ -630,20 +631,20 @@ if [ "$current" != "$baseline" ]; then
 	exit 1
 fi
 new_files="$(generated_files "$stage")"
+on_disk="$(generated_files "$root")"
 removed_files="$(
-	generated_files "$root" | while IFS= read -r f; do
+	while IFS= read -r f; do
 		if ! grep -qxF -- "$f" <<<"$new_files"; then
 			printf '%s\n' "$f"
 		fi
-	done
+	done <<<"$on_disk"
 )"
 # A file that already holds the new bytes, under the same spelling, is left alone, with its inode
 # and everything attached to it.
 changed_files="$(
 	while IFS= read -r f; do
 		[ -n "$f" ] || continue
-		if [ -f "$f" ] && [ ! -L "$f" ] && cmp -s -- "$stage/$f" "$f" &&
-			{ [ -z "$ignores_case" ] || [ "$(actual_path "$f")" = "$f" ]; }; then
+		if grep -qxF -- "$f" <<<"$on_disk" && [ -f "$f" ] && [ ! -L "$f" ] && cmp -s -- "$stage/$f" "$f"; then
 			continue
 		fi
 		printf '%s\n' "$f"
