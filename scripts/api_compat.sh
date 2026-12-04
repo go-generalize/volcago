@@ -170,10 +170,22 @@ compare() {
 	rm -r "$tmp/released"
 
 	for m in "${modules[@]}"; do
-		modpath="$(cd "$tmp/$name/released/$m" && go list -m)"
-		export_file="$tmp/$name/$(echo "$m" | tr / _).export"
-		(cd "$tmp/$name/released/$m" && "$tmp/tools/apidiff" -m -w "$export_file" "$modpath")
-		report="$(cd "$tmp/$name/current/$m" && "$tmp/tools/apidiff" -m -incompatible "$export_file" "$modpath")"
+		# apidiff matches the packages by import path and does not compare their names, and it
+		# cannot load a module without packages.
+		released_pkgs="$(cd "$tmp/$name/released/$m" && go list -f '{{.ImportPath}} {{.Name}}' ./...)"
+		current_pkgs="$(cd "$tmp/$name/current/$m" && go list -f '{{.ImportPath}} {{.Name}}' ./...)"
+		report="$(awk 'NR == FNR { name[$1] = $2; next }
+			($1 in name) && name[$1] != $2 { print "- package " $1 ": name changed from " name[$1] " to " $2 }' \
+			<(printf '%s\n' "$released_pkgs") <(printf '%s\n' "$current_pkgs"))"
+		if [ -n "$released_pkgs" ] && [ -z "$current_pkgs" ]; then
+			report="- every package removed"
+		elif [ -n "$released_pkgs" ]; then
+			modpath="$(cd "$tmp/$name/released/$m" && go list -m)"
+			export_file="$tmp/$name/$(echo "$m" | tr / _).export"
+			(cd "$tmp/$name/released/$m" && "$tmp/tools/apidiff" -m -w "$export_file" "$modpath")
+			diff="$(cd "$tmp/$name/current/$m" && "$tmp/tools/apidiff" -m -incompatible "$export_file" "$modpath")"
+			report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d')"
+		fi
 		if [ -n "$report" ]; then
 			echo "Incompatible changes to the generated API in $m, fixtures of $name, since $version:"
 			echo "$report"
