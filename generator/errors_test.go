@@ -47,9 +47,9 @@ func TestErrors(t *testing.T) {
 		{
 			name:       "alias of a type that is not a struct",
 			fields:     key,
-			decls:      "type Name = string",
-			structName: "Name",
-			want:       "struct not found: Name",
+			decls:      "type Label = string",
+			structName: "Label",
+			want:       "struct not found: Label",
 		},
 		{
 			name:   "incomplete meta fields",
@@ -91,20 +91,11 @@ func TestErrors(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
 			src := "package model\n\ntype Model struct {\n\t" + tt.fields + "\n}\n"
 			if tt.decls != "" {
 				src += "\n" + tt.decls + "\n"
 			}
-			files := map[string]string{
-				"go.mod":   "module example.com/model\n\ngo 1.26\n",
-				"model.go": src,
-			}
-			for name, body := range files {
-				if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
-					t.Fatalf("failed to write %s: %+v", name, err)
-				}
-			}
+			dir := writeModule(t, src)
 
 			gen, err := NewGenerator(dir)
 			if tt.atParse {
@@ -123,6 +114,25 @@ func TestErrors(t *testing.T) {
 			checkError(t, err, tt.want)
 		})
 	}
+}
+
+// writeModule writes a module example.com/model with src as its only file, and returns its
+// directory.
+func writeModule(t *testing.T, src string) string {
+	t.Helper()
+
+	dir := t.TempDir()
+	files := map[string]string{
+		"go.mod":   "module example.com/model\n\ngo 1.26\n",
+		"model.go": src,
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatalf("failed to write %s: %+v", name, err)
+		}
+	}
+
+	return dir
 }
 
 func checkError(t *testing.T, err error, want string) {
