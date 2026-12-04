@@ -575,15 +575,6 @@ while IFS= read -r f; do
 		echo "gen_samples: $f belongs to another user; take it over (or remove it) first" >&2
 		exit 1
 	fi
-	# An immutable or append-only file can be neither replaced nor removed, and cannot be linked
-	# either: try a link next to it, which the next run removes as a generated file if it stays.
-	if [ -f "$f" ]; then
-		probe="$(mktemp -u "$(dirname -- "$f")/.gen_samples-tmp.XXXXXX")"
-		if ! ln -- "$f" "$probe" 2>/dev/null || ! rm -f -- "$probe"; then
-			echo "gen_samples: $f cannot be replaced or removed (immutable or append-only?); not publishing" >&2
-			exit 1
-		fi
-	fi
 	# A new file needs directories on its path. A file there is in the way, unless it is a
 	# generated file that is removed first. A file system that ignores case would find a directory
 	# under another spelling and write into it.
