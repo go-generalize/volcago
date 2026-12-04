@@ -170,6 +170,21 @@ probe_dir() {
 	fi
 }
 
+# spelling DIR NAME: the entry of DIR named NAME, or else the first one that differs only in case,
+# or nothing. The whole listing is read first, so that a match cannot cut it short.
+spelling() {
+	local list
+	if ! list="$(ls -a -- "$1")"; then
+		echo "gen_samples: cannot list $1" >&2
+		exit 1
+	fi
+	if grep -qxF -- "$2" <<<"$list"; then
+		printf '%s\n' "$2"
+	else
+		{ grep -ixF -- "$2" <<<"$list" || true; } | sed -n 1p
+	fi
+}
+
 # actual_path PATH: the existing PATH, relative to the current directory, spelled as its entries
 # are on disk. A file system that ignores case finds a path under another spelling.
 actual_path() {
@@ -177,13 +192,8 @@ actual_path() {
 	local -a cs
 	IFS=/ read -r -a cs <<<"$1"
 	for c in "${cs[@]}"; do
-		if ls -a -- "${out:-.}" | grep -qxF -- "$c"; then
-			m="$c"
-		else
-			m="$(ls -a -- "${out:-.}" | grep -ixF -- "$c" | head -n 1)" || m=
-			[ -n "$m" ] || m="$c"
-		fi
-		out="${out:+$out/}$m"
+		m="$(spelling "${out:-.}" "$c")"
+		out="${out:+$out/}${m:-$c}"
 	done
 	printf '%s\n' "$out"
 }
@@ -203,6 +213,12 @@ check_tree() {
 			if [ ! -w "$(dirname -- "$g")" ] || [ ! -x "$(dirname -- "$g")" ] || [ ! -x "$g" ] ||
 				{ [ -k "$(dirname -- "$g")" ] && [ ! -O "$g" ] && [ ! -O "$(dirname -- "$g")" ]; }; then
 				echo "gen_samples: $g cannot be removed; not publishing" >&2
+				exit 1
+			fi
+			# A mount point cannot be removed, a bind mount on the same device included.
+			if { command -v mountpoint >/dev/null && mountpoint -q -- "$g"; } ||
+				[ "$(device "$g")" != "$(device "$(dirname -- "$g")")" ]; then
+				echo "gen_samples: $g is a mount point; not publishing" >&2
 				exit 1
 			fi
 			# An immutable or append-only directory cannot have entries added or removed, nor
@@ -501,8 +517,8 @@ while IFS= read -r f; do
 		cur="${cur:+$cur/}$c"
 		if grep -qxF -- "$cur" <<<"${spelled-}"; then continue; fi
 		[ -d "$cur" ] || break
-		if ! ls -a -- "$parent" | grep -qxF -- "$c"; then
-			m="$(ls -a -- "$parent" | grep -ixF -- "$c" | head -n 1)"
+		m="$(spelling "$parent" "$c")"
+		if [ "$m" != "$c" ]; then
 			old="${cur%"$c"}$m"
 			if [ -z "$m" ] || [ -L "$old" ]; then
 				echo "gen_samples: $cur exists under another spelling; rename it first" >&2
