@@ -23,9 +23,6 @@ if [ -L "$root/bin" ] || [ -L "$root/bin/mockgen" ]; then
 	echo "gen_samples: bin or bin/mockgen is a symbolic link; make bin a directory and run make bootstrap" >&2
 	exit 1
 fi
-# Whether the file system of the checkout ignores case.
-ignores_case=""
-if [ -e "$root/SCRIPTS/GEN_SAMPLES.SH" ]; then ignores_case=1; fi
 modules=(examples generator/testfiles)
 
 # The temporary files of this run and of Go go to TMPDIR, and Go's to GOTMPDIR if it is set, also
@@ -198,9 +195,10 @@ inputs_of() {
 # without_outputs: the fingerprint lines on stdin, without the paths that this run writes or
 # removes, and the directories that hold them, which it creates or removes.
 without_outputs() {
-	# On a file system that ignores case, without regard to it: a path that an interrupted case-only
-	# move left in the index resolves to the output under its new spelling.
-	awk -F '\t' -v ic="$ignores_case" 'function k(s) { return ic ? tolower(s) : s }
+	# Without regard to case: a path that a case-only move left in the index resolves to the output
+	# under its new spelling where the file system ignores case, in the checkout or in a directory.
+	# A path of the modules that differs from an output only in case stops the run before this.
+	awk -F '\t' 'function k(s) { return tolower(s) }
 		NR == FNR { out[k($0)] = 1; next } !(k($1) in out)' \
 		<(printf '%s\n' "$new_files" "$removed_files" | ancestors; printf '%s\n' "$new_files" "$removed_files") -
 }
