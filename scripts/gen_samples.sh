@@ -9,6 +9,8 @@
 # was made, are the results published. Publishing is not a transaction: if it is interrupted, run
 # the script again, and it brings the generated files to the same state as an uninterrupted run.
 set -euo pipefail
+# cd must resolve relative paths against the current directory only.
+unset CDPATH
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 modules=(examples generator/testfiles)
