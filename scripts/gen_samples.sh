@@ -547,21 +547,17 @@ if [ -n "$links" ]; then
 	exit 1
 fi
 
-# A local replacement outside the copy would load packages from the live checkout or elsewhere,
-# for the generator as well as for the fixtures.
+# A local replacement would load packages from a directory whose inputs the run does not record:
+# the live checkout, another module of it, or elsewhere. The generator and the fixtures use none.
 for m in . "${modules[@]}"; do
 	if ! replaced="$(cd "$stage/$m" && go list -m -e -f '{{with .Replace}}{{if not .Version}}{{.Path}}{{end}}{{end}}' all)"; then
 		echo "gen_samples: cannot list the modules of $m" >&2
 		exit 1
 	fi
-	while IFS= read -r r; do
-		[ -n "$r" ] || continue
-		case "$r" in /*) d="$r" ;; *) d="$stage/$m/$r" ;; esac
-		if ! d="$(cd "$d" 2>/dev/null && pwd -P)" || { [ "$d" != "$stage" ] && [ "${d#"$stage"/}" = "$d" ]; }; then
-			echo "gen_samples: ${m/#./the root module} replaces a module with $r, outside the checkout; not publishing" >&2
-			exit 1
-		fi
-	done <<<"$replaced"
+	if [ -n "$replaced" ]; then
+		echo "gen_samples: ${m/#./the root module} replaces a module with ${replaced%%$'\n'*}; local replacements are not supported" >&2
+		exit 1
+	fi
 done
 
 # go generate puts $GOROOT/bin before PATH, so a tool there would run instead of the one here.
