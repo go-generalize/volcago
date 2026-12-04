@@ -192,9 +192,16 @@ actual_path() {
 	printf '%s\n' "$out"
 }
 
-# file_mode FILE: the permission bits of FILE, for chmod.
+# file_mode FILE: the mode of FILE without its type, setuid, setgid and sticky bits included, in
+# octal for chmod. stat on macOS prints the type too.
 file_mode() {
-	stat -c '%a' -- "$1" 2>/dev/null || stat -f '%Lp' -- "$1"
+	local m
+	if m="$(stat -c '%a' -- "$1" 2>/dev/null)"; then
+		printf '%s\n' "$m"
+	else
+		m="$(stat -f '%p' -- "$1")" || return 1
+		printf '%o\n' "$((8#$m & 8#7777))"
+	fi
 }
 
 on_exit() {
@@ -561,6 +568,25 @@ while IFS= read -r f; do
 	fi
 done <<<"$on_disk"
 
+# A file or directory that is removed and an output that differ only in case are the same path on
+# a file system that ignores case, in a directory or the whole checkout, and the output would not
+# keep the mode of the old one. Either way it is a rename for the maintainer to do.
+case_clash="$(
+	{
+		printf '%s\n' "$removed_files" | ancestors | sed 's/^/old\t/'
+		printf '%s\n' "$removed_files" | sed 's/^/old\t/'
+		printf '%s\n' "$new_files" | ancestors | sed 's/^/new\t/'
+		printf '%s\n' "$new_files" | sed 's/^/new\t/'
+	} | awk -F '\t' '$2 != "" { k = tolower($2) }
+		$1 == "old" && $2 != "" { old[k] = $2 }
+		$1 == "new" && $2 != "" { new[k] = new[k] ? new[k] : $2 }
+		END { for (k in old) if ((k in new) && old[k] != new[k]) { print old[k] " and " new[k]; exit } }'
+)"
+if [ -n "$case_clash" ]; then
+	echo "gen_samples: $case_clash differ only in case; rename by hand first" >&2
+	exit 1
+fi
+
 # Check the working tree before changing anything. Whatever this does not handle stops the run
 # here, for the maintainer to fix: publishing only removes generated files and writes new ones.
 while IFS= read -r f; do
@@ -649,6 +675,11 @@ while IFS= read -r f; do
 	tmp="$(mktemp "$(dirname -- "$f")/.gen_samples-tmp.XXXXXX")"
 	cat -- "$stage/$f" >"$tmp"
 	chmod "$mode" "$tmp"
+	# chmod can drop the setgid bit, for a group that this user is not in.
+	if [ "$(file_mode "$tmp")" != "$mode" ]; then
+		echo "gen_samples: $f cannot keep its mode $mode; change it first" >&2
+		exit 1
+	fi
 	# Again, as the file may have changed while the new one was prepared.
 	unchanged "$f"
 	mv -f -- "$tmp" "$f"
