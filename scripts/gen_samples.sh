@@ -926,6 +926,7 @@ removal_order="$(
 prepared_meta=""
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
+	meta=""
 	if [ -f "$f" ] && [ ! -L "$f" ] && { [ -z "$ignores_case" ] || [ "$(actual_path "$f")" = "$f" ]; }; then
 		meta="$(meta_of "$f")" || exit 1
 		prepared_meta+="$f"$'\t'"$meta"$'\n'
@@ -976,6 +977,11 @@ while IFS= read -r f; do
 	# others can leave it unable to read the new one, and the next run to check it.
 	if [ ! -r "$scratch/$f" ] || ! cmp -s -- "$stage/$f" "$scratch/$f"; then
 		echo "gen_samples: $f would not be readable with the mode $(file_mode "$scratch/$f"); change its mode first" >&2
+		exit 1
+	fi
+	# Writing the new bytes can drop an attribute, such as a file capability.
+	if [ -n "$meta" ] && [ "$(meta_of "$scratch/$f")" != "$meta" ]; then
+		echo "gen_samples: the new $f would not keep the mode or attributes of the file there; not publishing" >&2
 		exit 1
 	fi
 done <<<"$changed_files"
