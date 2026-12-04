@@ -305,6 +305,26 @@ check_label() {
 	fi
 }
 
+# probe_group DIR: stops unless a file created in DIR gets the group of the files that this run
+# publishes there, which come from the scratch directory with its group. The group a new file
+# gets depends on the setgid bit, the system and the mount, so a probe file shows it.
+probe_group() {
+	local name="$1/.gen_samples-probe.${scratch##*.}" group
+	check_flags "$1"
+	printf '%s\n' "$name" >>"$recovery/probes"
+	if ! (set -C && : >"$name") 2>/dev/null; then
+		echo "gen_samples: cannot create files in $1; not publishing" >&2
+		exit 1
+	fi
+	# shellcheck disable=SC2012
+	group="$(ls -nd -- "$name" | awk '{ print $4 }')" || exit 1
+	rm -f -- "$name"
+	if [ "$group" != "${scratch_ids#* }" ]; then
+		echo "gen_samples: files created in $1 get another group than the files this run publishes; not publishing" >&2
+		exit 1
+	fi
+}
+
 # check_group PATH: stops if publishing would give PATH, a file, another owner or group, or would
 # not give the files that it creates in PATH, a directory, the group that the directory gives
 # them. The files come from the scratch directory, with its owner and group.
@@ -317,15 +337,13 @@ check_group() {
 		echo "gen_samples: $1 belongs to another user than the one running this; not publishing" >&2
 		exit 1
 	fi
-	[ "${ids#* }" != "${scratch_ids#* }" ] || return 0
-	if [ -f "$1" ]; then
+	if [ -f "$1" ] && [ "${ids#* }" != "${scratch_ids#* }" ]; then
 		echo "gen_samples: $1 belongs to another group than the files this run creates; not publishing" >&2
 		exit 1
 	fi
-	# On macOS a new file takes the group of its directory; elsewhere only under the setgid bit.
-	if [ -d "$1" ] && { [ "$(uname -s)" = Darwin ] || [ -g "$1" ]; }; then
-		echo "gen_samples: $1 gives the files created in it its group, which publishing does not; not publishing" >&2
-		exit 1
+	if [ -d "$1" ] && ! grep -qxF -- "$1" <<<"${grouped-}"; then
+		probe_group "$1"
+		grouped="${grouped-}$1"$'\n'
 	fi
 }
 
@@ -413,7 +431,10 @@ fi
 # modules may contain a control character or a backslash. Nor anything but ASCII: a file system
 # that ignores case or normalizes names would match other spellings than the script can tell.
 for m in "${modules[@]}"; do
-	bad="$(find "$root/$m" \( -name '*[[:cntrl:]]*' -o -name '*\\*' -o -name '*[! -~]*' \) -print -quit)"
+	# The trailing slash keeps a newline at the end of the name, which $( ) would drop.
+	bad="$(find "$root/$m" \( -name '*[[:cntrl:]]*' -o -name '*\\*' -o -name '*[! -~]*' \) -print -quit && echo /)"
+	bad="${bad%/}"
+	bad="${bad%$'\n'}"
 	if [ -n "$bad" ]; then
 		# A generated file with such a name is not removed either: remove or rename it by hand.
 		echo "gen_samples: $(printf '%q' "${bad#"$root/"}") contains a control character, a backslash or a character that is not ASCII; rename or remove it first" >&2
@@ -856,6 +877,7 @@ while IFS= read -r f; do
 			exit 1
 		fi
 		probe_dir "$name"
+		probe_group "$name"
 		rmdir -- "$name"
 		probed_dirs="${probed_dirs-}$p"$'\n'
 	fi
