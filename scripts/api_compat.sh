@@ -293,7 +293,7 @@ compare() {
 # the names of its packages, which apidiff ignores, and the rest with apidiff. Packages under
 # internal cannot be imported by other modules.
 compare_root() {
-	local version="$1" dir="$tmp/root-$1" released_pkgs current_pkgs report modpath diff goos
+	local version="$1" dir="$tmp/root-$1" released_pkgs current_pkgs report modpath names diff platform
 	mkdir "$dir"
 	git archive "refs/tags/$version" | tar -x -C "$dir"
 	if [ "$(cd "$dir" && go list -m)" != "$(go list -m)" ]; then
@@ -301,19 +301,24 @@ compare_root() {
 		status=1
 		return
 	fi
-	released_pkgs="$(cd "$dir" && go list -f '{{.ImportPath}} {{.Name}}' ./...)"
-	current_pkgs="$(go list -f '{{.ImportPath}} {{.Name}}' ./...)"
-	report="$(awk 'NR == FNR { name[$1] = $2; next }
-		$1 !~ /(^|\/)internal(\/|$)/ && ($1 in name) && name[$1] != $2 {
-			print "- package " $1 ": name changed from " name[$1] " to " $2
-		}' <(printf '%s\n' "$released_pkgs") <(printf '%s\n' "$current_pkgs"))"
 	modpath="$(go list -m)"
-	# The API can differ by platform, through build constraints. The CLI ships for these.
-	for goos in linux windows darwin; do
-		(cd "$dir" && GOOS="$goos" "$tmp/tools/apidiff" -m -w "$tmp/root-$version-$goos.export" "$modpath")
-		diff="$(GOOS="$goos" "$tmp/tools/apidiff" -m -incompatible "$tmp/root-$version-$goos.export" "$modpath" |
-			sed "s|^|($goos) |")"
-		report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d; /^([a-z]*) $/d')"
+	report=""
+	# The API can differ by platform, through build constraints. These are the platforms that the
+	# release builds the CLI for, the defaults of GoReleaser, with cgo off as in the release.
+	for platform in linux/386 linux/amd64 linux/arm64 windows/386 windows/amd64 windows/arm64 \
+		darwin/amd64 darwin/arm64; do
+		export GOOS="${platform%/*}" GOARCH="${platform#*/}" CGO_ENABLED=0
+		released_pkgs="$(cd "$dir" && go list -f '{{.ImportPath}} {{.Name}}' ./...)"
+		current_pkgs="$(go list -f '{{.ImportPath}} {{.Name}}' ./...)"
+		names="$(awk 'NR == FNR { name[$1] = $2; next }
+			$1 !~ /(^|\/)internal(\/|$)/ && ($1 in name) && name[$1] != $2 {
+				print "- package " $1 ": name changed from " name[$1] " to " $2
+			}' <(printf '%s\n' "$released_pkgs") <(printf '%s\n' "$current_pkgs"))"
+		(cd "$dir" && "$tmp/tools/apidiff" -m -w "$tmp/root-$version-${platform/\//-}.export" "$modpath")
+		diff="$("$tmp/tools/apidiff" -m -incompatible "$tmp/root-$version-${platform/\//-}.export" "$modpath")"
+		unset GOOS GOARCH CGO_ENABLED
+		report="$(printf '%s\n%s\n%s' "$report" "$names" "$diff" | sed '/^$/d')"
+		report="$(printf '%s\n' "$report" | sed "/^(/!s|^\(.\)|($platform) \1|")"
 	done
 	if [ -n "$report" ]; then
 		echo "Incompatible changes to the API of the root module since $version:"
