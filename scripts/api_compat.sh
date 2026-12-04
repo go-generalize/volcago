@@ -189,8 +189,10 @@ generate() {
 				# A module without fixtures, or whose fixtures all declare a later first release.
 				exit 0
 			fi
-			# go generate -n prints the commands to stderr.
-			got="$(PATH="$dir/bin:$PATH" go generate -n -run "$directive" ./... 2>&1 >/dev/null | wc -l)"
+			# go generate -n prints the commands to stderr, along with warnings such as one for a
+			# package whose files are all excluded by build constraints. Only the commands count.
+			got="$(PATH="$dir/bin:$PATH" go generate -n -run "$directive" ./... 2>&1 >/dev/null |
+				{ grep -E '^([^[:blank:]]*/)?volcago([[:blank:]]|$)' || [ "$?" -eq 1 ]; } | wc -l)"
 			if [ "$want" -ne "$got" ]; then
 				echo "$name $m: $want volcago directives, $got selected" >&2
 				exit 1
