@@ -859,10 +859,13 @@ prepare() {
 	local f="$1" mode t
 	# set -e does not apply in the command substitution that runs this, so every step is checked.
 	if [ -f "$f" ]; then mode="$(file_mode "$f")"; else mode="$(file_mode "$stage/$f")"; fi
-	if [ -z "$mode" ] || ! t="$(mktemp -u "$(dirname -- "$f")/.gen_samples-tmp.XXXXXX")" || [ -z "$t" ]; then
+	# The name is drawn in the staging directory: mktemp -u on macOS creates and removes a file
+	# there, which in the checkout would be left without a journal entry if the run were killed.
+	if [ -z "$mode" ] || ! t="$(mktemp -u "$stage/.gen_samples-tmp.XXXXXX")" || [ -z "$t" ]; then
 		echo "gen_samples: cannot prepare $f" >&2
 		exit 1
 	fi
+	t="$(dirname -- "$f")/${t##*/}"
 	if ! printf '%s\n' "$t" >>"$journal"; then
 		echo "gen_samples: cannot write $journal" >&2
 		exit 1
