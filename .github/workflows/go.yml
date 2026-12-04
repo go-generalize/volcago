@@ -162,6 +162,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          # scripts/api_compat.sh generates the fixtures of the release tag.
+          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@v7
