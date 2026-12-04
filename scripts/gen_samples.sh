@@ -428,7 +428,13 @@ stage="$(cd "$(mktemp -d)" && pwd -P)"
 while IFS=$'\t' read -r f sum _; do
 	if [ "$f" != HEAD ] && [ "$sum" != missing ] && [ "$sum" != directory ]; then printf '%s\0' "$f"; fi
 done <<<"$baseline_inputs" | tar --null -T - -cf - | tar -xf - -C "$stage"
-cp -R bin "$stage/bin"
+# The CLI is built from the copy below; mockgen is the pinned tool that make bootstrap installs.
+if [ ! -x bin/mockgen ]; then
+	echo "gen_samples: bin/mockgen is missing; run make bootstrap first" >&2
+	exit 1
+fi
+mkdir "$stage/bin"
+cp bin/mockgen "$stage/bin/mockgen"
 
 # The copy must hold the inputs as they were recorded.
 while IFS=$'\t' read -r f sum _; do
@@ -460,8 +466,9 @@ if [ -n "$links" ]; then
 	exit 1
 fi
 
-# A local replacement outside the copy would load packages from the live checkout or elsewhere.
-for m in "${modules[@]}"; do
+# A local replacement outside the copy would load packages from the live checkout or elsewhere,
+# for the generator as well as for the fixtures.
+for m in . "${modules[@]}"; do
 	if ! replaced="$(cd "$stage/$m" && go list -m -e -f '{{with .Replace}}{{if not .Version}}{{.Path}}{{end}}{{end}}' all)"; then
 		echo "gen_samples: cannot list the modules of $m" >&2
 		exit 1
@@ -470,11 +477,15 @@ for m in "${modules[@]}"; do
 		[ -n "$r" ] || continue
 		case "$r" in /*) d="$r" ;; *) d="$stage/$m/$r" ;; esac
 		if ! d="$(cd "$d" 2>/dev/null && pwd -P)" || { [ "$d" != "$stage" ] && [ "${d#"$stage"/}" = "$d" ]; }; then
-			echo "gen_samples: $m replaces a module with $r, outside the fixtures; not publishing" >&2
+			echo "gen_samples: ${m/#./the root module} replaces a module with $r, outside the checkout; not publishing" >&2
 			exit 1
 		fi
 	done <<<"$replaced"
 done
+
+# The CLI that the directives run is built from the copy, so that it and TestGolden use the same
+# sources.
+go build -buildvcs=false -o "$stage/bin/volcago" ./cmd/volcago
 
 # Regeneration reads the inputs only, without the generated files, so that what an earlier or an
 # interrupted run published never decides what this run writes. A fixture package must therefore
