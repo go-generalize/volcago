@@ -736,12 +736,16 @@ changed_files="$(
 	done <<<"$new_files"
 )"
 
-# Publishing moves files aside to the recovery directory and records them there, so it must be
-# able to create, rename and remove files in it, on the file system of the files.
+# Publishing moves files aside to the recovery directory and records them there, and a rerun
+# links a file back from there, so it must be able to link, rename and remove files in it. A link
+# from the scratch directory also fails across a mount, where mv would copy instead.
 check_flags "$recovery"
-if [ ! -w "$recovery" ] || [ ! -x "$recovery" ] || ! check="$(mktemp "$recovery/.check.XXXXXX" 2>/dev/null)" ||
+[ -e "$scratch/.probe" ] || : >"$scratch/.probe"
+check="$recovery/.check.${scratch##*.}"
+if [ ! -w "$recovery" ] || [ ! -x "$recovery" ] || ! ln -- "$scratch/.probe" "$check" 2>/dev/null ||
 	! mv -f -- "$check" "$check.moved" || ! rm -f -- "$check.moved"; then
-	echo "gen_samples: cannot create, rename and remove files in $recovery; not publishing" >&2
+	rm -f -- "$check" "$check.moved" 2>/dev/null
+	echo "gen_samples: cannot link, rename and remove files in $recovery; not publishing" >&2
 	exit 1
 fi
 if [ "$(device "$recovery")" != "$(device "$scratch")" ]; then
