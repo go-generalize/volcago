@@ -274,11 +274,11 @@ func findDirectives(root, binDir string, roots []string) ([]directive, error) {
 		if err != nil {
 			return err
 		}
-		directive := hasGenerateDirective(src)
-		if directive && !selected[path] {
+		hasDirective := hasGenerateDirective(src)
+		if hasDirective && !selected[path] {
 			return fmt.Errorf("%s: go generate ./... does not read this file here (build constraints, or a name or directory that it skips); move the directive", path)
 		}
-		if directive || !strings.HasSuffix(path, "_test.go") {
+		if hasDirective || !strings.HasSuffix(path, "_test.go") {
 			return checkPortable(path, src)
 		}
 
@@ -812,7 +812,7 @@ func checkMockgenDestination(args []string, dir string, roots []string) (string,
 	var source, dest onceString
 	fs.Var(&source, "source", "")
 	fs.Var(&dest, "destination", "")
-	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || !dest.set {
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || !source.set || !dest.set {
 		return "", fmt.Errorf("mockgen directive must be -source FILE -destination FILE: %q", args)
 	}
 
