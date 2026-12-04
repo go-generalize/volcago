@@ -280,18 +280,6 @@ check_layout() {
 }
 check_layout "$root"
 
-# The temporary files of publishing that an interrupted run left, which its journal names. Only
-# those names, which are random, in the modules, and only regular files.
-journal="$git_dir/volcago-gen-samples.tmps"
-if [ -f "$journal" ]; then
-	while IFS= read -r t; do
-		if [[ "$t" =~ ^(examples|generator/testfiles)/([^/]+/)*\.gen_samples-tmp\.[A-Za-z0-9]{6}$ ]] &&
-			[[ "/$t/" != */../* ]] && [ -f "$root/$t" ] && [ ! -L "$root/$t" ]; then
-			rm -f -- "$root/$t"
-		fi
-	done <"$journal"
-fi
-: >"$journal"
 
 # A file system mounted under the modules holds files of another tree, which the script would
 # remove as stale, or receives outputs. Every directory of a module, the module itself included,
@@ -354,6 +342,20 @@ while IFS= read -r p; do
 		exit 1
 	fi
 done < <(printf '%s\n' "$staged_paths"; ancestors <<<"$staged_paths")
+
+# The temporary files of publishing that an interrupted run left, which its journal names. Only
+# those names, which are random, in the modules, after the checks above, and only regular files of
+# this user, reached without a symbolic link.
+journal="$git_dir/volcago-gen-samples.tmps"
+if [ -f "$journal" ]; then
+	while IFS= read -r t; do
+		if [[ "$t" =~ ^(examples|generator/testfiles)/([^/]+/)*\.gen_samples-tmp\.[A-Za-z0-9]{6}$ ]] &&
+			[[ "/$t/" != */../* ]] && ! (cd "$root" && has_symlink "$t") && [ -f "$root/$t" ] && [ -O "$root/$t" ]; then
+			rm -f -- "$root/$t"
+		fi
+	done <"$journal"
+fi
+: >"$journal"
 
 cd "$root"
 
