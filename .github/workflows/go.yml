@@ -18,11 +18,6 @@ jobs:
       matrix:
         go: [oldstable, stable]
 
-    services:
-      firestore:
-        image: google/cloud-sdk
-        options: -ti
-
     env:
       GO111MODULE: on
       FIRESTORE_EMULATOR_HOST: localhost:8000
@@ -129,3 +124,4 @@ jobs:
             echo 'make gen_samples on macOS changed the samples'
             exit 1
           fi
+
