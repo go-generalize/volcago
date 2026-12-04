@@ -156,9 +156,8 @@ jobs:
           for m in examples generator/testfiles; do (cd "$m" && go test ./... -count=1) || exit 1; done
 
   api-compat:
-    # The Go API of the root module (cmd, generator, pkg) must stay compatible within v1. gorelease
-    # compares it with the latest release and fails on an incompatible change. It does not check the
-    # CLI flags or the generated code; TestGolden covers the generated code.
+    # The Go API of the root module (cmd, generator, pkg) and the generated API must stay compatible
+    # within v1. Both are compared with the latest release. The CLI flags are not checked.
     runs-on: ubuntu-latest
 
     steps:
@@ -169,6 +168,9 @@ jobs:
         with:
           go-version: stable
 
-      - name: Check compatibility with the latest release
+      - name: Check the Go API against the latest release
         # golang.org/x/exp has no tags; the pseudo-version pins a commit of 2026-11-13.
         run: go run golang.org/x/exp/cmd/gorelease@v0.0.0-20261113113407-e3970619a1a4
+
+      - name: Check the generated API against the latest release
+        run: scripts/api_compat.sh
