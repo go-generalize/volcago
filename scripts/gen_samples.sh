@@ -241,7 +241,7 @@ check_tree() {
 			# An immutable or append-only directory cannot have entries added or removed, nor
 			# be removed.
 			probe_dir "$g"
-			check_acl "$g"
+			check_acl "$g" removed
 		elif ! grep -qxF -- "$g" <<<"$removed_files"; then
 			echo "gen_samples: $1 is a directory with other files; not publishing" >&2
 			exit 1
@@ -249,17 +249,18 @@ check_tree() {
 	done <<<"$entries"
 }
 
-# check_acl PATH: stops if PATH has an access control list. One can deny removing or renaming a
-# file that the permission bits and the probes here allow, and publishing would not keep a list
-# on a file or apply a directory's default list to the files it creates.
+# check_acl PATH [removed]: stops if PATH has an access control list. One can deny removing or
+# renaming a file that the permission bits and the probes here allow, and publishing would not
+# keep a list on a file or apply a directory's default list to the files it creates.
 check_acl() {
 	local out
 	if [ "$(uname -s)" = Darwin ]; then
 		# ls -lde prints each entry of the list on a line of its own, after the line of the file,
 		# and marks a file with extended attributes, which publishing would not keep either, with
-		# an @ after the mode. A directory stays, with its attributes.
+		# an @ after the mode. A directory that publishing keeps stays with its attributes; one
+		# that it removes, the second argument says so, loses them.
 		if ! out="$(ls -lde -- "$1")" || [ "$(wc -l <<<"$out")" -ne 1 ] ||
-			{ [ -f "$1" ] && [[ "${out%% *}" == *@ ]]; }; then
+			{ { [ -f "$1" ] || [ -n "${2-}" ]; } && [[ "${out%% *}" == *@ ]]; }; then
 			echo "gen_samples: $1 has an access control list or extended attributes, or it cannot be read; remove them (chmod -N, xattr -c) to publish" >&2
 			exit 1
 		fi
@@ -269,6 +270,18 @@ check_acl() {
 	# publishing would not keep, with a + after the mode.
 	if ! out="$(ls -ld -- "$1")" || [[ "${out%% *}" == *+ ]]; then
 		echo "gen_samples: $1 has an access control list or extended attributes, or it cannot be read; remove them to publish" >&2
+		exit 1
+	fi
+}
+
+# check_label DIR: on Linux, stops if DIR has another security label (SELinux) than the scratch
+# directory. A new file there would take the label of DIR, and the file that publishing links in
+# has the one of the scratch directory. ls -Z prints the label first, or ? without one.
+check_label() {
+	[ "$(uname -s)" != Darwin ] || return 0
+	# shellcheck disable=SC2012
+	if [ "$(ls -Zd -- "$1" | awk '{ print $1 }')" != "$(ls -Zd -- "$scratch" | awk '{ print $1 }')" ]; then
+		echo "gen_samples: $1 has another security label than the files this run creates; not publishing" >&2
 		exit 1
 	fi
 }
@@ -748,6 +761,7 @@ while IFS= read -r f; do
 	# A file that is only removed keeps no group.
 	if grep -qxF -- "$f" <<<"$changed_files"; then
 		check_group "$p"
+		check_label "$p"
 		if [ -e "$f" ]; then check_group "$f"; fi
 	fi
 	# Publishing creates files with hard links from the scratch directory. Try one in each
