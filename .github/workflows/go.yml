@@ -125,3 +125,33 @@ jobs:
             exit 1
           fi
 
+  test-windows:
+    # The CLI runs on Windows too, where paths and line endings differ. The emulator tests need the
+    # Linux job.
+    runs-on: windows-latest
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - name: Install mockgen
+        run: GOBIN="$(pwd -W)/bin" go install "go.uber.org/mock/mockgen@$(sed -n 's/^MOCKGEN_VERSION := //p' Makefile)"
+
+      - name: Compare the committed samples with the generator output
+        run: |
+          go test ./generator -run '^TestGolden$' -count=1 -v -require-mocks | tee "$RUNNER_TEMP/golden.log"
+          grep -q '^--- PASS: TestGolden ' "$RUNNER_TEMP/golden.log"
+
+      - name: Run the tests without the emulator
+        run: |
+          go test ./... -count=1
+          for m in examples generator/testfiles; do (cd "$m" && go test ./... -count=1) || exit 1; done
+
