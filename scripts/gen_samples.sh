@@ -240,19 +240,45 @@ if ! flock -n 9; then
 fi
 
 
-# The script handles paths as lines and tab-separated fields and prints them, so no path under the
-# modules may contain a control character or a backslash. Nor anything but ASCII: a file system
-# that ignores case or normalizes names would match other spellings than the script can tell.
+# check_layout BASE: stops if the modules under BASE hold what this script does not handle. It
+# runs on the checkout and on the regenerated copy, whose outputs publishing would bring in.
+check_layout() {
+	local base="$1" m bad
+	for m in "${modules[@]}"; do
+		# The script handles paths as lines and tab-separated fields and prints them, so no path
+		# under the modules may contain a control character or a backslash. Nor anything but
+		# ASCII: a file system that ignores case or normalizes names would match other spellings
+		# than the script can tell. The trailing slash keeps a newline at the end of the name,
+		# which $( ) would drop.
+		bad="$(find "$base/$m" \( -name '*[[:cntrl:]]*' -o -name '*\\*' -o -name '*[! -~]*' \) -print -quit && echo /)"
+		bad="${bad%/}"
+		bad="${bad%$'\n'}"
+		if [ -n "$bad" ]; then
+			# A generated file with such a name is not removed either: remove or rename it by hand.
+			echo "gen_samples: $(printf '%q' "${bad#"$base/"}") contains a control character, a backslash or a character that is not ASCII; rename or remove it first" >&2
+			exit 1
+		fi
+		# The copy to staging follows symbolic links, so a linked directory or file would be staged
+		# as ordinary ones that the checkout does not have.
+		bad="$(find "$base/$m" -type l -print -quit)"
+		if [ -n "$bad" ]; then
+			echo "gen_samples: ${bad#"$base/"} is a symbolic link; replace it with what it points to first" >&2
+			exit 1
+		fi
+		# go build ./... and go generate ./... skip a module inside, but its generated files would
+		# be planned as removed. Any case, as a file system that ignores case finds go.mod as GO.MOD.
+		# Go would build a vendor directory in vendor mode, which the checks of this run skip. Git
+		# lists another checkout inside as one entry, so its files would not be copied to staging.
+		bad="$(find "$base/$m" -mindepth 1 \( \( -iname go.mod ! -ipath "$base/$m/go.mod" \) -o -iname vendor -o -iname .git \) -print -quit)"
+		if [ -n "$bad" ]; then
+			echo "gen_samples: ${bad#"$base/"} is a nested module, a vendor directory or a Git checkout, which this script does not support; move it away first" >&2
+			exit 1
+		fi
+	done
+}
+check_layout "$root"
+
 for m in "${modules[@]}"; do
-	# The trailing slash keeps a newline at the end of the name, which $( ) would drop.
-	bad="$(find "$root/$m" \( -name '*[[:cntrl:]]*' -o -name '*\\*' -o -name '*[! -~]*' \) -print -quit && echo /)"
-	bad="${bad%/}"
-	bad="${bad%$'\n'}"
-	if [ -n "$bad" ]; then
-		# A generated file with such a name is not removed either: remove or rename it by hand.
-		echo "gen_samples: $(printf '%q' "${bad#"$root/"}") contains a control character, a backslash or a character that is not ASCII; rename or remove it first" >&2
-		exit 1
-	fi
 	# A sparse checkout leaves tracked files out of the working tree, and their directives with
 	# them, which would make their outputs look stale.
 	if ! listed="$(git -C "$root" ls-files -t -- "$m")"; then
@@ -262,28 +288,6 @@ for m in "${modules[@]}"; do
 	# -t marks skip-worktree entries S, also when they are assume-unchanged.
 	if grep -q '^S ' <<<"$listed"; then
 		echo "gen_samples: $m has files that the sparse checkout leaves out; check them out first" >&2
-		exit 1
-	fi
-	# The copy to staging follows symbolic links, so a linked directory or file would be staged as
-	# ordinary ones that the checkout does not have.
-	if [ -n "$(find "$root/$m" -type l -print -quit)" ]; then
-		echo "gen_samples: $m holds a symbolic link; replace it with what it points to first" >&2
-		exit 1
-	fi
-	# go build ./... and go generate ./... skip a module inside, but its generated files would be
-	# planned as removed. Any case, as a file system that ignores case finds go.mod as GO.MOD.
-	if [ -n "$(find "$root/$m" -mindepth 2 -iname go.mod -print -quit)" ]; then
-		echo "gen_samples: $m holds another Go module; move it out first" >&2
-		exit 1
-	fi
-	# Go would build a vendor directory there in vendor mode, which the checks of this run skip.
-	if [ -n "$(find "$root/$m" -type d -iname vendor -print -quit)" ]; then
-		echo "gen_samples: $m holds a vendor directory, which is not supported; remove it first" >&2
-		exit 1
-	fi
-	# Git lists another checkout inside as one entry, so its files would not be copied to staging.
-	if [ -n "$(find "$root/$m" -mindepth 1 -iname .git -print -quit)" ]; then
-		echo "gen_samples: $m holds another Git checkout or a submodule; move it away first" >&2
 		exit 1
 	fi
 done
@@ -524,6 +528,9 @@ if [ "$(LC_ALL=C sort -u <<<"$staged_files")" != "$expected" ]; then
 	echo "gen_samples: the regenerated files do not all start with a generated header, or more were written; not publishing" >&2
 	exit 1
 fi
+
+# Publishing brings the outputs into the checkout, where the next run checks the same layout.
+check_layout "$stage"
 
 # The regenerated modules, tests included, must still build: a package may import an output that
 # moved, for example.
