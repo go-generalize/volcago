@@ -596,6 +596,25 @@ while IFS=$'\t' read -r f sum _; do
 	if [ "$sum" = directory ] && in_modules "$f"; then mkdir -p -- "$stage/$f"; fi
 done <<<"$baseline_inputs"
 
+# The copy must have every path under its own spelling and nothing else. Where TMPDIR ignores case
+# and the checkout does not, two spellings of a directory become one, which the lookups above find
+# under either spelling.
+expected="$(
+	paths="$(while IFS=$'\t' read -r f sum _; do
+		if [ "$f" != HEAD ] && [ "$sum" != missing ]; then printf '%s\n' "$f"; fi
+	done <<<"$baseline_inputs")"
+	{ printf '%s\n' "$paths"; ancestors <<<"$paths"; } | sed '/^$/d' | sort -u
+)"
+if ! actual="$(cd "$stage" && find . -path ./bin -prune -o -print | sed -e '/^\.$/d' -e 's|^\./||' | sort -u)"; then
+	echo "gen_samples: cannot scan the staging copy" >&2
+	exit 1
+fi
+if [ "$actual" != "$expected" ]; then
+	diff_line="$(diff <(printf '%s\n' "$expected") <(printf '%s\n' "$actual") | grep '^[<>]' | head -n 1)"
+	echo "gen_samples: the copy in $stage does not hold the inputs under their spelling ($diff_line); set TMPDIR to a file system that tells case apart" >&2
+	exit 1
+fi
+
 # Regenerate in the copy, with the tools of the copy.
 cd "$stage"
 export PATH="$stage/bin:$PATH"
