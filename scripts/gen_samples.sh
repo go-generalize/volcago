@@ -384,6 +384,12 @@ for m in "${modules[@]}"; do
 		echo "gen_samples: $m holds a symbolic link; replace it with what it points to first" >&2
 		exit 1
 	fi
+	# go build ./... and go generate ./... skip a module inside, but its generated files would be
+	# planned as removed.
+	if [ -n "$(find "$root/$m" -mindepth 2 -name go.mod -print -quit)" ]; then
+		echo "gen_samples: $m holds another Go module; move it out first" >&2
+		exit 1
+	fi
 	# Git lists another checkout inside as one entry, so its files would not be copied to staging.
 	if [ -n "$(find "$root/$m" -mindepth 1 -name .git -print -quit)" ]; then
 		echo "gen_samples: $m holds another Git checkout or a submodule; move it away first" >&2
