@@ -303,14 +303,15 @@ if [ "$(uname -s)" != Darwin ] && [ ! -r /proc/self/mountinfo ]; then
 fi
 for m in "${modules[@]}"; do
 	p="$physical_root/$m"
-	between=()
+	# The module and the directories above it; never empty, which Bash 3.2 cannot expand with set -u.
+	between=("$p")
 	q="$(dirname -- "$p")"
 	while [ "$q" != "$physical_root" ]; do
 		between+=("$q")
 		q="$(dirname -- "$q")"
 	done
 	if ! root_dev="$(devices "$physical_root")" ||
-		! devs="$({ devices "${between[@]}" "$p" && find "$p" -type d -exec sh -c 'if [ "$(uname -s)" = Darwin ]; then stat -f %d -- "$@"; else stat -c %d -- "$@"; fi' sh {} +; } | sort -u)"; then
+		! devs="$({ devices "${between[@]}" && find "$p" -type d -exec sh -c 'if [ "$(uname -s)" = Darwin ]; then stat -f %d -- "$@"; else stat -c %d -- "$@"; fi' sh {} +; } | sort -u)"; then
 		echo "gen_samples: cannot read the file systems of $m" >&2
 		exit 1
 	fi
