@@ -480,6 +480,17 @@ done
 # interrupted run published never decides what this run writes. A fixture package must therefore
 # load without its generated files and mocks.
 generated_files "$stage" | while IFS= read -r f; do rm -- "./$f"; done
+# The packages without a directive must build too: an output of another package's directive
+# would otherwise make one build only once that output exists.
+for m in "${modules[@]}"; do
+	for tags in "" internal; do
+		if ! pkgs="$(cd "$m" && go list -tags="$tags" ./...)" ||
+			{ [ -n "$pkgs" ] && ! (cd "$m" && go build -tags="$tags" ./...); }; then
+			echo "gen_samples: $m does not build without its generated files and mocks; a fixture package must not need them" >&2
+			exit 1
+		fi
+	done
+done
 mocks_list="$(mktemp)"
 outputs_list="$(mktemp)"
 if ! golden -validate-only -mocks-file "$mocks_list" -outputs-file "$outputs_list"; then
