@@ -171,10 +171,28 @@ link_exact() {
 	return 1
 }
 
+# check_flags DIR: stops if DIR is append-only or immutable, where a probe could be created but
+# not removed, and publishing could not move or remove files. On Linux internal/xattrs reads the
+# flags, as lsattr may be missing; on macOS ls -O prints them.
+check_flags() {
+	local out
+	if [ "$(uname -s)" = Darwin ]; then
+		# shellcheck disable=SC2012
+		out="$(ls -ldO -- "$1" | awk '{ print $5 }')" || exit 1
+		[[ ",$out," =~ ,(uappnd|sappnd|uchg|schg), ]] || return 0
+	else
+		out="$("$stage/bin/xattrs" -flags "$1")" || exit 1
+		[ -n "$out" ] || return 0
+	fi
+	echo "gen_samples: $1 is append-only or immutable; clear that (chattr -a -i, or chflags nouappnd,nouchg) to publish" >&2
+	exit 1
+}
+
 # probe_dir DIR: stops unless a file can be created in DIR and removed again. The name is new to
 # this run and is recorded before the file is created, exclusively.
 probe_dir() {
 	local name="$1/.gen_samples-probe.${scratch##*.}"
+	check_flags "$1"
 	printf '%s\n' "$name" >>"$recovery/probes"
 	if ! (set -C && : >"$name") 2>/dev/null || ! rm -f -- "$name" 2>/dev/null || [ -e "$name" ]; then
 		echo "gen_samples: cannot create and remove files in $1; not publishing" >&2
@@ -323,9 +341,9 @@ file_mode() {
 }
 
 # remove_probes: removes the probes recorded in "$recovery/probes" that are still there: empty
-# files and directories, at the recorded paths.
+# files and directories, at the recorded paths. It fails, naming each, if it cannot remove one.
 remove_probes() {
-	local p
+	local p failed=""
 	[ -f "$recovery/probes" ] && [ ! -L "$recovery/probes" ] || return 0
 	# The whole list is checked before anything is removed: only names that this script gives its
 	# probes, in the worktree, not through a symbolic link.
@@ -338,11 +356,15 @@ remove_probes() {
 		fi
 	done <"$recovery/probes"
 	while IFS= read -r p; do
-		if [ -f "$p" ] && [ ! -L "$p" ] && [ ! -s "$p" ]; then rm -f -- "$p"; fi
+		if [ -f "$p" ] && [ ! -L "$p" ] && [ ! -s "$p" ] && ! rm -f -- "$p" 2>/dev/null; then
+			echo "gen_samples: cannot remove $p, a probe of this script; remove it (if its directory is append-only or immutable, clear that first) and run again" >&2
+			failed=1
+		fi
 	done <"$recovery/probes"
 	while IFS= read -r p; do
 		if [ -d "$p" ] && [ ! -L "$p" ]; then rmdir -- "$p" 2>/dev/null || true; fi
 	done <"$recovery/probes"
+	[ -z "$failed" ]
 }
 
 on_exit() {
@@ -476,7 +498,7 @@ mkdir -p -- "$recovery"
 # The checks below record each probe file and directory here before they create it. Remove the
 # probes that an interrupted run left.
 cd "$root"
-remove_probes
+remove_probes || exit 1
 probes_checked=1
 : >"$recovery/probes"
 
@@ -714,6 +736,19 @@ changed_files="$(
 	done <<<"$new_files"
 )"
 
+# Publishing moves files aside to the recovery directory and records them there, so it must be
+# able to create, rename and remove files in it, on the file system of the files.
+check_flags "$recovery"
+if [ ! -w "$recovery" ] || [ ! -x "$recovery" ] || ! check="$(mktemp "$recovery/.check.XXXXXX" 2>/dev/null)" ||
+	! mv -f -- "$check" "$check.moved" || ! rm -f -- "$check.moved"; then
+	echo "gen_samples: cannot create, rename and remove files in $recovery; not publishing" >&2
+	exit 1
+fi
+if [ "$(device "$recovery")" != "$(device "$scratch")" ]; then
+	echo "gen_samples: $recovery is on another file system than $scratch; not publishing" >&2
+	exit 1
+fi
+
 # Check the working tree before changing anything: no path goes through a symlink, and every
 # file to replace is a generated file.
 while IFS= read -r f; do
@@ -790,6 +825,7 @@ while IFS= read -r f; do
 	if ! grep -qxF -- "$p" <<<"${probed-}"; then
 		# The name is new to this run and is recorded before the file is created, exclusively.
 		name="$p/.gen_samples-probe.${scratch##*.}"
+		check_flags "$p"
 		printf '%s\n' "$name" >>"$recovery/probes"
 		if ! (set -C && : >"$name") 2>/dev/null; then
 			echo "gen_samples: cannot create $name; not publishing" >&2
