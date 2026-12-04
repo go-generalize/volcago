@@ -405,6 +405,14 @@ while IFS=$'\t' read -r f sum _; do
 	exit 1
 done <<<"$baseline_inputs"
 
+# The copy holds every directory of the modules, also one that holds only generated files, which
+# publishing empties and leaves: a package that embeds a directory pattern must build with it.
+if ! dirs="$(cd "$root" && find "${modules[@]}" -type d)"; then
+	echo "gen_samples: cannot list the directories of the modules" >&2
+	exit 1
+fi
+while IFS= read -r d; do mkdir -p -- "$stage/$d"; done <<<"$dirs"
+
 # Regenerate in the copy, with the tools of the copy.
 cd "$stage"
 export PATH="$stage/bin:$PATH"
@@ -481,15 +489,14 @@ if ! golden -skip '^TestGolden/platforms$' -validate-only -mocks-file "$mocks_li
 	echo "gen_samples: note that a fixture package must load without its generated files and mocks" >&2
 	exit 1
 fi
-# The copy has no generated files and no empty directories, so a directory at an output path holds
-# other files.
+# A directory at an output path is in the way, empty or not.
 cat -- "$outputs_list" "$mocks_list" | while IFS= read -r f; do
 	if [ -d "$f" ] && [ ! -L "$f" ]; then
-		echo "gen_samples: ${f#"$stage"/} is a directory with files that no directive writes; move them away first" >&2
+		echo "gen_samples: ${f#"$stage"/} is a directory; move it away first" >&2
 		exit 1
 	fi
 done
-# The CLI does not create the output directory, and the copy has no empty directories.
+# The CLI does not create the output directory.
 while IFS= read -r f; do mkdir -p -- "$(dirname -- "$f")"; done <"$outputs_list"
 for m in "${modules[@]}"; do
 	(cd "$m" && go generate -skip "$mockgen_directive" ./...)
