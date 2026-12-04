@@ -308,10 +308,11 @@ for m in "${modules[@]}"; do
 	fi
 	# A sparse checkout leaves tracked files out of the working tree, and their directives with
 	# them, which would make their outputs look stale.
-	if ! listed="$(git -C "$root" ls-files -v -- "$m")"; then
+	if ! listed="$(git -C "$root" ls-files -t -- "$m")"; then
 		echo "gen_samples: cannot list the files of $m" >&2
 		exit 1
 	fi
+	# -t marks skip-worktree entries S, also when they are assume-unchanged.
 	if grep -q '^S ' <<<"$listed"; then
 		echo "gen_samples: $m has files that the sparse checkout leaves out; check them out first" >&2
 		exit 1
