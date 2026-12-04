@@ -281,27 +281,29 @@ check_layout() {
 check_layout "$root"
 
 # A file system mounted under the modules holds files of another tree, which the script would
-# remove as stale. find -xdev does not enter one, so it finds fewer files. A bind mount of the same
-# file system is only in the mount table, which Linux has in /proc/self/mountinfo, with octal
-# escapes; macOS has no bind mounts. A mount at the module itself has another device than its
-# parent.
+# remove as stale, or receives outputs. Every directory of a module, the module itself included,
+# must be on the device of the directory that holds the module. A bind mount of the same file system
+# is only in the mount table, which Linux has in /proc/self/mountinfo, with octal escapes; macOS has
+# no bind mounts.
+# devices DIR...: the device numbers of DIR..., one per line.
+devices() {
+	if [ "$(uname -s)" = Darwin ]; then stat -f '%d' -- "$@"; else stat -c '%d' -- "$@"; fi
+}
 physical_root="$(cd "$root" && pwd -P)"
+if [ "$(uname -s)" != Darwin ] && [ ! -r /proc/self/mountinfo ]; then
+	echo "gen_samples: cannot read /proc/self/mountinfo to check for mount points" >&2
+	exit 1
+fi
 for m in "${modules[@]}"; do
 	p="$physical_root/$m"
-	if ! all="$(find "$p" | wc -l)" || ! here="$(find "$p" -xdev | wc -l)"; then
-		echo "gen_samples: cannot list $m" >&2
+	if ! parent_dev="$(devices "$(dirname -- "$p")")" ||
+		! devs="$(find "$p" -type d -exec sh -c 'if [ "$(uname -s)" = Darwin ]; then stat -f %d -- "$@"; else stat -c %d -- "$@"; fi' sh {} + | sort -u)"; then
+		echo "gen_samples: cannot read the file systems of $m" >&2
 		exit 1
 	fi
 	bad=""
-	[ "$all" = "$here" ] || bad="another file system"
-	# A file system mounted at the module itself is where find -xdev starts.
-	if ! dev="$(stat -c '%d' -- "$p" 2>/dev/null || stat -f '%d' -- "$p")" ||
-		! parent_dev="$(stat -c '%d' -- "$(dirname -- "$p")" 2>/dev/null || stat -f '%d' -- "$(dirname -- "$p")")"; then
-		echo "gen_samples: cannot read the file system of $m" >&2
-		exit 1
-	fi
-	[ "$dev" = "$parent_dev" ] || bad="$p"
-	if [ -z "$bad" ] && [ -r /proc/self/mountinfo ]; then
+	[ "$devs" = "$parent_dev" ] || bad="another file system"
+	if [ -z "$bad" ] && [ "$(uname -s)" != Darwin ]; then
 		while read -r _ _ _ _ mp _; do
 			mp="$(printf '%b' "$mp")"
 			case "$mp" in "$p" | "$p"/*) bad="$mp" && break ;; esac
