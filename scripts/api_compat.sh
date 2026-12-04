@@ -1,83 +1,114 @@
 #!/usr/bin/env bash
-# Checks that the generated API stays compatible with a release, the latest one by default.
+# Checks that the generated API stays compatible with the v1 releases.
 #
-# The fixtures in examples and generator/testfiles of the release tag are generated twice, in two
-# temporary copies: with the volcago of the release and with the volcago of this checkout. apidiff
-# then compares the API of the two outputs. The script fails on an incompatible change, such as a
-# removed method, and when this checkout cannot generate a fixture of the release. Since the inputs
-# come from the tag, changing the fixtures in a later commit does not remove a case from the check.
+# For each release, the fixtures in examples and generator/testfiles of its tag are generated twice,
+# in temporary copies: with the volcago of the release and with the volcago of this checkout.
+# apidiff then compares the API of the two outputs. The script fails on an incompatible change,
+# such as a removed method, and when this checkout cannot generate a fixture of a release. Since the
+# inputs come from the tags, and every release since the first one checked is compared, removing a
+# fixture in a later commit or release does not take a released case out of the check.
 #
-# The tag must be in the local repository (git fetch --tags).
+# The tags must be in the local repository (git fetch --tags).
 #
-# Usage: scripts/api_compat.sh [version]
+# Usage: scripts/api_compat.sh [version...]
+#   Without arguments, every v1 release from v1.13.1 on is compared.
 set -euo pipefail
 unset CDPATH TAR_OPTIONS
 
+# The first release compared. The fixtures of older releases are not set up for this script.
+first_release=v1.13.1
 # golang.org/x/exp has no tags; the pseudo-version pins a commit of 2026-11-13.
 apidiff_version=v0.0.0-20261113113407-e3970619a1a4
 modules=(examples generator/testfiles)
+# The volcago directives: the command is volcago, by name or by a path such as ../bin/volcago.
+directive='^//go:generate[ \t]+([^ \t]*/)?volcago([ \t]|$)'
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 export GOWORK=off GOFLAGS=-mod=readonly GOPACKAGESDRIVER=off
 
+if [ "$#" -gt 0 ]; then
+	releases=("$@")
+else
+	releases=()
+	while IFS= read -r v; do
+		releases+=("$v")
+	done < <(git tag --list 'v1.*' | grep -E '^v1\.[0-9]+\.[0-9]+$' | sort -V |
+		sed -n "/^$first_release\$/,\$p")
+	if [ "${#releases[@]}" -eq 0 ]; then
+		echo "no release tags from $first_release on; run git fetch --tags" >&2
+		exit 1
+	fi
+fi
+for v in "${releases[@]}"; do
+	if ! git rev-parse -q --verify "refs/tags/$v^{commit}" >/dev/null; then
+		echo "tag $v is not in the repository; run git fetch --tags" >&2
+		exit 1
+	fi
+done
+
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-base="${1:-$(cd "$tmp" && go list -m -f '{{.Version}}' github.com/go-generalize/volcago@latest)}"
-if ! git rev-parse -q --verify "refs/tags/$base^{commit}" >/dev/null; then
-	echo "tag $base is not in the repository; run git fetch --tags" >&2
-	exit 1
-fi
 mockgen_version="$(sed -n 's/^MOCKGEN_VERSION := //p' Makefile)"
-echo "Comparing the generated API with volcago $base"
-
-mkdir "$tmp/released" "$tmp/current"
-GOBIN="$tmp/released" go install "github.com/go-generalize/volcago/cmd/volcago@$base"
+mkdir "$tmp/current"
 go build -o "$tmp/current/volcago" ./cmd/volcago
 GOBIN="$tmp/tools" go install "golang.org/x/exp/cmd/apidiff@$apidiff_version"
 GOBIN="$tmp/tools" go install "go.uber.org/mock/mockgen@$mockgen_version"
 
-# Writes the fixtures of the tag to $tmp/fixtures-$1 and generates them with the volcago in $tmp/$1.
-# The directives in examples call ../bin/volcago and ../../bin/mockgen.
+# generate VERSION SIDE writes the fixtures of the tag VERSION to $tmp/VERSION/SIDE and generates
+# them with the volcago in $tmp/SIDE. The directives in examples call ../bin/volcago and
+# ../../bin/mockgen.
 generate() {
-	local side="$1" dir="$tmp/fixtures-$1"
-	mkdir "$dir"
-	git archive "refs/tags/$base" "${modules[@]}" | tar -x -C "$dir"
+	local version="$1" side="$2" dir="$tmp/$1/$2"
+	mkdir -p "$dir"
+	git archive "refs/tags/$version" "${modules[@]}" | tar -x -C "$dir"
 	mkdir "$dir/bin"
 	cp "$tmp/$side/volcago" "$tmp/tools/mockgen" "$dir/bin/"
 	for m in "${modules[@]}"; do
 		(
 			cd "$dir/$m"
 			find . -name '*_gen.go' -type f -delete
-			if ! PATH="$dir/bin:$PATH" go generate -run '^//go:generate (\.\./)*(bin/)?volcago ' ./...; then
-				echo "the $side volcago cannot generate the fixtures of $base in $m" >&2
+			# Every volcago directive of the release must run, or a case would drop out silently.
+			want="$(grep -rE --include='*.go' '^//go:generate[[:space:]].*volcago' . | wc -l)"
+			# go generate -n prints the commands to stderr.
+			got="$(PATH="$dir/bin:$PATH" go generate -n -run "$directive" ./... 2>&1 >/dev/null | wc -l)"
+			if [ "$want" -eq 0 ] || [ "$want" -ne "$got" ]; then
+				echo "$version $m: $want volcago directives, $got selected" >&2
 				exit 1
 			fi
-			if [ -z "$(find . -name '*_gen.go' -type f)" ]; then
-				echo "the $side volcago generated nothing in $m" >&2
+			if ! PATH="$dir/bin:$PATH" go generate -run "$directive" ./...; then
+				echo "the $side volcago cannot generate the fixtures of $version in $m" >&2
 				exit 1
 			fi
 		)
 	done
 }
-generate released
-generate current
 
 status=0
-for m in "${modules[@]}"; do
-	modpath="$(cd "$tmp/fixtures-released/$m" && go list -m)"
-	export_file="$tmp/$(echo "$m" | tr / _).export"
-	(cd "$tmp/fixtures-released/$m" && "$tmp/tools/apidiff" -m -w "$export_file" "$modpath")
-	report="$(cd "$tmp/fixtures-current/$m" && "$tmp/tools/apidiff" -m -incompatible "$export_file" "$modpath")"
-	if [ -n "$report" ]; then
-		echo "Incompatible changes to the generated API in $m since $base:"
-		echo "$report"
-		status=1
-	fi
+for v in "${releases[@]}"; do
+	echo "Comparing the generated API with volcago $v"
+	mkdir "$tmp/$v-bin"
+	GOBIN="$tmp/$v-bin" go install "github.com/go-generalize/volcago/cmd/volcago@$v"
+	mv "$tmp/$v-bin" "$tmp/released"
+	generate "$v" released
+	generate "$v" current
+	rm -r "$tmp/released"
+
+	for m in "${modules[@]}"; do
+		modpath="$(cd "$tmp/$v/released/$m" && go list -m)"
+		export_file="$tmp/$v/$(echo "$m" | tr / _).export"
+		(cd "$tmp/$v/released/$m" && "$tmp/tools/apidiff" -m -w "$export_file" "$modpath")
+		report="$(cd "$tmp/$v/current/$m" && "$tmp/tools/apidiff" -m -incompatible "$export_file" "$modpath")"
+		if [ -n "$report" ]; then
+			echo "Incompatible changes to the generated API in $m since $v:"
+			echo "$report"
+			status=1
+		fi
+	done
 done
 
 if [ "$status" -eq 0 ]; then
-	echo "The generated API is compatible with $base"
+	echo "The generated API is compatible with ${releases[*]}"
 fi
 exit "$status"
