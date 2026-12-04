@@ -568,19 +568,29 @@ while IFS= read -r f; do
 	fi
 done <<<"$on_disk"
 
-# A file or directory that is removed and an output that differ only in case are the same path on
-# a file system that ignores case, in a directory or the whole checkout, and the output would not
-# keep the mode of the old one. Either way it is a rename for the maintainer to do.
+# A path under the modules and an output, or a directory that holds one, that differ only in case
+# are the same path where lookups ignore case, in a directory or the whole checkout, and distinct
+# ones elsewhere. Either way it is a rename for the maintainer to do, so that every checkout gets
+# the same result.
+if ! existing="$(find "${modules[@]}")"; then
+	echo "gen_samples: cannot list the modules" >&2
+	exit 1
+fi
 case_clash="$(
 	{
-		printf '%s\n' "$removed_files" | ancestors | sed 's/^/old\t/'
-		printf '%s\n' "$removed_files" | sed 's/^/old\t/'
+		printf '%s\n' "$existing" | sed 's/^/old\t/'
 		printf '%s\n' "$new_files" | ancestors | sed 's/^/new\t/'
 		printf '%s\n' "$new_files" | sed 's/^/new\t/'
-	} | awk -F '\t' '$2 != "" { k = tolower($2) }
-		$1 == "old" && $2 != "" { old[k] = $2 }
-		$1 == "new" && $2 != "" { new[k] = new[k] ? new[k] : $2 }
-		END { for (k in old) if ((k in new) && old[k] != new[k]) { print old[k] " and " new[k]; exit } }'
+	} | awk -F '\t' '$2 == "" { next }
+		{ k = tolower($2) }
+		$1 == "old" { if (!(k in old)) old[k] = $2; else if (old[k] != $2) twice[k] = $2; next }
+		!(k in new) { new[k] = $2 }
+		END {
+			for (k in new) {
+				if ((k in old) && old[k] != new[k]) { print old[k] " and " new[k]; exit }
+				if (k in twice) { print old[k] " and " twice[k]; exit }
+			}
+		}'
 )"
 if [ -n "$case_clash" ]; then
 	echo "gen_samples: $case_clash differ only in case; rename by hand first" >&2
