@@ -426,14 +426,16 @@ done <<<"$baseline_inputs"
 cd "$stage"
 export PATH="$stage/bin:$PATH"
 
-# A symbolic link in the copy, a go.mod for example, would let go read the live checkout or
-# anything else.
-for m in "${modules[@]}"; do
-	if [ -n "$(find "$stage/$m" -type l -print -quit)" ]; then
-		echo "gen_samples: $m holds a symbolic link; replace it with a file first" >&2
-		exit 1
-	fi
-done
+# A symbolic link in the copy, a go.mod or a file of a replacement module for example, would let
+# go read the live checkout or anything else.
+if ! links="$(find "$stage" -path "$stage/bin" -prune -o -type l -print)"; then
+	echo "gen_samples: cannot scan the staging copy" >&2
+	exit 1
+fi
+if [ -n "$links" ]; then
+	echo "gen_samples: ${links%%$'\n'*} is a symbolic link; replace it with a file first" >&2
+	exit 1
+fi
 
 # A local replacement outside the copy would load packages from the live checkout or elsewhere.
 for m in "${modules[@]}"; do
