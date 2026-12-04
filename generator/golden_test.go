@@ -61,6 +61,10 @@ type directive struct {
 func TestGolden(t *testing.T) {
 	// The generator loads the fixtures with go/packages; a driver would load them from elsewhere.
 	t.Setenv("GOPACKAGESDRIVER", "off")
+	// The same module mode as make gen_samples: a go.work file could leave the fixture modules out,
+	// and GOFLAGS could change what the go commands below do.
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "-mod=readonly")
 
 	// The roots are resolved before rendering changes the working directory.
 	roots := make([]string, 0, len(goldenRoots))
