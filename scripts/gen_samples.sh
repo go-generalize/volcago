@@ -100,6 +100,8 @@ fingerprint() {
 		# Go reads ignored files too: a model in an ignored directory, a go.mod, an embedded file.
 		git ls-files -z --others --ignored --exclude-standard -- "${modules[@]}" "${root_sources[@]}" | tr '\0' '\n' || exit 1
 		generated_files "$root" || exit 1
+		# The directories too, empty ones included: an embed pattern can match one.
+		(cd "$root" && find "${modules[@]}" -type d) || exit 1
 	} | sort -u | while IFS= read -r f; do
 		# Git may list a file under the spelling of the index; the generator names its outputs
 		# after the spelling on disk.
@@ -409,13 +411,12 @@ while IFS=$'\t' read -r f sum _; do
 	exit 1
 done <<<"$baseline_inputs"
 
-# The copy holds every directory of the modules, also one that holds only generated files, which
-# publishing empties and leaves: a package that embeds a directory pattern must build with it.
-if ! dirs="$(cd "$root" && find "${modules[@]}" -type d)"; then
-	echo "gen_samples: cannot list the directories of the modules" >&2
-	exit 1
-fi
-while IFS= read -r d; do mkdir -p -- "$stage/$d"; done <<<"$dirs"
+# The copy holds every directory of the modules that was recorded, also one that holds only
+# generated files, which publishing empties and leaves: a package that embeds a directory pattern
+# must build with it.
+while IFS=$'\t' read -r f sum _; do
+	if [ "$sum" = directory ] && in_modules "$f"; then mkdir -p -- "$stage/$f"; fi
+done <<<"$baseline_inputs"
 
 # Regenerate in the copy, with the tools of the copy.
 cd "$stage"
