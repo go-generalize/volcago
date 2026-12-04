@@ -355,6 +355,13 @@ check_layout() {
 			echo "gen_samples: ${bad#"$base/"} is a symbolic link; replace it with what it points to first" >&2
 			exit 1
 		fi
+		# Nor is anything but a file or a directory copied: a named pipe or a socket, which an embed
+		# pattern can match.
+		bad="$(find "$base/$m" ! -type f ! -type d -print -quit)"
+		if [ -n "$bad" ]; then
+			echo "gen_samples: ${bad#"$base/"} is neither a file nor a directory; remove it first" >&2
+			exit 1
+		fi
 		# go build ./... and go generate ./... skip a module inside, but its generated files would
 		# be planned as removed. Any case, as a file system that ignores case finds go.mod as GO.MOD.
 		# Go would build a vendor directory in vendor mode, which the checks of this run skip. Git
@@ -653,16 +660,18 @@ fi
 check_layout "$stage"
 
 # The regenerated modules, tests included, must still build: a package may import an output that
-# moved, for example.
+# moved, for example. On every platform that may regenerate, as the generated code is the same.
 for m in "${modules[@]}"; do
-	# The emulator tests have the internal build tag. go vet fails without packages, which a
-	# module has when its last fixture is removed.
-	for tags in "" internal; do
-		if ! pkgs="$(cd "$m" && go list -tags="$tags" ./...)" ||
-			{ [ -n "$pkgs" ] && ! (cd "$m" && go vet -tags="$tags" ./...); }; then
-			echo "gen_samples: $m does not pass go vet with the regenerated files; not publishing" >&2
-			exit 1
-		fi
+	for platform in $platforms; do
+		# The emulator tests have the internal build tag. go vet fails without packages, which a
+		# module has when its last fixture is removed.
+		for tags in "" internal; do
+			if ! pkgs="$(cd "$m" && GOOS="${platform%/*}" GOARCH="${platform#*/}" go list -tags="$tags" ./...)" ||
+				{ [ -n "$pkgs" ] && ! (cd "$m" && GOOS="${platform%/*}" GOARCH="${platform#*/}" go vet -tags="$tags" ./...); }; then
+				echo "gen_samples: $m does not pass go vet for $platform with the regenerated files; not publishing" >&2
+				exit 1
+			fi
+		done
 	done
 done
 
