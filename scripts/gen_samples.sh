@@ -15,6 +15,12 @@ unset CDPATH
 export LC_ALL=C
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
+# The tools of the checkout, not ones that a symbolic link leads to; checked first, before a command
+# could be found there.
+if [ -L "$root/bin" ] || [ -L "$root/bin/mockgen" ]; then
+	echo "gen_samples: bin or bin/mockgen is a symbolic link; make bin a directory and run make bootstrap" >&2
+	exit 1
+fi
 # Whether the file system of the checkout ignores case.
 ignores_case=""
 if [ -e "$root/SCRIPTS/GEN_SAMPLES.SH" ]; then ignores_case=1; fi
@@ -528,7 +534,7 @@ while IFS=$'\t' read -r f sum _; do
 	if [ "$f" != HEAD ] && [ "$sum" != missing ] && [ "$sum" != directory ]; then printf '%s\0' "$f"; fi
 done <<<"$baseline_inputs" | tar --null -T - -cf - | tar -xf - -C "$stage"
 # The CLI is built from the copy below; mockgen is the pinned tool that make bootstrap installs.
-# The tool of the checkout, not one that a symbolic link leads to.
+# Again, before the tool is copied.
 if [ -L bin ] || [ -L bin/mockgen ]; then
 	echo "gen_samples: bin or bin/mockgen is a symbolic link; make bin a directory and run make bootstrap" >&2
 	exit 1
