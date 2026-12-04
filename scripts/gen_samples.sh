@@ -402,8 +402,10 @@ fi
 # modules may contain a control character or a backslash. Nor anything but ASCII: a file system
 # that ignores case or normalizes names would match other spellings than the script can tell.
 for m in "${modules[@]}"; do
-	if [ -n "$(find "$root/$m" \( -name '*[[:cntrl:]]*' -o -name '*\\*' -o -name '*[! -~]*' \) -print -quit)" ]; then
-		echo "gen_samples: a path under $m contains a control character, a backslash or a character that is not ASCII; rename it first" >&2
+	bad="$(find "$root/$m" \( -name '*[[:cntrl:]]*' -o -name '*\\*' -o -name '*[! -~]*' \) -print -quit)"
+	if [ -n "$bad" ]; then
+		# A generated file with such a name is not removed either: remove or rename it by hand.
+		echo "gen_samples: $(printf '%q' "${bad#"$root/"}") contains a control character, a backslash or a character that is not ASCII; rename or remove it first" >&2
 		exit 1
 	fi
 	# A sparse checkout leaves tracked files out of the working tree, and their directives with
