@@ -58,8 +58,12 @@ jobs:
       - name: Build the fixtures as committed
         # Before regenerating: make gen_samples could supply an ignored mock that a test imports.
         run: |
+          # go vet fails without packages, which a module has when its last fixture is removed.
           for m in examples generator/testfiles; do
-            (cd "$m" && go vet ./... && go vet -tags=internal ./...) || exit 1
+            for tags in "" internal; do
+              pkgs="$(cd "$m" && go list -tags="$tags" ./...)" || exit 1
+              if [ -n "$pkgs" ]; then (cd "$m" && go vet -tags="$tags" ./...) || exit 1; fi
+            done
           done
 
       - name: Ensure samples are generated
@@ -108,8 +112,12 @@ jobs:
       - name: Build the fixtures as committed
         # Before regenerating: make gen_samples could supply an ignored mock that a test imports.
         run: |
+          # go vet fails without packages, which a module has when its last fixture is removed.
           for m in examples generator/testfiles; do
-            (cd "$m" && go vet ./... && go vet -tags=internal ./...) || exit 1
+            for tags in "" internal; do
+              pkgs="$(cd "$m" && go list -tags="$tags" ./...)" || exit 1
+              if [ -n "$pkgs" ]; then (cd "$m" && go vet -tags="$tags" ./...) || exit 1; fi
+            done
           done
 
       - name: Ensure samples are generated
