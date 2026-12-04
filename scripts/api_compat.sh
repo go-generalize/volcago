@@ -61,14 +61,53 @@ done
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-mockgen_version="$(sed -n 's/^MOCKGEN_VERSION := //p' Makefile)"
+# install_mockgen DIR MAKEFILE installs the mockgen that MAKEFILE pins into DIR. Each side generates
+# its mocks with its own mockgen, so a change of the pin is compared too.
+install_mockgen() {
+	local version
+	version="$(printf '%s\n' "$2" | sed -n 's/^MOCKGEN_VERSION := //p')"
+	if [ -z "$version" ]; then
+		echo "no MOCKGEN_VERSION in the Makefile" >&2
+		exit 1
+	fi
+	GOBIN="$1" go install "go.uber.org/mock/mockgen@$version"
+}
+
 mkdir "$tmp/current"
 go build -o "$tmp/current/volcago" ./cmd/volcago
+install_mockgen "$tmp/current" "$(cat Makefile)"
 GOBIN="$tmp/tools" go install "golang.org/x/exp/cmd/apidiff@$apidiff_version"
-GOBIN="$tmp/tools" go install "go.uber.org/mock/mockgen@$mockgen_version"
+
+# requirements prints the requirements of the go.mod in the current directory, one "path version"
+# per line.
+requirements() {
+	go mod edit -json | awk '
+		/^\t"Require": \[/ { in_require = 1; next }
+		in_require && /^\t\]/ { in_require = 0 }
+		in_require && /"Path":/ { gsub(/[",]/, "", $2); path = $2 }
+		in_require && /"Version":/ { gsub(/[",]/, "", $2); print path, $2 }'
+}
+
+# raise_requirements MODULE raises the requirements of the fixture module MODULE, in the current
+# directory, to those of the same module in this checkout, and adds the checksums of the checkout.
+# The output of this checkout may need a module, or a version of one, that the tag does not require.
+# A requirement is never lowered.
+raise_requirements() {
+	local path version old
+	while read -r path version; do
+		old="$(requirements | awk -v p="$path" '$1 == p { print $2 }')"
+		if [ -z "$old" ] || { [ "$old" != "$version" ] &&
+			[ "$(printf '%s\n%s\n' "$old" "$version" | sort -V | tail -n 1)" = "$version" ]; }; then
+			go mod edit -require="$path@$version"
+		fi
+	done < <(cd "$root/$1" && requirements)
+	if [ -f "$root/$1/go.sum" ]; then
+		cat "$root/$1/go.sum" >>go.sum
+	fi
+}
 
 # generate NAME REF SIDE [VERSION] writes the fixtures of REF to $tmp/NAME/SIDE, generates them with
-# the volcago in $tmp/SIDE and runs the mockgen directives of the output. With VERSION, the volcago
+# the volcago in $tmp/SIDE and runs the mockgen directives of the output with the mockgen there. With VERSION, the volcago
 # directives of the files that declare a later first release (//api-compat:since) are removed
 # first. The directives in examples call ../bin/volcago and ../../bin/mockgen.
 generate() {
@@ -79,10 +118,15 @@ generate() {
 		skip_newer_fixtures "$dir" "$version"
 	fi
 	mkdir "$dir/bin"
-	cp "$tmp/$side/volcago" "$tmp/tools/mockgen" "$dir/bin/"
+	cp "$tmp/$side/volcago" "$tmp/$side/mockgen" "$dir/bin/"
 	for m in "${modules[@]}"; do
 		(
 			cd "$dir/$m"
+			if [ "$side" = current ]; then
+				raise_requirements "$m"
+				# The raised requirements can need checksums that neither go.sum has.
+				export GOFLAGS=-mod=mod
+			fi
 			# go generate looks for a command in $GOROOT/bin before PATH, so a tool there would run
 			# instead of the one of this side. Each module can select its own toolchain.
 			goroot_bin="$(go env GOROOT)/bin"
@@ -161,6 +205,7 @@ compare() {
 	echo "Comparing the generated API with volcago $version, fixtures of $name"
 	mkdir "$tmp/released"
 	GOBIN="$tmp/released" go install "github.com/go-generalize/volcago/cmd/volcago@$version"
+	install_mockgen "$tmp/released" "$(git show "refs/tags/$version:Makefile")"
 	generate "$name" "$ref" released "$skip_from"
 	generate "$name" "$ref" current "$skip_from"
 	rm -r "$tmp/released"
@@ -170,7 +215,7 @@ compare() {
 		# cannot load a module without packages. Packages under internal are part of the API too:
 		# code in the module of the model can import them.
 		released_pkgs="$(cd "$tmp/$name/released/$m" && go list -f '{{.ImportPath}} {{.Name}}' ./...)"
-		current_pkgs="$(cd "$tmp/$name/current/$m" && go list -f '{{.ImportPath}} {{.Name}}' ./...)"
+		current_pkgs="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod go list -f '{{.ImportPath}} {{.Name}}' ./...)"
 		report="$(awk 'NR == FNR { name[$1] = $2; next }
 			($1 in name) && name[$1] != $2 { print "- package " $1 ": name changed from " name[$1] " to " $2 }' \
 			<(printf '%s\n' "$released_pkgs") <(printf '%s\n' "$current_pkgs"))"
@@ -180,7 +225,7 @@ compare() {
 			modpath="$(cd "$tmp/$name/released/$m" && go list -m)"
 			export_file="$tmp/$name/$(echo "$m" | tr / _).export"
 			(cd "$tmp/$name/released/$m" && "$tmp/tools/apidiff" -m -allow-internal -w "$export_file" "$modpath")
-			diff="$(cd "$tmp/$name/current/$m" && "$tmp/tools/apidiff" -m -allow-internal -incompatible "$export_file" "$modpath")"
+			diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff" -m -allow-internal -incompatible "$export_file" "$modpath")"
 			report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d')"
 		fi
 		if [ -n "$report" ]; then
