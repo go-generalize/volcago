@@ -857,6 +857,10 @@ unchanged() {
 			echo "gen_samples: $1 changed during the run; run make gen_samples again" >&2
 			exit 1
 		fi
+	elif [ -n "$(awk -F '\t' -v p="$1" '$1 == p && $2 != "missing" { print }' <<<"$baseline")" ]; then
+		# A file that was there is gone: a branch switch removes files before it moves HEAD.
+		echo "gen_samples: $1 was removed during the run; run make gen_samples again" >&2
+		exit 1
 	fi
 }
 
