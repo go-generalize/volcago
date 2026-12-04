@@ -934,8 +934,10 @@ while IFS= read -r f; do
 	if [ "$(uname -s)" != Darwin ] && [ -f "$f" ] && [ ! -L "$f" ] &&
 		{ [ -z "$ignores_case" ] || [ "$(actual_path "$f")" = "$f" ]; }; then
 		# On Linux the new file takes the extended attributes of the one it replaces, which
-		# ls does not show: a copy of it that keeps them, with the new bytes written into it.
-		if ! cp --preserve=xattr -- "$f" "$scratch/$f" || ! cat -- "$stage/$f" >"$scratch/$f"; then
+		# ls does not show: a copy of it that keeps them, with the new bytes written into it. The
+		# copy takes the mode of the file, which may not let us write; its mode is set below.
+		if ! cp --preserve=xattr -- "$f" "$scratch/$f" || ! chmod u+w "$scratch/$f" ||
+			! cat -- "$stage/$f" >"$scratch/$f"; then
 			echo "gen_samples: cannot prepare $f with the extended attributes of the file there; not publishing" >&2
 			exit 1
 		fi
