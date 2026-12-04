@@ -27,6 +27,8 @@ apidiff_version=v0.0.0-20261113113407-e3970619a1a4
 modules=(examples generator/testfiles)
 # The volcago directives: the command is volcago, by name or by a path such as ../bin/volcago.
 directive='^//go:generate[[:blank:]]+([^[:blank:]]*/)?volcago([[:blank:]]|$)'
+# The mockgen directives that the generated files carry, as in scripts/gen_samples.sh.
+mockgen_directive='^//go:generate[[:space:]]+([^[:space:]]*/)?mockgen[[:space:]]'
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
@@ -61,10 +63,10 @@ go build -o "$tmp/current/volcago" ./cmd/volcago
 GOBIN="$tmp/tools" go install "golang.org/x/exp/cmd/apidiff@$apidiff_version"
 GOBIN="$tmp/tools" go install "go.uber.org/mock/mockgen@$mockgen_version"
 
-# generate NAME REF SIDE [VERSION] writes the fixtures of REF to $tmp/NAME/SIDE and generates them
-# with the volcago in $tmp/SIDE. With VERSION, the volcago directives of the files that declare a
-# later first release (//api-compat:since) are removed first. The directives in examples call
-# ../bin/volcago and ../../bin/mockgen.
+# generate NAME REF SIDE [VERSION] writes the fixtures of REF to $tmp/NAME/SIDE, generates them with
+# the volcago in $tmp/SIDE and runs the mockgen directives of the output. With VERSION, the volcago
+# directives of the files that declare a later first release (//api-compat:since) are removed
+# first. The directives in examples call ../bin/volcago and ../../bin/mockgen.
 generate() {
 	local name="$1" ref="$2" side="$3" version="${4:-}" dir="$tmp/$1/$3"
 	mkdir -p "$dir"
@@ -91,6 +93,11 @@ generate() {
 				if [ "$name" = HEAD ] && [ "$side" = released ]; then
 					echo "a fixture for a feature of the next release declares it: //api-compat:since vX.Y.Z" >&2
 				fi
+				exit 1
+			fi
+			# The mocks are part of the generated API.
+			if ! PATH="$dir/bin:$PATH" go generate -run "$mockgen_directive" ./...; then
+				echo "mockgen failed on the output of the $side volcago for $name in $m" >&2
 				exit 1
 			fi
 		)
