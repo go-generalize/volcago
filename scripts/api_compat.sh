@@ -10,8 +10,8 @@
 # commit or release does not take a released case out of the check. A fixture at HEAD that uses a
 # feature the last release does not have declares the first release that generates it, with a line
 #   //api-compat:since v1.14.0
-# in its file; its directives are left out of the comparison of HEAD with an older release. The
-# tags are always compared in full.
+# in its file; the file is left out of the comparison of HEAD with an older release. The tags are
+# always compared in full.
 #
 # The tags must be in the local repository (git fetch --tags).
 #
@@ -152,8 +152,8 @@ raise_requirements() {
 }
 
 # generate NAME REF SIDE [VERSION] writes the fixtures of REF to $tmp/NAME/SIDE, generates them with
-# the volcago in $tmp/SIDE and runs the mockgen directives of the output with the mockgen there. With VERSION, the volcago
-# directives of the files that declare a later first release (//api-compat:since) are removed
+# the volcago in $tmp/SIDE and runs the mockgen directives of the output with the mockgen there.
+# With VERSION, the files that declare a later first release (//api-compat:since) are removed
 # first. The directives in examples call ../bin/volcago and ../../bin/mockgen.
 generate() {
 	local name="$1" ref="$2" side="$3" version="${4:-}" dir="$tmp/$1/$3"
@@ -233,8 +233,9 @@ remove_generated() {
 	done < <(find . -type f -name '*.go' -print0)
 }
 
-# skip_newer_fixtures DIR VERSION removes the volcago directives of the files under DIR that declare
-# a first release later than VERSION.
+# skip_newer_fixtures DIR VERSION removes the files under DIR that declare a first release later than
+# VERSION: the older volcago may not even parse the models in them. A file that the remaining files
+# use cannot be left out, and generation fails then.
 skip_newer_fixtures() {
 	local dir="$1" version="$2" file since
 	while IFS= read -r file; do
@@ -243,11 +244,9 @@ skip_newer_fixtures() {
 			echo "$file: malformed //api-compat:since line" >&2
 			exit 1
 		fi
-		if [ "$since" != "$version" ] &&
-			[ "$(printf '%s\n%s\n' "$version" "$since" | sort -V | tail -n 1)" = "$since" ]; then
+		if version_less "$version" "$since"; then
 			echo "Leaving out ${file#"$dir"/}, generated from $since on"
-			sed -E -i.orig "\#$directive#d" "$file"
-			rm "$file.orig"
+			rm -- "$file"
 		fi
 	done < <(grep -rl --include='*.go' '^//api-compat:since' "$dir")
 }
