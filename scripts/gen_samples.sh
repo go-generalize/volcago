@@ -417,8 +417,8 @@ while IFS= read -r p; do
 done < <(printf '%s\n' "$staged_paths"; ancestors <<<"$staged_paths")
 
 # The temporary files of publishing that an interrupted run left, which its journal names. Only
-# those names, which are random, in the modules, and only regular files of this user that are empty
-# or start with a generated header, as the temporary files do, reached without a symbolic link. A
+# those names, which are random, in the modules, and only regular files of this user that are empty,
+# start with a generated header or hold a part of one, as the temporary files do, reached without a symbolic link. A
 # run that succeeds removes the journal. The run leaves them out of what it records and copies,
 # and publishing removes them first, after every check.
 journal="$git_dir/volcago-gen-samples.tmps"
@@ -426,7 +426,16 @@ journal="$git_dir/volcago-gen-samples.tmps"
 leftover() {
 	[[ "$1" =~ ^(examples|generator/testfiles)/([^/]+/)*\.gen_samples-tmp\.[A-Za-z0-9]{6}$ ]] &&
 		[[ "/$1/" != */../* ]] && ! (cd "$root" && has_symlink "$1") && [ -f "$root/$1" ] && [ ! -L "$root/$1" ] && [ -O "$root/$1" ] &&
-		{ [ ! -s "$root/$1" ] || is_generated "$root/$1"; }
+		{ [ ! -s "$root/$1" ] || is_generated "$root/$1" || header_prefix "$root/$1"; }
+}
+# header_prefix FILE: whether FILE holds the start of a generated header and nothing else, as a
+# write that was cut short leaves it.
+header_prefix() {
+	local c
+	[ "$(wc -c <"$1")" -lt 64 ] || return 1
+	c="$(cat -- "$1"; echo /)" || return 1
+	c="${c%/}"
+	[ -n "$c" ] && { [[ "$volcago_header" == "$c"* ]] || [[ "$mockgen_header" == "$c"* ]]; }
 }
 # Git keeps it, and nothing but a regular file of this user may be there.
 if [ -L "$journal" ] || { [ -e "$journal" ] && { [ ! -f "$journal" ] || [ ! -O "$journal" ]; }; }; then
