@@ -483,6 +483,15 @@ for m in . "${modules[@]}"; do
 	done <<<"$replaced"
 done
 
+# go generate puts $GOROOT/bin before PATH, so a tool there would run instead of the one here.
+goroot_bin="$(go env GOROOT)/bin"
+for tool in volcago mockgen; do
+	if [ -e "$goroot_bin/$tool" ] || [ -e "$goroot_bin/$tool.exe" ]; then
+		echo "gen_samples: $goroot_bin/$tool would run instead of the tools of this run; remove it first" >&2
+		exit 1
+	fi
+done
+
 # The CLI that the directives run is built from the copy, so that it and TestGolden use the same
 # sources.
 go build -buildvcs=false -o "$stage/bin/volcago" ./cmd/volcago
