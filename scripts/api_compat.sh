@@ -96,13 +96,8 @@ generate() {
 			# when nothing matches.
 			want="$({ grep -rE --include='*.go' '^//go:generate[[:space:]].*volcago' . || [ "$?" -eq 1 ]; } | wc -l)"
 			if [ "$want" -eq 0 ]; then
-				# Only the fixtures of HEAD can be left without a directive, when every fixture of
-				# the module declares a later first release.
-				if [ -n "$version" ]; then
-					exit 0
-				fi
-				echo "$name $m: no volcago directives" >&2
-				exit 1
+				# A module without fixtures, or whose fixtures all declare a later first release.
+				exit 0
 			fi
 			# go generate -n prints the commands to stderr.
 			got="$(PATH="$dir/bin:$PATH" go generate -n -run "$directive" ./... 2>&1 >/dev/null | wc -l)"
@@ -171,7 +166,8 @@ compare() {
 
 	for m in "${modules[@]}"; do
 		# apidiff matches the packages by import path and does not compare their names, and it
-		# cannot load a module without packages.
+		# cannot load a module without packages. Packages under internal are part of the API too:
+		# code in the module of the model can import them.
 		released_pkgs="$(cd "$tmp/$name/released/$m" && go list -f '{{.ImportPath}} {{.Name}}' ./...)"
 		current_pkgs="$(cd "$tmp/$name/current/$m" && go list -f '{{.ImportPath}} {{.Name}}' ./...)"
 		report="$(awk 'NR == FNR { name[$1] = $2; next }
@@ -182,8 +178,8 @@ compare() {
 		elif [ -n "$released_pkgs" ]; then
 			modpath="$(cd "$tmp/$name/released/$m" && go list -m)"
 			export_file="$tmp/$name/$(echo "$m" | tr / _).export"
-			(cd "$tmp/$name/released/$m" && "$tmp/tools/apidiff" -m -w "$export_file" "$modpath")
-			diff="$(cd "$tmp/$name/current/$m" && "$tmp/tools/apidiff" -m -incompatible "$export_file" "$modpath")"
+			(cd "$tmp/$name/released/$m" && "$tmp/tools/apidiff" -m -allow-internal -w "$export_file" "$modpath")
+			diff="$(cd "$tmp/$name/current/$m" && "$tmp/tools/apidiff" -m -allow-internal -incompatible "$export_file" "$modpath")"
 			report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d')"
 		fi
 		if [ -n "$report" ]; then
