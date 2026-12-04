@@ -585,7 +585,10 @@ while IFS= read -r f; do
 	# Publishing changes the directory that holds the path, or creates it in the nearest one that
 	# exists.
 	p="$(dirname -- "$f")"
-	while [ ! -e "$p" ] || { [ ! -d "$p" ] && grep -qxF -- "$(actual_path "$p")" <<<"$removed_files"; }; do
+	# A directory under another spelling goes before the new one is created, so it counts as
+	# absent.
+	while [ ! -e "$p" ] || { [ ! -d "$p" ] && grep -qxF -- "$(actual_path "$p")" <<<"$removed_files"; } ||
+		{ [ -n "$ignores_case" ] && [ "$(actual_path "$p")" != "$p" ]; }; do
 		p="$(dirname -- "$p")"
 	done
 	if [ ! -w "$p" ] || [ ! -x "$p" ]; then
