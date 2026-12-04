@@ -306,6 +306,16 @@ for m in "${modules[@]}"; do
 		echo "gen_samples: a path under $m contains a newline, a tab or a backslash; rename it first" >&2
 		exit 1
 	fi
+	# A sparse checkout leaves tracked files out of the working tree, and their directives with
+	# them, which would make their outputs look stale.
+	if ! listed="$(git -C "$root" ls-files -v -- "$m")"; then
+		echo "gen_samples: cannot list the files of $m" >&2
+		exit 1
+	fi
+	if grep -q '^S ' <<<"$listed"; then
+		echo "gen_samples: $m has files that the sparse checkout leaves out; check them out first" >&2
+		exit 1
+	fi
 	# Git lists another checkout inside as one entry, so its files would not be copied to staging.
 	if [ -n "$(find "$root/$m" -mindepth 1 -name .git -print -quit)" ]; then
 		echo "gen_samples: $m holds another Git checkout or a submodule; move it away first" >&2
