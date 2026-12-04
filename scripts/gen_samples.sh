@@ -75,7 +75,13 @@ generated_files() {
 				printf '%s\n' "${f#"$dir"/}"
 			fi
 		done || exit 1
-	done | sort
+	done | without_leftovers | sort
+}
+
+# without_leftovers: the lines of stdin that are not leftover temporary files of publishing.
+leftovers=""
+without_leftovers() {
+	awk 'NR == FNR { if ($0 != "") skip[$0] = 1; next } !($0 in skip)' <(printf '%s\n' "$leftovers") -
 }
 
 # in_modules PATH: whether PATH is under one of the modules.
@@ -102,7 +108,7 @@ fingerprint() {
 		generated_files "$root" || exit 1
 		# The directories too, empty ones included: an embed pattern can match one.
 		(cd "$root" && find "${modules[@]}" -type d) || exit 1
-	} | sort -u | while IFS= read -r f; do
+	} | without_leftovers | sort -u | while IFS= read -r f; do
 		# Git may list a file under the spelling of the index; the generator names its outputs
 		# after the spelling on disk.
 		if [ -n "$ignores_case" ] && in_modules "$f" && [ -e "$f" ]; then
@@ -281,9 +287,9 @@ check_layout() {
 check_layout "$root"
 
 
-# A file system mounted under the modules holds files of another tree, which the script would
-# remove as stale, or receives outputs. Every directory of a module, the module itself included,
-# must be on the device of the directory that holds the module. A bind mount of the same file system
+# A file system mounted under the modules, or over a directory that holds one, holds files of another
+# tree, which the script would remove as stale, or receives outputs. Every directory of a module,
+# and every directory between the checkout and the module, must be on the device of the checkout. A bind mount of the same file system
 # is only in the mount table, which Linux has in /proc/self/mountinfo, with octal escapes; macOS has
 # no bind mounts.
 # devices DIR...: the device numbers of DIR..., one per line.
@@ -297,17 +303,26 @@ if [ "$(uname -s)" != Darwin ] && [ ! -r /proc/self/mountinfo ]; then
 fi
 for m in "${modules[@]}"; do
 	p="$physical_root/$m"
-	if ! parent_dev="$(devices "$(dirname -- "$p")")" ||
-		! devs="$(find "$p" -type d -exec sh -c 'if [ "$(uname -s)" = Darwin ]; then stat -f %d -- "$@"; else stat -c %d -- "$@"; fi' sh {} + | sort -u)"; then
+	between=()
+	q="$(dirname -- "$p")"
+	while [ "$q" != "$physical_root" ]; do
+		between+=("$q")
+		q="$(dirname -- "$q")"
+	done
+	if ! root_dev="$(devices "$physical_root")" ||
+		! devs="$({ devices "${between[@]}" "$p" && find "$p" -type d -exec sh -c 'if [ "$(uname -s)" = Darwin ]; then stat -f %d -- "$@"; else stat -c %d -- "$@"; fi' sh {} +; } | sort -u)"; then
 		echo "gen_samples: cannot read the file systems of $m" >&2
 		exit 1
 	fi
 	bad=""
-	[ "$devs" = "$parent_dev" ] || bad="another file system"
+	[ "$devs" = "$root_dev" ] || bad="another file system"
 	if [ -z "$bad" ] && [ "$(uname -s)" != Darwin ]; then
 		while read -r _ _ _ _ mp _; do
 			mp="$(printf '%b' "$mp")"
 			case "$mp" in "$p" | "$p"/*) bad="$mp" && break ;; esac
+			for q in "${between[@]}"; do
+				if [ "$mp" = "$q" ]; then bad="$mp" && break 2; fi
+			done
 		done </proc/self/mountinfo
 	fi
 	if [ -n "$bad" ]; then
@@ -344,18 +359,20 @@ while IFS= read -r p; do
 done < <(printf '%s\n' "$staged_paths"; ancestors <<<"$staged_paths")
 
 # The temporary files of publishing that an interrupted run left, which its journal names. Only
-# those names, which are random, in the modules, after the checks above, and only regular files of
-# this user, reached without a symbolic link.
+# those names, which are random, in the modules, and only regular files of this user, reached
+# without a symbolic link. The run leaves them out of what it records and copies, and publishing
+# removes them first, after every check.
 journal="$git_dir/volcago-gen-samples.tmps"
+# leftover PATH: whether PATH is such a file.
+leftover() {
+	[[ "$1" =~ ^(examples|generator/testfiles)/([^/]+/)*\.gen_samples-tmp\.[A-Za-z0-9]{6}$ ]] &&
+		[[ "/$1/" != */../* ]] && ! (cd "$root" && has_symlink "$1") && [ -f "$root/$1" ] && [ ! -L "$root/$1" ] && [ -O "$root/$1" ]
+}
 if [ -f "$journal" ]; then
 	while IFS= read -r t; do
-		if [[ "$t" =~ ^(examples|generator/testfiles)/([^/]+/)*\.gen_samples-tmp\.[A-Za-z0-9]{6}$ ]] &&
-			[[ "/$t/" != */../* ]] && ! (cd "$root" && has_symlink "$t") && [ -f "$root/$t" ] && [ -O "$root/$t" ]; then
-			rm -f -- "$root/$t"
-		fi
+		if leftover "$t"; then leftovers+="$t"$'\n'; fi
 	done <"$journal"
 fi
-: >"$journal"
 
 cd "$root"
 
@@ -769,6 +786,11 @@ prepare() {
 # a file that cannot be prepared stops the run before anything is removed. A file that replaces
 # another takes its mode. Every change checks its target against the state at the start of the
 # run. Publishing is not a transaction: if it stops, run the script again.
+# First the temporary files that an interrupted run left, checked again.
+while IFS= read -r t; do
+	if [ -n "$t" ] && leftover "$t"; then rm -f -- "$t"; fi
+done <<<"$leftovers"
+: >"$journal"
 prepared=""
 while IFS= read -r f; do
 	[ -n "$f" ] || continue
