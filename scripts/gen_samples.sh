@@ -459,15 +459,17 @@ if [ -e "$aside" ]; then
 		[ "$(cksum <"$aside")" = "$(cat -- "$recovery/sum")" ]; then
 		# If nothing took its place, it goes back, with its mode and extended attributes, and this
 		# run replaces or removes it as usual. ln fails if anything appeared at the path.
+		# Until it is back, it stays where it is, with the records that verify it.
 		target="$(cat -- "$recovery/path" 2>/dev/null)" || target=
 		if [ -n "$target" ] && [ ! -e "$root/$target" ] && [ ! -L "$root/$target" ]; then
-			if in_modules "$target" && [[ "/$target/" != */../* ]] && [ -d "$root/$(dirname -- "$target")" ] &&
-				! (cd "$root" && has_symlink "$target") && ln -- "$aside" "$root/$target" 2>/dev/null; then
-				:
-			else
-				# Its replacement takes its mode, in this run or, if this one fails, a later one:
-				# the mode is kept until a run publishes.
-				printf '%s\t%s\n' "$(file_mode "$aside")" "$target" >>"$recovery/modes"
+			if ! in_modules "$target" || [[ "/$target/" == */../* ]]; then
+				echo "gen_samples: $recovery/path names $target, which this script does not write; check $recovery and move it away" >&2
+				exit 1
+			fi
+			if (cd "$root" && has_symlink "$target") ||
+				! mkdir -p -- "$root/$(dirname -- "$target")" || ! ln -- "$aside" "$root/$target"; then
+				echo "gen_samples: cannot put $aside back to $target, where an interrupted run moved it from; fix that and run again" >&2
+				exit 1
 			fi
 		fi
 		rm -f -- "$aside"
