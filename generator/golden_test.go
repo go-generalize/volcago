@@ -302,22 +302,28 @@ func compareMocks(t *testing.T, roots []string, examples string, mocks map[strin
 		return
 	}
 
-	// The whole repository, so that a replacement with a module next to the fixtures resolves as
-	// it does in the checkout. bin holds the tools, and .git is not read.
+	// The fixture modules, at the same places relative to each other. They replace no module
+	// locally, which make gen_samples checks, so nothing else is read.
 	root := filepath.Dir(binDir)
 	dst := t.TempDir()
-	// The temporary directory can be inside the repository, and must not be copied into itself.
+	// The temporary directory can be inside a fixture module, and must not be copied into itself.
 	dstReal, err := filepath.EvalSymlinks(dst)
 	if err != nil {
 		t.Fatalf("failed to resolve %s: %+v", dst, err)
 	}
-	// Walk the physical path, so that the paths below compare with dstReal.
-	src, err := filepath.EvalSymlinks(root)
-	if err != nil {
-		t.Fatalf("failed to resolve %s: %+v", root, err)
-	}
-	if err := copyTree(src, dst, roots, filepath.Join(src, ".git"), filepath.Join(src, "bin"), dst, dstReal); err != nil {
-		t.Fatalf("failed to copy %s: %+v", root, err)
+	for _, r := range roots {
+		rel, err := filepath.Rel(root, r)
+		if err != nil {
+			t.Fatalf("%s: %+v", r, err)
+		}
+		// Walk the physical path, so that the paths below compare with dstReal.
+		src, err := filepath.EvalSymlinks(r)
+		if err != nil {
+			t.Fatalf("failed to resolve %s: %+v", r, err)
+		}
+		if err := copyTree(src, filepath.Join(dst, rel), dst, dstReal); err != nil {
+			t.Fatalf("failed to copy %s: %+v", r, err)
+		}
 	}
 	for _, path := range existing {
 		run := mocks[path]
@@ -353,9 +359,7 @@ func compareMocks(t *testing.T, roots []string, examples string, mocks map[strin
 }
 
 // copyTree copies the directories and regular files below src to dst, except the paths in skip.
-// Other files fail inside roots, the fixtures, and are left out elsewhere: neither Go nor mockgen
-// reads them.
-func copyTree(src, dst string, roots []string, skip ...string) error {
+func copyTree(src, dst string, skip ...string) error {
 	return filepath.WalkDir(src, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -382,10 +386,8 @@ func copyTree(src, dst string, roots []string, skip ...string) error {
 			}
 
 			return os.WriteFile(target, b, 0o644)
-		case insideAny(filepath.Dir(path), roots): // the link itself would resolve elsewhere
-			return fmt.Errorf("%s is not a regular file or a directory", path)
 		default:
-			return nil
+			return fmt.Errorf("%s is not a regular file or a directory", path)
 		}
 	})
 }
