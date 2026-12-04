@@ -8,7 +8,10 @@
 # such as a removed method, and when a fixture cannot be generated. Since the inputs come from the
 # tags, and every release since the first one checked is compared, removing a fixture in a later
 # commit or release does not take a released case out of the check. A fixture at HEAD that uses a
-# feature the last release does not have fails the check until the next release.
+# feature the last release does not have declares the first release that generates it, with a line
+#   //api-compat:since v1.14.0
+# in its file; its directives are left out of the comparison of HEAD with an older release. The
+# tags are always compared in full.
 #
 # The tags must be in the local repository (git fetch --tags).
 #
@@ -23,7 +26,7 @@ first_release=v1.13.1
 apidiff_version=v0.0.0-20261113113407-e3970619a1a4
 modules=(examples generator/testfiles)
 # The volcago directives: the command is volcago, by name or by a path such as ../bin/volcago.
-directive='^//go:generate[ \t]+([^ \t]*/)?volcago([ \t]|$)'
+directive='^//go:generate[[:blank:]]+([^[:blank:]]*/)?volcago([[:blank:]]|$)'
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
@@ -58,12 +61,17 @@ go build -o "$tmp/current/volcago" ./cmd/volcago
 GOBIN="$tmp/tools" go install "golang.org/x/exp/cmd/apidiff@$apidiff_version"
 GOBIN="$tmp/tools" go install "go.uber.org/mock/mockgen@$mockgen_version"
 
-# generate NAME REF SIDE writes the fixtures of REF to $tmp/NAME/SIDE and generates them with the
-# volcago in $tmp/SIDE. The directives in examples call ../bin/volcago and ../../bin/mockgen.
+# generate NAME REF SIDE [VERSION] writes the fixtures of REF to $tmp/NAME/SIDE and generates them
+# with the volcago in $tmp/SIDE. With VERSION, the volcago directives of the files that declare a
+# later first release (//api-compat:since) are removed first. The directives in examples call
+# ../bin/volcago and ../../bin/mockgen.
 generate() {
-	local name="$1" ref="$2" side="$3" dir="$tmp/$1/$3"
+	local name="$1" ref="$2" side="$3" version="${4:-}" dir="$tmp/$1/$3"
 	mkdir -p "$dir"
 	git archive "$ref" "${modules[@]}" | tar -x -C "$dir"
+	if [ -n "$version" ]; then
+		skip_newer_fixtures "$dir" "$version"
+	fi
 	mkdir "$dir/bin"
 	cp "$tmp/$side/volcago" "$tmp/tools/mockgen" "$dir/bin/"
 	for m in "${modules[@]}"; do
@@ -80,21 +88,44 @@ generate() {
 			fi
 			if ! PATH="$dir/bin:$PATH" go generate -run "$directive" ./...; then
 				echo "the $side volcago cannot generate the fixtures of $name in $m" >&2
+				if [ "$name" = HEAD ] && [ "$side" = released ]; then
+					echo "a fixture for a feature of the next release declares it: //api-compat:since vX.Y.Z" >&2
+				fi
 				exit 1
 			fi
 		)
 	done
 }
 
-# compare NAME REF VERSION generates the fixtures of REF with volcago VERSION and with the volcago
-# of this checkout, and compares their API.
+# skip_newer_fixtures DIR VERSION removes the volcago directives of the files under DIR that declare
+# a first release later than VERSION.
+skip_newer_fixtures() {
+	local dir="$1" version="$2" file since
+	while IFS= read -r file; do
+		since="$(sed -n 's|^//api-compat:since \(v[0-9][0-9.]*\)$|\1|p' "$file")"
+		if ! [[ "$since" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+			echo "$file: malformed //api-compat:since line" >&2
+			exit 1
+		fi
+		if [ "$since" != "$version" ] &&
+			[ "$(printf '%s\n%s\n' "$version" "$since" | sort -V | tail -n 1)" = "$since" ]; then
+			echo "Leaving out ${file#"$dir"/}, generated from $since on"
+			sed -E -i.orig "\#$directive#d" "$file"
+			rm "$file.orig"
+		fi
+	done < <(grep -rl --include='*.go' '^//api-compat:since' "$dir")
+}
+
+# compare NAME REF VERSION [SKIP] generates the fixtures of REF with volcago VERSION and with the
+# volcago of this checkout, and compares their API. With SKIP, set to VERSION, the fixtures that
+# declare a later first release are left out.
 compare() {
-	local name="$1" ref="$2" version="$3"
+	local name="$1" ref="$2" version="$3" skip_from="${4:-}"
 	echo "Comparing the generated API with volcago $version, fixtures of $name"
 	mkdir "$tmp/released"
 	GOBIN="$tmp/released" go install "github.com/go-generalize/volcago/cmd/volcago@$version"
-	generate "$name" "$ref" released
-	generate "$name" "$ref" current
+	generate "$name" "$ref" released "$skip_from"
+	generate "$name" "$ref" current "$skip_from"
 	rm -r "$tmp/released"
 
 	for m in "${modules[@]}"; do
@@ -115,7 +146,8 @@ for v in "${releases[@]}"; do
 	compare "$v" "refs/tags/$v" "$v"
 done
 # The fixtures of HEAD cover the cases added since the last release. They run with that release.
-compare HEAD HEAD "${releases[${#releases[@]}-1]}"
+last="${releases[${#releases[@]}-1]}"
+compare HEAD HEAD "$last" "$last"
 
 if [ "$status" -eq 0 ]; then
 	echo "The generated API is compatible with ${releases[*]}"
