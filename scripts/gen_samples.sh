@@ -304,14 +304,17 @@ export CGO_ENABLED=0
 
 # A local replacement would load packages from a directory whose inputs the run does not record:
 # the live checkout, another module of it, or elsewhere. The generator and the fixtures use none.
-# go mod edit reads go.mod alone, before anything loads a package; a local path starts with ./,
-# ../ or /.
+# go mod edit reads go.mod alone, before anything loads a package. Its JSON gives the target of a
+# replacement as "New", on lines of its own, with a version unless it is a local directory.
 for m in . "${modules[@]}"; do
-	if ! mod="$(cd "$m" && go mod edit -print)"; then
+	if ! mod="$(cd "$m" && go mod edit -json)"; then
 		echo "gen_samples: cannot read the go.mod of $m" >&2
 		exit 1
 	fi
-	if grep -qE '=>[[:space:]]+(\.\.?/|/)' <<<"$mod"; then
+	if awk '/"New": \{/ { in_new = 1; version = 0; next }
+		in_new && /"Version":/ { version = 1 }
+		in_new && /\}/ { if (!version) local = 1; in_new = 0 }
+		END { exit !local }' <<<"$mod"; then
 		echo "gen_samples: ${m/#./the root module} replaces a module with a local directory; local replacements are not supported" >&2
 		exit 1
 	fi
@@ -548,6 +551,16 @@ changed_files="$(
 	done <<<"$new_files"
 )"
 
+# The new files belong to this user and take the modes of the old ones, which then apply to this
+# user as the owner: a file of another user could become unreadable. A generated file that is
+# left alone belongs to the same layout, so all of them must be this user's.
+while IFS= read -r f; do
+	if [ -n "$f" ] && [ ! -O "$f" ]; then
+		echo "gen_samples: $f belongs to another user; take it over (or remove it) first" >&2
+		exit 1
+	fi
+done <<<"$on_disk"
+
 # Check the working tree before changing anything. Whatever this does not handle stops the run
 # here, for the maintainer to fix: publishing only removes generated files and writes new ones.
 while IFS= read -r f; do
@@ -567,12 +580,6 @@ while IFS= read -r f; do
 	# Not only where the checkout ignores case: ext4 can ignore it in single directories.
 	if [ -f "$f" ] && [ "$(actual_path "$f")" != "$f" ]; then
 		echo "gen_samples: $f exists as $(actual_path "$f"); rename it first" >&2
-		exit 1
-	fi
-	# The new file belongs to this user and takes the mode of the old one, which then applies to
-	# this user as the owner: a file of another user could become unreadable.
-	if [ -f "$f" ] && [ ! -O "$f" ]; then
-		echo "gen_samples: $f belongs to another user; take it over (or remove it) first" >&2
 		exit 1
 	fi
 	# A new file needs directories on its path. A file there is in the way, unless it is a
@@ -642,6 +649,8 @@ while IFS= read -r f; do
 	tmp="$(mktemp "$(dirname -- "$f")/.gen_samples-tmp.XXXXXX")"
 	cat -- "$stage/$f" >"$tmp"
 	chmod "$mode" "$tmp"
+	# Again, as the file may have changed while the new one was prepared.
+	unchanged "$f"
 	mv -f -- "$tmp" "$f"
 	tmp=""
 done <<<"$changed_files"
