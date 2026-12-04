@@ -844,9 +844,16 @@ unchanged() {
 # journal before the file is created, so that the next run removes it if this one is interrupted.
 prepare() {
 	local f="$1" mode t
+	# set -e does not apply in the command substitution that runs this, so every step is checked.
 	if [ -f "$f" ]; then mode="$(file_mode "$f")"; else mode="$(file_mode "$stage/$f")"; fi
-	t="$(mktemp -u "$(dirname -- "$f")/.gen_samples-tmp.XXXXXX")"
-	printf '%s\n' "$t" >>"$journal"
+	if [ -z "$mode" ] || ! t="$(mktemp -u "$(dirname -- "$f")/.gen_samples-tmp.XXXXXX")" || [ -z "$t" ]; then
+		echo "gen_samples: cannot prepare $f" >&2
+		exit 1
+	fi
+	if ! printf '%s\n' "$t" >>"$journal"; then
+		echo "gen_samples: cannot write $journal" >&2
+		exit 1
+	fi
 	# Readable by this user only until it takes its mode, which may be stricter than the umask.
 	if ! (set -C && umask 077 && : >"$t"); then
 		echo "gen_samples: cannot create $t" >&2
