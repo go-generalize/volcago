@@ -28,7 +28,7 @@ make lint                  # installs the pinned golangci-lint, then runs it (co
 make gen_samples           # regenerate examples and generator/testfiles, then their mocks
 ```
 
-`make gen_samples` needs `flock` (util-linux; on macOS, `brew install flock`), and on Linux GNU tar and GNU coreutils, not BusyBox. It owns every file under `examples` and `generator/testfiles` that starts with a volcago or MockGen header and removes the ones that no directive generates. If it is interrupted, run it again. Paths under those directories must be ASCII, without control characters or backslashes; it stops at any other path, a stale generated file included, which you rename or remove by hand.
+`make gen_samples` needs `flock` (util-linux; on macOS, `brew install flock`) and a tar that takes `--null` (GNU tar or bsdtar, not BusyBox). It owns every file under `examples` and `generator/testfiles` that starts with a volcago or MockGen header and removes the ones that no directive generates. It writes each file as you, with the mode of the file it replaces, and keeps no other attributes (ACLs, extended attributes, security labels). If it is interrupted, run it again. It stops before changing anything at what it does not handle, for you to fix by hand: a path under those directories that is not ASCII or has control characters or backslashes (a stale generated file included), a directory at the path of an output or under another spelling, a vendor directory, a local `replace` directive, or a `TMPDIR` inside the checkout.
 
 Tests that talk to Firestore need the emulator and the `emulator` build tag:
 
