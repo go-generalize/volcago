@@ -564,7 +564,8 @@ while IFS= read -r f; do
 		exit 1
 	fi
 	# A file under another spelling is removed before the new one is written, and its mode with it.
-	if [ -n "$ignores_case" ] && [ -f "$f" ] && [ "$(actual_path "$f")" != "$f" ]; then
+	# Not only where the checkout ignores case: ext4 can ignore it in single directories.
+	if [ -f "$f" ] && [ "$(actual_path "$f")" != "$f" ]; then
 		echo "gen_samples: $f exists as $(actual_path "$f"); rename it first" >&2
 		exit 1
 	fi
@@ -573,6 +574,15 @@ while IFS= read -r f; do
 	if [ -f "$f" ] && [ ! -O "$f" ]; then
 		echo "gen_samples: $f belongs to another user; take it over (or remove it) first" >&2
 		exit 1
+	fi
+	# An immutable or append-only file can be neither replaced nor removed, and cannot be linked
+	# either: try a link next to it, which the next run removes as a generated file if it stays.
+	if [ -f "$f" ]; then
+		probe="$(mktemp -u "$(dirname -- "$f")/.gen_samples-tmp.XXXXXX")"
+		if ! ln -- "$f" "$probe" 2>/dev/null || ! rm -f -- "$probe"; then
+			echo "gen_samples: $f cannot be replaced or removed (immutable or append-only?); not publishing" >&2
+			exit 1
+		fi
 	fi
 	# A new file needs directories on its path. A file there is in the way, unless it is a
 	# generated file that is removed first. A file system that ignores case would find a directory
@@ -584,7 +594,7 @@ while IFS= read -r f; do
 			echo "gen_samples: $p is in the way of $f; not publishing" >&2
 			exit 1
 		fi
-		if [ -n "$ignores_case" ] && [ -d "$p" ] && [ "$(actual_path "$p")" != "$p" ]; then
+		if [ -d "$p" ] && [ "$(actual_path "$p")" != "$p" ]; then
 			echo "gen_samples: $p exists as $(actual_path "$p"); rename it first" >&2
 			exit 1
 		fi
