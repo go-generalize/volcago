@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
@@ -66,6 +67,8 @@ func TestGolden(t *testing.T) {
 	// and GOFLAGS could change what the go commands below do.
 	t.Setenv("GOWORK", "off")
 	t.Setenv("GOFLAGS", "-mod=readonly")
+	// The platforms below need no C toolchain, and cgo can select other files.
+	t.Setenv("CGO_ENABLED", "0")
 
 	// The roots are resolved before rendering changes the working directory.
 	roots := make([]string, 0, len(goldenRoots))
@@ -294,6 +297,9 @@ func compareMocks(t *testing.T, roots []string, examples string, mocks map[strin
 	sort.Strings(existing)
 
 	mockgen := filepath.Join(binDir, mockgenName)
+	if runtime.GOOS == "windows" {
+		mockgen += ".exe"
+	}
 	if _, err := os.Stat(mockgen); err != nil {
 		if *requireMocks {
 			t.Fatalf("%s is missing; run make bootstrap", mockgen)
@@ -332,16 +338,19 @@ func compareMocks(t *testing.T, roots []string, examples string, mocks map[strin
 		if err != nil {
 			t.Fatalf("%s: %+v", run.dir, err)
 		}
+		relMock, err := filepath.Rel(root, path)
+		if err != nil {
+			t.Fatalf("%s: %+v", path, err)
+		}
+		// The copy holds the committed mock, which mockgen must write anew.
+		if err := os.Remove(filepath.Join(dst, relMock)); err != nil {
+			t.Fatalf("%s: %+v", path, err)
+		}
 		cmd := exec.Command(mockgen, run.args...)
 		cmd.Dir = filepath.Join(dst, rel)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Errorf("mockgen for %s (from %s) failed: %+v\n%s", path, run.from, err, out)
 			continue
-		}
-
-		relMock, err := filepath.Rel(root, path)
-		if err != nil {
-			t.Fatalf("%s: %+v", path, err)
 		}
 		want, err := os.ReadFile(filepath.Join(dst, relMock))
 		if err != nil {
@@ -451,9 +460,10 @@ func findDirectives(root, binDir string, roots []string) ([]directive, error) {
 		if err != nil {
 			return err
 		}
-		// Vendored packages are dependencies, not fixtures, and go generate ./... skips them.
+		// go generate ./... skips vendored packages but not a package named vendor, and a build
+		// in vendor mode reads them. make gen_samples does not support them.
 		if d.IsDir() && d.Name() == "vendor" {
-			return filepath.SkipDir
+			return fmt.Errorf("%s: vendor directories are not supported in the fixtures", path)
 		}
 		if !strings.HasSuffix(path, ".go") || d.IsDir() {
 			return nil
@@ -651,7 +661,7 @@ func readDirectives(path, binDir string, roots []string) ([]directive, error) {
 			return nil, fmt.Errorf("%s:%d: only %s from %s, written without quotes or variables, is allowed here: %q", path, line, want, binDir, text)
 		}
 		if want != commandName {
-			if _, err := checkMockgenDestination(fields[1:], dir, roots); err != nil {
+			if _, err := checkMockgenDestination(fields[1:], path, roots); err != nil {
 				return nil, fmt.Errorf("%s:%d: %w", path, line, err)
 			}
 			continue
@@ -1012,8 +1022,10 @@ func plainCommand(text, command string) bool {
 	return raw == command
 }
 
-// checkMockgenDestination checks that a mockgen directive writes inside roots.
-func checkMockgenDestination(args []string, dir string, roots []string) (string, error) {
+// checkMockgenDestination checks that a mockgen directive in file reads that file and writes
+// inside roots.
+func checkMockgenDestination(args []string, file string, roots []string) (string, error) {
+	dir := filepath.Dir(file)
 	// Parse the arguments the way mockgen does, with package flag. Only the flags that the
 	// generated code passes are accepted, each once, so the destination checked here is the one
 	// that mockgen uses.
@@ -1024,6 +1036,11 @@ func checkMockgenDestination(args []string, dir string, roots []string) (string,
 	fs.Var(&dest, "destination", "")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 0 || !source.set || !dest.set {
 		return "", fmt.Errorf("mockgen directive must be -source FILE -destination FILE: %q", args)
+	}
+	// The source is the generated file itself, which the run checks; any other file would be read
+	// from wherever it is.
+	if filepath.Join(dir, source.value) != filepath.Clean(file) {
+		return "", fmt.Errorf("mockgen reads %s, not the file of the directive", source.value)
 	}
 
 	// mockgen opens the destination as written. Without "..", cleaning the path keeps every
@@ -1094,7 +1111,7 @@ func mockDirectives(path string, content []byte, binDir string, roots []string) 
 			return nil, fmt.Errorf("line %d: only mockgen from %s, written without quotes or variables, is allowed here: %q", line, binDir, text)
 		}
 
-		dest, err := checkMockgenDestination(fields[1:], dir, roots)
+		dest, err := checkMockgenDestination(fields[1:], path, roots)
 		if err != nil {
 			return nil, fmt.Errorf("line %d: %w", line, err)
 		}
