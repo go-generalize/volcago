@@ -293,7 +293,7 @@ compare() {
 # the names of its packages, which apidiff ignores, and the rest with apidiff. Packages under
 # internal cannot be imported by other modules.
 compare_root() {
-	local version="$1" dir="$tmp/root-$1" released_pkgs current_pkgs report modpath diff
+	local version="$1" dir="$tmp/root-$1" released_pkgs current_pkgs report modpath diff goos
 	mkdir "$dir"
 	git archive "refs/tags/$version" | tar -x -C "$dir"
 	if [ "$(cd "$dir" && go list -m)" != "$(go list -m)" ]; then
@@ -308,9 +308,13 @@ compare_root() {
 			print "- package " $1 ": name changed from " name[$1] " to " $2
 		}' <(printf '%s\n' "$released_pkgs") <(printf '%s\n' "$current_pkgs"))"
 	modpath="$(go list -m)"
-	(cd "$dir" && "$tmp/tools/apidiff" -m -w "$tmp/root-$version.export" "$modpath")
-	diff="$("$tmp/tools/apidiff" -m -incompatible "$tmp/root-$version.export" "$modpath")"
-	report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d')"
+	# The API can differ by platform, through build constraints. The CLI ships for these.
+	for goos in linux windows darwin; do
+		(cd "$dir" && GOOS="$goos" "$tmp/tools/apidiff" -m -w "$tmp/root-$version-$goos.export" "$modpath")
+		diff="$(GOOS="$goos" "$tmp/tools/apidiff" -m -incompatible "$tmp/root-$version-$goos.export" "$modpath" |
+			sed "s|^|($goos) |")"
+		report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d; /^([a-z]*) $/d')"
+	done
 	if [ -n "$report" ]; then
 		echo "Incompatible changes to the API of the root module since $version:"
 		echo "$report"
