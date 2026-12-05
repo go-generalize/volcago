@@ -833,7 +833,7 @@ generate() {
 	cp "$tmp/$side/volcago$exe" "$tmp/$side/mockgen$exe" "$dir/bin/"
 	# A directive can write into the other module, so both are cleaned before either generates, and
 	# the mocks of the output come after all of it.
-	local m want active=()
+	local m want
 	for m in "${modules[@]}"; do
 		(
 			cd "$dir/$m"
@@ -864,7 +864,6 @@ generate() {
 			# A module without fixtures, or whose fixtures all declare a later first release.
 			continue
 		fi
-		active+=("$m")
 		(
 			cd "$dir/$m"
 			# The raised requirements can need checksums that no go.sum has.
@@ -886,8 +885,9 @@ generate() {
 			fi
 		)
 	done
-	# The mocks are part of the generated API.
-	for m in ${active[@]+"${active[@]}"}; do
+	# The mocks are part of the generated API. Every module gets them, since a directive in one module
+	# can write into the other.
+	for m in "${modules[@]}"; do
 		if ! (cd "$dir/$m" && GOFLAGS=-mod=mod PATH="$dir/bin:$PATH" go generate -run "$mockgen_directive" ./...); then
 			echo "mockgen failed on the output of the $side volcago for $name in $m" >&2
 			exit 1
