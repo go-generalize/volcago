@@ -120,6 +120,19 @@ apidiff_breaking() {
 		section == 1 || (section == 2 && !/: added$/) { print }'
 }
 
+# type_kinds PKG prints each exported type of PKG with "alias" or "defined", as go doc shows it.
+type_kinds() {
+	go doc -short "$1" | awk '/^type / { n = $2; sub(/\[.*/, "", n); print n, (index($0, " = ") ? "alias" : "defined") }' | sort
+}
+
+# alias_changes OLD NEW PKG prints the defined types of PKG in the directory OLD that are aliases in
+# the directory NEW. apidiff treats them as the same type, but a type switch with a case for the alias
+# and one for its target no longer compiles.
+alias_changes() {
+	join <(cd "$1" && type_kinds "$3") <(cd "$2" && type_kinds "$3") |
+		awk -v p="$3" '$2 == "defined" && $3 == "alias" { print "- " p "." $1 ": changed from a defined type to an alias" }'
+}
+
 # requirements prints the requirements of the go.mod in the current directory, one "path version"
 # per line.
 requirements() {
@@ -371,6 +384,11 @@ compare() {
 			export_file="$tmp/$name/$(echo "$m" | tr / _).export"
 			(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff$exe" -m -allow-internal -w "$export_file" "$modpath")
 			diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod apidiff_breaking -m -allow-internal "$export_file" "$modpath")"
+			while read -r pkg _; do
+				if printf '%s\n' "$current_pkgs" | awk -v p="$pkg" '$1 == p { found = 1 } END { exit !found }'; then
+					diff="$diff"$'\n'"$(GOFLAGS=-mod=mod alias_changes "$tmp/$name/released/$m" "$tmp/$name/current/$m" "$pkg")"
+				fi
+			done < <(printf '%s\n' "$released_pkgs")
 			report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d')"
 		fi
 		# ./... leaves out directories such as testdata, where a mock can still be generated and
@@ -396,6 +414,7 @@ compare() {
 			(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff$exe" -allow-internal -w "$export_file" "$pkg")
 			diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod apidiff_breaking -allow-internal "$export_file" "$pkg" |
 				sed "s|^- |- $pkg.|")"
+			diff="$diff"$'\n'"$(GOFLAGS=-mod=mod alias_changes "$tmp/$name/released/$m" "$tmp/$name/current/$m" "$pkg")"
 			report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d')"
 		done < <(cd "$tmp/$name/released/$m" && generated_dirs)
 		if [ -n "$report" ]; then
@@ -445,6 +464,7 @@ compare_root() {
 			export_file="$tmp/root-$version-${platform//\//-}-$(printf '%s' "$pkg" | tr / _).export"
 			(cd "$dir" && "$tmp/tools/apidiff$exe" -w "$export_file" "$pkg")
 			diff="$diff"$'\n'"$(apidiff_breaking "$export_file" "$pkg" | sed "s|^- |- $pkg.|")"
+			diff="$diff"$'\n'"$(alias_changes "$dir" . "$pkg")"
 		done < <(printf '%s\n' "$released_pkgs")
 		restore_platform
 		report="$(printf '%s\n%s\n%s' "$report" "$names" "$diff" | sed '/^$/d')"
