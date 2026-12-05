@@ -73,27 +73,23 @@ jobs:
           GORELEASER_CURRENT_TAG: ${{ steps.version.outputs.version }}
 
       - name: Map each target to a runner
-        # Every archive is checked on a runner that executes its CLI natively; a target without one
-        # fails. The root module is compared for every platform in one run.
+        # GoReleaser must build exactly the archives of scripts/release_targets.txt, which later
+        # checks download as baselines, and each is checked on the runner listed there. The root
+        # module is compared for every platform in one run.
         id: targets
         run: |
           git diff --exit-code
-          matrix="$(jq -c '[.[] | select(.type == "Archive") | {
-              goos, goarch, archive: (.path | ltrimstr("dist/")),
-              os: {
-                "linux/amd64": "ubuntu-latest", "linux/386": "ubuntu-latest",
-                "linux/arm64": "ubuntu-24.04-arm",
-                "windows/amd64": "windows-latest", "windows/386": "windows-latest",
-                "windows/arm64": "windows-11-arm",
-                "darwin/arm64": "macos-latest", "darwin/amd64": "macos-15-intel"
-              }["\(.goos)/\(.goarch)"],
-              root: (if .goos == "linux" and .goarch == "amd64" then "1" else "0" end)
-            }] | {include: .}' cmd/volcago/dist/artifacts.json)"
-          if [ "$(jq '.include | length' <<<"$matrix")" -eq 0 ] ||
-            jq -e '.include | any(.os == null)' <<<"$matrix" >/dev/null; then
-            echo "a target of the release has no runner: $matrix" >&2
+          want="$(grep -v '^#' scripts/release_targets.txt | awk '{ print $1, $2, $3 }' | sort)"
+          got="$(jq -r '.[] | select(.type == "Archive") | "\(.goos) \(.goarch) \(.name)"' \
+            cmd/volcago/dist/artifacts.json | sort)"
+          if [ "$got" != "$want" ]; then
+            echo "GoReleaser built other archives than scripts/release_targets.txt lists:" >&2
+            diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") >&2
             exit 1
           fi
+          matrix="$(grep -v '^#' scripts/release_targets.txt | jq -R -s -c '[split("\n")[] | select(. != "") |
+            split(" ") | {goos: .[0], goarch: .[1], archive: .[2], os: .[3],
+              root: (if .[0] == "linux" and .[1] == "amd64" then "1" else "0" end)}] | {include: .}')"
           echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
 
       - id: upload
