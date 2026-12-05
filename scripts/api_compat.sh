@@ -472,6 +472,9 @@ func canon(t types.Type) string {
 	case *types.TypeParam:
 		// By position: the name of a type parameter is not part of the API.
 		return fmt.Sprintf("$%d", u.Index())
+	case *types.Basic:
+		// By kind: byte and uint8, rune and int32 are the same types.
+		return types.Typ[u.Kind()].Name()
 	}
 	return types.TypeString(t, (*types.Package).Path)
 }
