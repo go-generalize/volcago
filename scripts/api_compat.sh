@@ -310,8 +310,9 @@ fi
 install_mockgen "$tmp/current" "$(cat Makefile)"
 mkdir "$tmp/tools"
 build_tool "$tmp/tools/apidiff$exe" golang.org/x/exp "$apidiff_version" golang.org/x/exp/cmd/apidiff
-# typelist prints, for the packages given, each exported type with "alias" or "defined" and the
-# constraints of its type parameters, and the exported fields of the struct under each, in order, with their tags and whether they are embedded.
+# typelist prints, for the packages given, each exported function and method with its signature, each
+# exported type with "alias" or "defined", the constraints of its type parameters and, for an interface,
+# its methods and type terms, and the exported fields of the struct under each, in order, with their tags and whether they are embedded.
 # It uses go/packages from the x/tools that the pinned x/exp requires, so it needs no other module.
 mkdir "$tmp/typelist"
 (
@@ -331,11 +332,10 @@ import (
 	"golang.org/x/tools/go/packages"
 )
 
-// expand prints a type with the interfaces in it written out, named and embedded ones too, so that a
-// change of their methods or type terms shows where only their names appear: apidiff does not compare
-// type terms.
+// expand prints a type, with an interface written out where it is a constraint or embedded in one,
+// named or not, so that a change of its methods or type terms shows where only its name appears:
+// apidiff does not compare type terms.
 func expand(t types.Type) string {
-	qualifier := (*types.Package).Path
 	switch u := t.(type) {
 	case *types.Alias:
 		return expand(types.Unalias(u))
@@ -348,7 +348,7 @@ func expand(t types.Type) string {
 		var parts []string
 		for i := range u.NumExplicitMethods() {
 			m := u.ExplicitMethod(i)
-			parts = append(parts, m.Name()+strings.TrimPrefix(types.TypeString(m.Type(), qualifier), "func"))
+			parts = append(parts, m.Name()+strings.TrimPrefix(canon(m.Type()), "func"))
 		}
 		for i := range u.NumEmbeddeds() {
 			parts = append(parts, expand(u.EmbeddedType(i)))
@@ -368,7 +368,74 @@ func expand(t types.Type) string {
 		sort.Strings(terms)
 		return strings.Join(terms, " | ")
 	}
-	return types.TypeString(t, qualifier)
+	return canon(t)
+}
+
+// canon prints a type as it is identified: without the names of parameters and results, which a
+// caller or an implementation does not depend on, and with named types by name.
+func canon(t types.Type) string {
+	switch u := t.(type) {
+	case *types.Named:
+		s := types.TypeString(u.Origin(), (*types.Package).Path)
+		if i := strings.Index(s, "["); i >= 0 {
+			s = s[:i]
+		}
+		if args := u.TypeArgs(); args.Len() > 0 {
+			var list []string
+			for i := range args.Len() {
+				list = append(list, canon(args.At(i)))
+			}
+			s += "[" + strings.Join(list, ", ") + "]"
+		}
+		return s
+	case *types.Pointer:
+		return "*" + canon(u.Elem())
+	case *types.Slice:
+		return "[]" + canon(u.Elem())
+	case *types.Array:
+		return fmt.Sprintf("[%d]%s", u.Len(), canon(u.Elem()))
+	case *types.Map:
+		return "map[" + canon(u.Key()) + "]" + canon(u.Elem())
+	case *types.Chan:
+		prefix := map[types.ChanDir]string{types.SendRecv: "chan ", types.SendOnly: "chan<- ", types.RecvOnly: "<-chan "}[u.Dir()]
+		return prefix + "(" + canon(u.Elem()) + ")"
+	case *types.Signature:
+		var tparams []string
+		for i := range u.TypeParams().Len() {
+			tparams = append(tparams, expand(u.TypeParams().At(i).Constraint()))
+		}
+		s := "func"
+		if len(tparams) > 0 {
+			s += "[" + strings.Join(tparams, ", ") + "]"
+		}
+		var params, results []string
+		for i := range u.Params().Len() {
+			p := canon(u.Params().At(i).Type())
+			if u.Variadic() && i == u.Params().Len()-1 {
+				p = "..." + strings.TrimPrefix(p, "[]")
+			}
+			params = append(params, p)
+		}
+		for i := range u.Results().Len() {
+			results = append(results, canon(u.Results().At(i).Type()))
+		}
+		return s + "(" + strings.Join(params, ", ") + ")(" + strings.Join(results, ", ") + ")"
+	case *types.Struct:
+		var fields []string
+		for i := range u.NumFields() {
+			f := u.Field(i)
+			fields = append(fields, fmt.Sprintf("%s %t %s %q", f.Name(), f.Anonymous(), canon(f.Type()), u.Tag(i)))
+		}
+		return "struct{" + strings.Join(fields, "; ") + "}"
+	case *types.Interface, *types.Union:
+		return expand(u)
+	case *types.Alias:
+		return canon(types.Unalias(u))
+	case *types.TypeParam:
+		// By position: the name of a type parameter is not part of the API.
+		return fmt.Sprintf("$%d", u.Index())
+	}
+	return types.TypeString(t, (*types.Package).Path)
 }
 
 func main() {
@@ -383,9 +450,22 @@ func main() {
 	for _, pkg := range pkgs {
 		scope := pkg.Types.Scope()
 		for _, name := range scope.Names() {
+			// The signatures of functions, and of the methods of the types below, with the
+			// constraints of their type parameters written out.
+			if fn, ok := scope.Lookup(name).(*types.Func); ok && fn.Exported() {
+				fmt.Printf("func %s %x\n", name, canon(fn.Type()))
+				continue
+			}
 			obj, ok := scope.Lookup(name).(*types.TypeName)
 			if !ok || !obj.Exported() {
 				continue
+			}
+			if named, ok := types.Unalias(obj.Type()).(*types.Named); ok && !types.IsInterface(named) && !obj.IsAlias() {
+				for i := range named.NumMethods() {
+					if m := named.Method(i); m.Exported() {
+						fmt.Printf("func %s.%s %x\n", name, m.Name(), canon(m.Type()))
+					}
+				}
 			}
 			kind := "defined"
 			if obj.IsAlias() {
@@ -520,6 +600,8 @@ doc_changes() {
 				kind[$2] = $3
 				tparams[$2] = $4
 				iface[$2] = $5
+			} else if ($1 == "func") {
+				sig[$2] = $3
 			} else {
 				fields[$2] = fields[$2] " " $3
 				tag[$2, $3] = $4
@@ -538,6 +620,9 @@ doc_changes() {
 		}
 		$1 == "type" && ($2 in iface) && iface[$2] != $5 {
 			print "- " p "." $2 ": interface or type set changed"
+		}
+		$1 == "func" && ($2 in sig) && sig[$2] != $3 {
+			print "- " p "." $2 ": signature changed"
 		}
 		$1 == "type" && kind[$2] == "defined" && $3 == "alias" {
 			print "- " p "." $2 ": changed from a defined type to an alias"
