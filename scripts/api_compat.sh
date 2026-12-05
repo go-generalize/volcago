@@ -479,10 +479,13 @@ func main() {
 			if !ok || !obj.Exported() {
 				continue
 			}
+			// The method set of a pointer to the type holds every method that callers can reach,
+			// promoted ones included.
 			if named, ok := types.Unalias(obj.Type()).(*types.Named); ok && !types.IsInterface(named) && !obj.IsAlias() {
-				for i := range named.NumMethods() {
-					if m := named.Method(i); m.Exported() {
-						fmt.Printf("func %s.%s %x\n", name, m.Name(), canon(m.Type()))
+				ms := types.NewMethodSet(types.NewPointer(named))
+				for i := range ms.Len() {
+					if m := ms.At(i).Obj(); m.Exported() {
+						fmt.Printf("func %s.%s %x\n", name, m.Name(), canon(ms.At(i).Type()))
 					}
 				}
 			}
