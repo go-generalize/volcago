@@ -37,10 +37,12 @@ for arch in "$@"; do
 			PATH="$root/bin:$PATH" go generate -run '^//go:generate[[:blank:]]+([^[:blank:]]*/)?volcago([[:blank:]]|$)' ./...
 			PATH="$root/bin:$PATH" go generate -run '^//go:generate[[:space:]]+([^[:space:]]*/)?mockgen[[:space:]]' ./...
 			# The output must compile for the architecture too, tests included: the same source can
-			# overflow a constant on 386 only.
-			for tags in "" internal; do
-				go test -tags="$tags" -count=1 -run '^$' ./...
-			done
+			# overflow a constant on 386 only. A module can be left without Go files, as in make test.
+			if [ -n "$(find . -name '*.go' -print -quit)" ]; then
+				for tags in "" internal; do
+					go test -tags="$tags" -count=1 -run '^$' ./...
+				done
+			fi
 		)
 	done
 	changes="$(git status --porcelain)"
