@@ -33,6 +33,7 @@ jobs:
           TAG: ${{ github.ref_name }}
           VERSION: ${{ needs.api-compat.outputs.version }}
           COMMIT: ${{ needs.api-compat.outputs.commit }}
+          FILES: ${{ needs.api-compat.outputs.files }}
         run: |
           if [ "$VERSION" != "$TAG" ]; then
             echo "api-compat built $VERSION, not $TAG" >&2
@@ -49,5 +50,6 @@ jobs:
             echo "$TAG points to ${tagged:-nothing}, not to $COMMIT, which was built and checked" >&2
             exit 1
           fi
+          read -ra files <<<"$FILES"
           gh release create "$TAG" --verify-tag --title "$TAG" --notes-file dist/CHANGELOG.md \
-            dist/*.tar.gz dist/*.zip "dist/volcago_${VERSION#v}_checksums.txt"
+            "${files[@]/#/dist/}"

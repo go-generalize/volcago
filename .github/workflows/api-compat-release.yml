@@ -23,6 +23,9 @@ on:
       artifact:
         description: The ID of the artifact with the files that were checked
         value: ${{ jobs.build.outputs.artifact }}
+      files:
+        description: The release assets in the artifact, separated by spaces; it holds CHANGELOG.md too
+        value: ${{ jobs.build.outputs.files }}
   workflow_dispatch:
     inputs:
       version:
@@ -41,6 +44,7 @@ jobs:
       commit: ${{ steps.version.outputs.commit }}
       artifact: ${{ steps.upload.outputs.artifact-id }}
       matrix: ${{ steps.targets.outputs.matrix }}
+      files: ${{ steps.targets.outputs.files }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -98,7 +102,14 @@ jobs:
             echo "$sums is not the SHA-256 of each archive" >&2
             exit 1
           fi
-          echo "checksums=${sums##*/}" >>"$GITHUB_OUTPUT"
+          # Only the checked files are uploaded and published, not anything else left in dist.
+          stage="$RUNNER_TEMP/release"
+          mkdir "$stage"
+          files="$(grep -v '^#' scripts/release_targets.txt | awk '{ print $3 }' | tr '\n' ' ')${sums##*/}"
+          for f in $files CHANGELOG.md; do
+            cp "cmd/volcago/dist/$f" "$stage/"
+          done
+          echo "files=$files" >>"$GITHUB_OUTPUT"
           matrix="$(grep -v '^#' scripts/release_targets.txt | jq -R -s -c '[split("\n")[] | select(. != "") |
             split(" ") | {goos: .[0], goarch: .[1], archive: .[2], os: .[3],
               root: (if .[0] == "linux" and .[1] == "amd64" then "1" else "0" end)}] | {include: .}')"
@@ -109,11 +120,7 @@ jobs:
         with:
           # A rerun of the build uploads its own artifact; the jobs after it take the one by its ID.
           name: release-${{ github.run_attempt }}
-          path: |
-            cmd/volcago/dist/*.tar.gz
-            cmd/volcago/dist/*.zip
-            cmd/volcago/dist/${{ steps.targets.outputs.checksums }}
-            cmd/volcago/dist/CHANGELOG.md
+          path: ${{ runner.temp }}/release
           if-no-files-found: error
 
   oldstable:
