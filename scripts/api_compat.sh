@@ -194,8 +194,8 @@ install_mockgen "$tmp/current" "$(cat Makefile)"
 mkdir "$tmp/tools"
 build_tool "$tmp/tools/apidiff$exe" golang.org/x/exp "$apidiff_version" golang.org/x/exp/cmd/apidiff
 # typelist prints, for the packages given, each exported type with "alias" or "defined", and the
-# exported fields of the struct under each, in order, with their tags. It uses go/packages from the x/tools that the
-# pinned x/exp requires, so it needs no other module.
+# exported fields of the struct under each, in order, with their tags and whether they are embedded.
+# It uses go/packages from the x/tools that the pinned x/exp requires, so it needs no other module.
 mkdir "$tmp/typelist"
 (
 	cd "$tmp/typelist"
@@ -235,8 +235,9 @@ func main() {
 			if st, ok := types.Unalias(obj.Type()).Underlying().(*types.Struct); ok {
 				for i := range st.NumFields() {
 					if f := st.Field(i); f.Exported() {
-						// The tag is part of the type: a struct literal type needs the same one.
-						fmt.Printf("field %s %s tag:%x\n", name, f.Name(), st.Tag(i))
+						// The tag and whether the field is embedded are part of the type: a struct
+						// literal type needs the same.
+						fmt.Printf("field %s %s tag:%x embedded:%t\n", name, f.Name(), st.Tag(i), f.Anonymous())
 					}
 				}
 			}
@@ -261,8 +262,8 @@ apidiff_breaking() {
 # doc_changes OLD NEW PKG compares PKG in the directory OLD with PKG in the directory NEW for what
 # apidiff does not report: a defined type that became an alias, which breaks a type switch with a
 # case for the alias and one for its target, and exported struct fields in another order, which
-# breaks an assignment to or from a struct type literal, as do changed tags. The fields are those of
-# the struct under each type, however it is declared.
+# breaks an assignment to or from a struct type literal, as do changed tags and embedding. The
+# fields are those of the struct under each type, however it is declared.
 doc_changes() {
 	local old new
 	if ! old="$(cd "$1" && "$tmp/tools/typelist$exe" "$3")"; then
@@ -279,11 +280,15 @@ doc_changes() {
 			else {
 				fields[$2] = fields[$2] " " $3
 				tag[$2, $3] = $4
+				embedded[$2, $3] = $5
 			}
 			next
 		}
 		$1 == "field" && (($2, $3) in tag) && tag[$2, $3] != $4 {
 			print "- " p "." $2 "." $3 ": tag changed"
+		}
+		$1 == "field" && (($2, $3) in embedded) && embedded[$2, $3] != $5 {
+			print "- " p "." $2 "." $3 ": " ($5 == "embedded:true" ? "now embedded" : "no longer embedded")
 		}
 		$1 == "type" && kind[$2] == "defined" && $3 == "alias" {
 			print "- " p "." $2 ": changed from a defined type to an alias"
