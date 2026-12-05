@@ -17,6 +17,9 @@ on:
       version:
         description: The version that was built and checked
         value: ${{ jobs.build.outputs.version }}
+      commit:
+        description: The commit that was built and checked
+        value: ${{ jobs.build.outputs.commit }}
   workflow_dispatch:
     inputs:
       version:
@@ -32,6 +35,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.version.outputs.commit }}
       matrix: ${{ steps.targets.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
@@ -51,6 +55,7 @@ jobs:
         run: |
           version="$(API_COMPAT_PRINT_VERSION=1 scripts/api_compat.sh)"
           echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
 
       - name: Build the release
         # validate requires the tag on HEAD, which comes after this check.
