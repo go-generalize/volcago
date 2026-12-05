@@ -511,8 +511,9 @@ func main() {
 				continue
 			}
 			// The method set of a pointer to the type holds every method that callers can reach,
-			// promoted ones included.
-			if named, ok := types.Unalias(obj.Type()).(*types.Named); ok && !types.IsInterface(named) && !obj.IsAlias() {
+			// promoted ones included; through an alias, those of the type it stands for, which can be
+			// unexported.
+			if named, ok := types.Unalias(obj.Type()).(*types.Named); ok && !types.IsInterface(named) {
 				ms := types.NewMethodSet(types.NewPointer(named))
 				for i := range ms.Len() {
 					if m := ms.At(i).Obj(); m.Exported() {
