@@ -143,7 +143,8 @@ jobs:
           go-version: stable
 
       - name: Install mockgen
-        run: GOBIN="$(pwd -W)/bin" go install "go.uber.org/mock/mockgen@$(sed -n 's/^MOCKGEN_VERSION := //p' Makefile)"
+        # The checkout can have CRLF line endings.
+        run: GOBIN="$(pwd -W)/bin" go install "go.uber.org/mock/mockgen@$(tr -d '\r' <Makefile | sed -n 's/^MOCKGEN_VERSION := //p')"
 
       - name: Compare the committed samples with the generator output
         run: |
