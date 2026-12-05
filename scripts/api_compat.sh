@@ -265,6 +265,19 @@ remove_generated() {
 	done < <(find . -type f -name '*.go' -print0)
 }
 
+# generated_dirs prints the directories under the current directory that hold volcago or MockGen
+# output, relative and without ./, one per line.
+generated_dirs() {
+	local f first
+	while IFS= read -r -d '' f; do
+		first="$(head -n 1 -- "$f" | tr -d '\r')"
+		if [ "$first" = "$volcago_header" ] || [ "$first" = "$mockgen_header" ]; then
+			f="$(dirname -- "${f#./}")"
+			printf '%s\n' "$f"
+		fi
+	done < <(find . -type f -name '*.go' -print0) | sort -u
+}
+
 # skip_newer_fixtures DIR VERSION removes the files under DIR that declare a first release later than
 # VERSION: the older volcago may not even parse the models in them. A file that the remaining files
 # use cannot be left out, and generation fails then.
@@ -314,6 +327,26 @@ compare() {
 			diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff" -m -allow-internal -incompatible "$export_file" "$modpath")"
 			report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d')"
 		fi
+		# ./... leaves out directories such as testdata, where a mock can still be generated and
+		# imported by its path. Those packages are compared one by one.
+		while IFS= read -r rel; do
+			pkg="$(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod go list -m)"
+			if [ "$rel" != . ]; then
+				pkg="$pkg/$rel"
+			fi
+			if printf '%s\n' "$released_pkgs" | awk -v p="$pkg" '$1 == p { found = 1 } END { exit !found }'; then
+				continue
+			fi
+			if ! (cd "$tmp/$name/current/$m" && generated_dirs) | grep -qxF -- "$rel"; then
+				report="$(printf '%s\n%s' "$report" "- package $pkg: removed" | sed '/^$/d')"
+				continue
+			fi
+			export_file="$tmp/$name/$(printf '%s' "$m/$rel" | tr / _).export"
+			(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff" -allow-internal -w "$export_file" "$pkg")
+			diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff" -allow-internal -incompatible "$export_file" "$pkg" |
+				sed "s|^- |- $pkg.|")"
+			report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d')"
+		done < <(cd "$tmp/$name/released/$m" && generated_dirs)
 		if [ -n "$report" ]; then
 			echo "Incompatible changes to the generated API in $m, fixtures of $name, since $version:"
 			echo "$report"
