@@ -193,25 +193,89 @@ install_mockgen() {
 
 echo "The generators run for $(go env GOOS)/$(go env GOARCH)"
 mkdir "$tmp/current"
-# Both CLIs are built as cmd/volcago/.goreleaser.yml builds a release, with its version set at link
-# time; the CLI of the checkout gets the candidate version.
+# Without API_COMPAT_CLI, the CLI of the checkout is built as cmd/volcago/.goreleaser.yml builds a
+# release, with the candidate version set at link time. The released CLIs are the published ones.
 release_ldflags() {
 	printf '%s' "-s -w -X main.AppVersion=$1"
 }
+# check_cli FILE VERSION fails unless FILE is volcago VERSION built for the platform of this run.
+check_cli() {
+	local got
+	got="$("$1" -v)"
+	if [ "$got" != "Firestore Model Generator: $2" ]; then
+		echo "$1 is not volcago $2: $got" >&2
+		exit 1
+	fi
+	got="$(go version -m "$1" | awk '$1 == "build" && ($2 ~ /^GOOS=/ || $2 ~ /^GOARCH=/) { print $2 }' | sort | tr '\n' ' ')"
+	if [ "$got" != "GOARCH=$(go env GOARCH) GOOS=$(go env GOOS) " ]; then
+		echo "$1 is not built for $(go env GOOS)/$(go env GOARCH): $got" >&2
+		exit 1
+	fi
+}
+
+# released_cli VERSION DIR puts the CLI that the release VERSION published for the platform of this
+# run into DIR, checked against the checksums of the release: the API to keep is the one its users
+# received. The archives are named by cmd/volcago/.goreleaser.yml.
+released_cli() {
+	local version="$1" dir="$2" os arch archive url want got
+	case "$(go env GOOS)" in
+	linux) os=Linux ;;
+	darwin) os=Darwin ;;
+	windows) os=Windows ;;
+	*)
+		echo "no release of volcago for $(go env GOOS)" >&2
+		exit 1
+		;;
+	esac
+	case "$(go env GOARCH)" in
+	amd64) arch=x86_64 ;;
+	386) arch=i386 ;;
+	arm64) arch=arm64 ;;
+	*)
+		echo "no release of volcago for $(go env GOARCH)" >&2
+		exit 1
+		;;
+	esac
+	archive="volcago_${os}_$arch.tar.gz"
+	if [ "$os" = Windows ]; then
+		archive="volcago_${os}_$arch.zip"
+	fi
+	url="https://${root_modpath%/"$major"}/releases/download/$version"
+	mkdir "$dir/archive"
+	curl -fsSL --retry 3 -o "$dir/archive/$archive" "$url/$archive"
+	curl -fsSL --retry 3 -o "$dir/archive/checksums.txt" "$url/volcago_${version#v}_checksums.txt"
+	want="$(tr -d '\r' <"$dir/archive/checksums.txt" | awk -v f="$archive" '$2 == f { print $1 }')"
+	if command -v sha256sum >/dev/null; then
+		got="$(sha256sum "$dir/archive/$archive" | awk '{ print $1 }')"
+	else
+		got="$(shasum -a 256 "$dir/archive/$archive" | awk '{ print $1 }')"
+	fi
+	if [ -z "$want" ] || [ "$got" != "$want" ]; then
+		echo "$archive of $version does not match the checksums of the release" >&2
+		exit 1
+	fi
+	mkdir "$dir/archive/x"
+	case "$archive" in
+	*.zip)
+		if command -v unzip >/dev/null; then
+			unzip -q "$dir/archive/$archive" -d "$dir/archive/x"
+		else
+			# The bsdtar of Windows reads zip files.
+			"$SYSTEMROOT/System32/tar.exe" -xf "$dir/archive/$archive" -C "$dir/archive/x"
+		fi
+		;;
+	*) tar -xzf "$dir/archive/$archive" -C "$dir/archive/x" ;;
+	esac
+	mv "$dir/archive/x/volcago$exe" "$dir/volcago$exe"
+	rm -r "$dir/archive"
+	check_cli "$dir/volcago$exe" "$version"
+}
+
 if [ -n "${API_COMPAT_CLI:-}" ]; then
 	# The release workflow checks the CLI that GoReleaser built for this platform, which it publishes.
 	echo "The CLI of the checkout is $API_COMPAT_CLI"
 	cp -- "$API_COMPAT_CLI" "$tmp/current/volcago$exe"
-	got="$("$tmp/current/volcago$exe" -v)"
-	if [ "$got" != "Firestore Model Generator: $candidate" ]; then
-		echo "$API_COMPAT_CLI is not volcago $candidate: $got" >&2
-		exit 1
-	fi
-	got="$(go version -m "$tmp/current/volcago$exe" | awk '$1 == "build" && ($2 ~ /^GOOS=/ || $2 ~ /^GOARCH=/) { print $2 }' | sort | tr '\n' ' ')"
-	if [ "$got" != "GOARCH=$(go env GOARCH) GOOS=$(go env GOOS) " ]; then
-		echo "$API_COMPAT_CLI is not built for $(go env GOOS)/$(go env GOARCH): $got" >&2
-		exit 1
-	fi
+	check_cli "$tmp/current/volcago$exe" "$candidate"
 else
 	# A stand-in for the release build.
 	echo "The CLI of the checkout is built as $candidate"
@@ -595,11 +659,8 @@ skip_newer_fixtures() {
 compare() {
 	local name="$1" ref="$2" version="$3" skip_from="${4:-}"
 	echo "Comparing the generated API with volcago $version, fixtures of $name"
-	# The released CLI is built from the tag as the main module, as the release is, so that the
-	# replace and exclude directives of its go.mod apply.
-	mkdir -p "$tmp/released/src"
-	git archive "refs/tags/$version" | tar -x -C "$tmp/released/src"
-	(cd "$tmp/released/src" && go build -buildvcs=false -ldflags "$(release_ldflags "$version")" -o "$tmp/released/volcago$exe" ./cmd/volcago)
+	mkdir "$tmp/released"
+	released_cli "$version" "$tmp/released"
 	install_mockgen "$tmp/released" "$(git show "refs/tags/$version:Makefile")"
 	generate "$name" "$ref" released "$skip_from"
 	generate "$name" "$ref" current "$skip_from"
