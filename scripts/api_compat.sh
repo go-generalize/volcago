@@ -120,26 +120,74 @@ apidiff_breaking() {
 		section == 1 || (section == 2 && !/: added$/) { print }'
 }
 
-# type_kinds PKG prints each exported type of PKG with "alias" or "defined", as go doc shows it.
-type_kinds() {
-	go doc -short "$1" | awk '/^type / { n = $2; sub(/\[.*/, "", n); print n, (index($0, " = ") ? "alias" : "defined") }' | sort
+# doc_listing PKG prints, from go doc, "type NAME KIND" for each exported type of PKG, KIND being alias
+# or defined, and "field TYPE NAME" for each exported field of its structs, in declaration order.
+doc_listing() {
+	go doc -all "$1" | awk '
+		/^type / {
+			n = $2
+			sub(/\[.*/, "", n)
+			print "type", n, (index($0, " = ") ? "alias" : "defined")
+			instruct = ($0 ~ / struct \{$/)
+			next
+		}
+		instruct && /^}/ { instruct = 0; next }
+		instruct && /^\t\*?[A-Za-z_]/ {
+			line = substr($0, 2)
+			if (match(line, /^[A-Za-z_][A-Za-z0-9_]*(, [A-Za-z_][A-Za-z0-9_]*)*/) &&
+				substr(line, RLENGTH + 1, 1) == " " && substr(line, RLENGTH + 2, 1) != "`") {
+				k = split(substr(line, 1, RLENGTH), names, ", ")
+				for (i = 1; i <= k; i++) print "field", n, names[i]
+			} else {
+				# An embedded field, named after its type.
+				e = line
+				sub(/[ \t].*/, "", e)
+				sub(/^\*/, "", e)
+				sub(/\[.*/, "", e)
+				sub(/.*\./, "", e)
+				print "field", n, e
+			}
+		}'
 }
 
-# alias_changes OLD NEW PKG prints the defined types of PKG in the directory OLD that are aliases in
-# the directory NEW. apidiff treats them as the same type, but a type switch with a case for the alias
-# and one for its target no longer compiles.
-alias_changes() {
+# doc_changes OLD NEW PKG compares PKG in the directory OLD with PKG in the directory NEW for what
+# apidiff does not report: a defined type that became an alias, which breaks a type switch with a
+# case for the alias and one for its target, and exported struct fields in another order, which
+# breaks an assignment to or from a struct type literal.
+doc_changes() {
 	local old new
-	if ! old="$(cd "$1" && type_kinds "$3")"; then
+	if ! old="$(cd "$1" && doc_listing "$3")"; then
 		echo "go doc cannot show $3 in $1" >&2
 		return 1
 	fi
-	if ! new="$(cd "$2" && type_kinds "$3")"; then
+	if ! new="$(cd "$2" && doc_listing "$3")"; then
 		echo "go doc cannot show $3 in $2" >&2
 		return 1
 	fi
-	join <(printf '%s\n' "$old") <(printf '%s\n' "$new") |
-		awk -v p="$3" '$2 == "defined" && $3 == "alias" { print "- " p "." $1 ": changed from a defined type to an alias" }'
+	awk -v p="$3" '
+		NR == FNR {
+			if ($1 == "type") kind[$2] = $3
+			else fields[$2] = fields[$2] " " $3
+			next
+		}
+		$1 == "type" && kind[$2] == "defined" && $3 == "alias" {
+			print "- " p "." $2 ": changed from a defined type to an alias"
+		}
+		$1 == "field" { pos[$2, $3] = ++count[$2] }
+		END {
+			for (t in fields) {
+				k = split(fields[t], f, " ")
+				last = 0
+				for (i = 1; i <= k; i++) {
+					if (!((t, f[i]) in pos)) continue
+					if (pos[t, f[i]] < last) {
+						print "- " p "." t ": fields reordered"
+						break
+					}
+					last = pos[t, f[i]]
+				}
+			}
+		}' <(printf '%s\n' "$old") <(printf '%s\n' "$new") | sort
 }
 
 # requirements prints the requirements of the go.mod in the current directory, one "path version"
@@ -395,7 +443,7 @@ compare() {
 			diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod apidiff_breaking -m -allow-internal "$export_file" "$modpath")"
 			while read -r pkg _; do
 				if printf '%s\n' "$current_pkgs" | awk -v p="$pkg" '$1 == p { found = 1 } END { exit !found }'; then
-					diff="$diff"$'\n'"$(GOFLAGS=-mod=mod alias_changes "$tmp/$name/released/$m" "$tmp/$name/current/$m" "$pkg")"
+					diff="$diff"$'\n'"$(GOFLAGS=-mod=mod doc_changes "$tmp/$name/released/$m" "$tmp/$name/current/$m" "$pkg")"
 				fi
 			done < <(printf '%s\n' "$released_pkgs")
 			report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d')"
@@ -423,7 +471,7 @@ compare() {
 			(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff$exe" -allow-internal -w "$export_file" "$pkg")
 			diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod apidiff_breaking -allow-internal "$export_file" "$pkg" |
 				sed "s|^- |- $pkg.|")"
-			diff="$diff"$'\n'"$(GOFLAGS=-mod=mod alias_changes "$tmp/$name/released/$m" "$tmp/$name/current/$m" "$pkg")"
+			diff="$diff"$'\n'"$(GOFLAGS=-mod=mod doc_changes "$tmp/$name/released/$m" "$tmp/$name/current/$m" "$pkg")"
 			report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d')"
 		done < <(cd "$tmp/$name/released/$m" && generated_dirs)
 		if [ -n "$report" ]; then
@@ -473,7 +521,7 @@ compare_root() {
 			export_file="$tmp/root-$version-${platform//\//-}-$(printf '%s' "$pkg" | tr / _).export"
 			(cd "$dir" && "$tmp/tools/apidiff$exe" -w "$export_file" "$pkg")
 			diff="$diff"$'\n'"$(apidiff_breaking "$export_file" "$pkg" | sed "s|^- |- $pkg.|")"
-			diff="$diff"$'\n'"$(alias_changes "$dir" . "$pkg")"
+			diff="$diff"$'\n'"$(doc_changes "$dir" . "$pkg")"
 		done < <(printf '%s\n' "$released_pkgs")
 		restore_platform
 		report="$(printf '%s\n%s\n%s' "$report" "$names" "$diff" | sed '/^$/d')"
