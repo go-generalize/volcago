@@ -216,3 +216,19 @@ jobs:
           # scripts/api_compat.sh asks the GitHub API which tags have a release.
           GITHUB_TOKEN: ${{ github.token }}
         run: scripts/api_compat.sh
+
+      - name: Set up oldstable Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: oldstable
+
+      - name: Check the generated API with oldstable Go
+        # Users may build the CLI of the release with go install and the previous Go release on this
+        # platform: the stand-in and the CLI that go install builds are checked with it. The oldstable
+        # job compares the root module.
+        env:
+          API_COMPAT_VERSION: ${{ needs.build.outputs.version }}
+          GOARCH: ${{ matrix.goarch }}
+          API_COMPAT_ROOT: "0"
+          GITHUB_TOKEN: ${{ github.token }}
+        run: scripts/api_compat.sh
