@@ -1,0 +1,218 @@
+name: api-compat-release
+
+# The CLI passes its version to the templates. GoReleaser builds the release of the given version,
+# and each CLI it built is checked on a runner of its platform before anything is published. Run it
+# on the commit to release, with the version, before pushing the tag: a pushed tag can be fetched as a
+# Go module at once. The release workflow runs it again and publishes the files it checked, and the
+# Go workflow runs it on every change without a version, which makes it the minor version after the
+# last release.
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: false
+        type: string
+        default: ""
+    outputs:
+      version:
+        description: The version that was built and checked
+        value: ${{ jobs.build.outputs.version }}
+      commit:
+        description: The commit that was built and checked
+        value: ${{ jobs.build.outputs.commit }}
+      artifact:
+        description: The ID of the artifact with the files that were checked
+        value: ${{ jobs.build.outputs.artifact }}
+      files:
+        description: The release assets in the artifact, separated by spaces; it holds CHANGELOG.md too
+        value: ${{ jobs.build.outputs.files }}
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to be released, such as v1.14.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      commit: ${{ steps.version.outputs.commit }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+      matrix: ${{ steps.targets.outputs.matrix }}
+      files: ${{ steps.targets.outputs.files }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The version and the changelog come from the release tags.
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - name: Determine the version
+        id: version
+        env:
+          API_COMPAT_VERSION: ${{ inputs.version }}
+        run: |
+          version="$(API_COMPAT_PRINT_VERSION=1 scripts/api_compat.sh)"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+
+      - name: Build the release
+        # validate requires the tag on HEAD, which comes after this check.
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: v2.20.3
+          args: release --clean --skip=publish,validate
+          workdir: cmd/volcago
+        env:
+          GORELEASER_CURRENT_TAG: ${{ steps.version.outputs.version }}
+
+      - name: Map each target to a runner
+        # GoReleaser must build exactly the archives of scripts/release_targets.txt, which later
+        # checks download as baselines, and each is checked on the runner listed there. The root
+        # module is compared for every platform in one run.
+        id: targets
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          git diff --exit-code
+          want="$(grep -v '^#' scripts/release_targets.txt | awk '{ print $1, $2, $3 }' | sort)"
+          got="$(jq -r '.[] | select(.type == "Archive") | "\(.goos) \(.goarch) \(.name)"' \
+            cmd/volcago/dist/artifacts.json | sort)"
+          if [ "$got" != "$want" ]; then
+            echo "GoReleaser built other archives than scripts/release_targets.txt lists:" >&2
+            diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") >&2
+            exit 1
+          fi
+          # The checksums, which later checks verify the baselines with: exactly one SHA-256 for each
+          # archive, under the name they look for.
+          sums="cmd/volcago/dist/volcago_${VERSION#v}_checksums.txt"
+          want_sums="$(cd cmd/volcago/dist && grep -v '^#' ../../../scripts/release_targets.txt |
+            awk '{ print $3 }' | xargs sha256sum | sort)"
+          if [ ! -f "$sums" ] || [ "$(sort "$sums")" != "$want_sums" ]; then
+            echo "$sums is not the SHA-256 of each archive" >&2
+            exit 1
+          fi
+          # Only the checked files are uploaded and published, not anything else left in dist.
+          stage="$RUNNER_TEMP/release"
+          mkdir "$stage"
+          files="$(grep -v '^#' scripts/release_targets.txt | awk '{ print $3 }' | tr '\n' ' ')${sums##*/}"
+          for f in $files CHANGELOG.md; do
+            cp "cmd/volcago/dist/$f" "$stage/"
+          done
+          echo "files=$files" >>"$GITHUB_OUTPUT"
+          matrix="$(grep -v '^#' scripts/release_targets.txt | jq -R -s -c '[split("\n")[] | select(. != "") |
+            split(" ") | {goos: .[0], goarch: .[1], archive: .[2], os: .[3],
+              root: (if .[0] == "linux" and .[1] == "amd64" then "1" else "0" end)}] | {include: .}')"
+          echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
+
+      - id: upload
+        uses: actions/upload-artifact@v7
+        with:
+          # A rerun of the build uploads its own artifact; the jobs after it take the one by its ID.
+          name: release-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+
+  oldstable:
+    # The module supports the previous Go release too. Its root API, the generated API and the CLI that
+    # go install builds are checked with it; the API of the root module for every platform.
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # scripts/api_compat.sh generates the fixtures of the release tags.
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: oldstable
+
+      - name: Check the generated API and the root module against the releases
+        env:
+          API_COMPAT_VERSION: ${{ needs.build.outputs.version }}
+          # scripts/api_compat.sh asks the GitHub API which tags have a release.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: scripts/api_compat.sh
+
+  check:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
+
+    name: check (${{ matrix.goos }}, ${{ matrix.goarch }})
+    runs-on: ${{ matrix.os }}
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # scripts/api_compat.sh generates the fixtures of the release tags.
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          path: ${{ runner.temp }}/release
+
+      - name: Extract the CLI of the release
+        env:
+          ARCHIVE: ${{ runner.temp }}/release/${{ matrix.archive }}
+          CLI_DIR: ${{ runner.temp }}/cli
+        run: |
+          mkdir "$CLI_DIR"
+          case "$ARCHIVE" in
+          *.zip)
+            if command -v unzip >/dev/null; then
+              unzip -q "$ARCHIVE" -d "$CLI_DIR"
+            else
+              # The bsdtar of Windows reads zip files.
+              "$SYSTEMROOT/System32/tar.exe" -xf "$ARCHIVE" -C "$CLI_DIR"
+            fi
+            ;;
+          *) tar -xzf "$ARCHIVE" -C "$CLI_DIR" ;;
+          esac
+
+      - name: Install mockgen
+        # Before GOARCH is set: go install cannot put a binary for another architecture into GOBIN.
+        # The checkout can have CRLF line endings.
+        run: |
+          bin="$(pwd -W 2>/dev/null || pwd)/bin"
+          GOBIN="$bin" go install "go.uber.org/mock/mockgen@$(tr -d '\r' <Makefile | sed -n 's/^MOCKGEN_VERSION := //p')"
+
+      - name: Regenerate the samples with a development build of the CLI
+        # The output must match the committed files and every mock that TestGolden expects, on this
+        # platform; the check below then requires the release build to write the same.
+        env:
+          GOARCH: ${{ matrix.goarch }}
+        run: scripts/regen_with_cli.sh "$GOARCH"
+
+      - name: Check the generated API against the releases
+        env:
+          API_COMPAT_VERSION: ${{ needs.build.outputs.version }}
+          API_COMPAT_CLI: ${{ runner.temp }}/cli/volcago${{ matrix.goos == 'windows' && '.exe' || '' }}
+          GOARCH: ${{ matrix.goarch }}
+          API_COMPAT_ROOT: ${{ matrix.root }}
+          # scripts/api_compat.sh asks the GitHub API which tags have a release.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: scripts/api_compat.sh

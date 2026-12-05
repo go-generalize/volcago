@@ -6,24 +6,81 @@ on:
     - "v[0-9]+.[0-9]+.[0-9]+"
 
 jobs:
-  goreleaser:
+  api-compat:
+    # Builds the release and checks the generated API with each CLI, before anything is published.
+    permissions:
+      contents: read
+    uses: ./.github/workflows/api-compat-release.yml
+    with:
+      version: ${{ github.ref_name }}
+
+  publish:
+    # Publishes the archives that api-compat built with GoReleaser and checked, not a new build.
+    needs: api-compat
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
-          fetch-depth: 1
+          artifact-ids: ${{ needs.api-compat.outputs.artifact }}
+          path: dist
 
-      - name: Setup Go
-        uses: actions/setup-go@v7
-        with:
-          go-version: stable
-
-      - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v7
-        with:
-          version: latest
-          args: release --clean
-          workdir: cmd/volcago
+      - name: Publish the release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.api-compat.outputs.version }}
+          COMMIT: ${{ needs.api-compat.outputs.commit }}
+          FILES: ${{ needs.api-compat.outputs.files }}
+        run: |
+          if [ "$VERSION" != "$TAG" ]; then
+            echo "api-compat built $VERSION, not $TAG" >&2
+            exit 1
+          fi
+          # The release is published in several requests, and the archives must stay with the commit
+          # they were built from, which go install also takes: an active ruleset has to block updates
+          # and deletions of the tag.
+          protected=
+          for id in $(gh api --paginate "repos/$GH_REPO/rulesets?includes_parents=true" \
+            --jq '.[] | select(.target == "tag" and .enforcement == "active") | .id'); do
+            ruleset="$(gh api "repos/$GH_REPO/rulesets/$id")"
+            if ! jq -e '[.rules[].type] | index("update") and index("deletion")' <<<"$ruleset" >/dev/null; then
+              continue
+            fi
+            included='' excluded=''
+            while IFS= read -r pattern; do
+              # shellcheck disable=SC2053 # The patterns are globs.
+              if [ "$pattern" = "~ALL" ] || [[ "refs/tags/$TAG" == $pattern ]]; then
+                included=1
+              fi
+            done < <(jq -r '.conditions.ref_name.include[]?' <<<"$ruleset")
+            while IFS= read -r pattern; do
+              # shellcheck disable=SC2053
+              if [ "$pattern" = "~ALL" ] || [[ "refs/tags/$TAG" == $pattern ]]; then
+                excluded=1
+              fi
+            done < <(jq -r '.conditions.ref_name.exclude[]?' <<<"$ruleset")
+            if [ -n "$included" ] && [ -z "$excluded" ]; then
+              protected=1
+            fi
+          done
+          if [ -z "$protected" ]; then
+            echo "No active tag ruleset blocks updates and deletions of $TAG" >&2
+            exit 1
+          fi
+          # The tag can have been moved since the files were built, or this can be a rerun after that.
+          # The peeled line of an annotated tag names its commit.
+          refs="$(git ls-remote "https://github.com/$GH_REPO" "refs/tags/$TAG" "refs/tags/$TAG^{}")"
+          tagged="$(awk -v t="refs/tags/$TAG^{}" '$2 == t { print $1 }' <<<"$refs")"
+          if [ -z "$tagged" ]; then
+            tagged="$(awk -v t="refs/tags/$TAG" '$2 == t { print $1 }' <<<"$refs")"
+          fi
+          if [ "$tagged" != "$COMMIT" ]; then
+            echo "$TAG points to ${tagged:-nothing}, not to $COMMIT, which was built and checked" >&2
+            exit 1
+          fi
+          read -ra files <<<"$FILES"
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file dist/CHANGELOG.md \
+            "${files[@]/#/dist/}"

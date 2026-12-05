@@ -1,0 +1,12 @@
+# The platforms that each release publishes, as GOOS, GOARCH, the archive that
+# cmd/volcago/.goreleaser.yml names, and the GitHub runner that executes its CLI. The release
+# workflow requires GoReleaser to build exactly these archives and checks each on its runner, and
+# scripts/api_compat.sh downloads them as the baselines of the releases.
+linux amd64 volcago_Linux_x86_64.tar.gz ubuntu-latest
+linux 386 volcago_Linux_i386.tar.gz ubuntu-latest
+linux arm64 volcago_Linux_arm64.tar.gz ubuntu-24.04-arm
+windows amd64 volcago_Windows_x86_64.zip windows-latest
+windows 386 volcago_Windows_i386.zip windows-latest
+windows arm64 volcago_Windows_arm64.zip windows-11-arm
+darwin arm64 volcago_Darwin_arm64.tar.gz macos-latest
+darwin amd64 volcago_Darwin_x86_64.tar.gz macos-15-intel
