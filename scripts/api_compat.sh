@@ -110,6 +110,16 @@ install_mockgen "$tmp/current" "$(cat Makefile)"
 mkdir "$tmp/tools"
 build_tool "$tmp/tools/apidiff$exe" golang.org/x/exp "$apidiff_version" golang.org/x/exp/cmd/apidiff
 
+# apidiff_breaking runs apidiff with the arguments and prints the incompatible changes, and also the
+# changes it calls compatible other than additions: a named type changed from int to int64 breaks a
+# caller that passes it where ~int is required.
+apidiff_breaking() {
+	"$tmp/tools/apidiff$exe" "$@" | awk '
+		/^Incompatible changes:$/ { section = 1; next }
+		/^Compatible changes:$/ { section = 2; next }
+		section == 1 || (section == 2 && !/: added$/) { print }'
+}
+
 # requirements prints the requirements of the go.mod in the current directory, one "path version"
 # per line.
 requirements() {
@@ -360,7 +370,7 @@ compare() {
 			modpath="$(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod go list -m)"
 			export_file="$tmp/$name/$(echo "$m" | tr / _).export"
 			(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff$exe" -m -allow-internal -w "$export_file" "$modpath")
-			diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff$exe" -m -allow-internal -incompatible "$export_file" "$modpath")"
+			diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod apidiff_breaking -m -allow-internal "$export_file" "$modpath")"
 			report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d')"
 		fi
 		# ./... leaves out directories such as testdata, where a mock can still be generated and
@@ -384,7 +394,7 @@ compare() {
 			fi
 			export_file="$tmp/$name/$(printf '%s' "$m/$rel" | tr / _).export"
 			(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff$exe" -allow-internal -w "$export_file" "$pkg")
-			diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff$exe" -allow-internal -incompatible "$export_file" "$pkg" |
+			diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod apidiff_breaking -allow-internal "$export_file" "$pkg" |
 				sed "s|^- |- $pkg.|")"
 			report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d')"
 		done < <(cd "$tmp/$name/released/$m" && generated_dirs)
@@ -434,7 +444,7 @@ compare_root() {
 			fi
 			export_file="$tmp/root-$version-${platform//\//-}-$(printf '%s' "$pkg" | tr / _).export"
 			(cd "$dir" && "$tmp/tools/apidiff$exe" -w "$export_file" "$pkg")
-			diff="$diff"$'\n'"$("$tmp/tools/apidiff$exe" -incompatible "$export_file" "$pkg" | sed "s|^- |- $pkg.|")"
+			diff="$diff"$'\n'"$(apidiff_breaking "$export_file" "$pkg" | sed "s|^- |- $pkg.|")"
 		done < <(printf '%s\n' "$released_pkgs")
 		restore_platform
 		report="$(printf '%s\n%s\n%s' "$report" "$names" "$diff" | sed '/^$/d')"
