@@ -488,6 +488,14 @@ func main() {
 						fmt.Printf("func %s.%s %x\n", name, m.Name(), canon(ms.At(i).Type()))
 					}
 				}
+				// The method set of a value of the type, which loses a method whose receiver
+				// becomes a pointer.
+				ms = types.NewMethodSet(named)
+				for i := range ms.Len() {
+					if m := ms.At(i).Obj(); m.Exported() {
+						fmt.Printf("valuemethod %s.%s\n", name, m.Name())
+					}
+				}
 			}
 			kind := "defined"
 			if obj.IsAlias() {
@@ -643,6 +651,8 @@ doc_changes() {
 				sig[$2] = $3
 			} else if ($1 == "var") {
 				vtype[$2] = $3
+			} else if ($1 == "valuemethod") {
+				vmethod[$2] = 1
 			} else {
 				fields[$2] = fields[$2] " " $3
 				tag[$2, $3] = $4
@@ -682,7 +692,15 @@ doc_changes() {
 			print "- " p "." $2 ": changed from a defined type to an alias"
 		}
 		$1 == "field" { pos[$2, $3] = ++count[$2] }
+		$1 == "type" { newtype[$2] = 1 }
+		$1 == "valuemethod" { newvmethod[$2] = 1 }
 		END {
+			for (m in vmethod) {
+				t = substr(m, 1, index(m, ".") - 1)
+				if ((t in newtype) && !(m in newvmethod)) {
+					print "- " p "." m ": no longer in the method set of a value"
+				}
+			}
 			for (t in fields) {
 				k = split(fields[t], f, " ")
 				last = 0
