@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Checks that the generated API and the API of the root module stay compatible with the v1 releases.
+# Checks that the generated API and the API of the root module stay compatible with the releases of
+# the major version to be released, v1 unless API_COMPAT_VERSION says otherwise.
 #
 # For each release, the fixtures in examples and generator/testfiles of its tag are generated twice,
 # in temporary copies: with the volcago of the release and with the volcago of this checkout.
@@ -16,7 +17,7 @@
 # The tags must be in the local repository (git fetch --tags).
 #
 # Usage: scripts/api_compat.sh [version...]
-#   Without arguments, every v1 release from v1.13.1 on is compared.
+#   Without arguments, every release of that major version is compared, for v1 from v1.13.1 on.
 set -euo pipefail
 unset CDPATH TAR_OPTIONS
 # awk compares the strings as bytes.
@@ -60,27 +61,50 @@ build_tool() {
 	)
 }
 
+# The version that the checkout is to be released as: API_COMPAT_VERSION, which the release workflow
+# sets to the tag, or else the minor version after the last v1 release. Only the releases of its
+# major version are compared; the first release of a new major version is only generated.
+candidate="${API_COMPAT_VERSION:-}"
+if [ -n "$candidate" ] && ! [[ "$candidate" =~ ^v[1-9][0-9]*\.[0-9]+\.[0-9]+$ ]]; then
+	echo "API_COMPAT_VERSION must be a release version such as v1.14.0, not $candidate" >&2
+	exit 1
+fi
+major="${candidate%%.*}"
+major="${major:-v1}"
+
 if [ "$#" -gt 0 ]; then
 	releases=("$@")
 else
 	releases=()
-	if ! git rev-parse -q --verify "refs/tags/$first_release^{commit}" >/dev/null; then
+	if [ "$major" = v1 ] && ! git rev-parse -q --verify "refs/tags/$first_release^{commit}" >/dev/null; then
 		echo "tag $first_release is not in the repository; run git fetch --tags" >&2
 		exit 1
 	fi
+	# Each step is checked: a failure here must not leave nothing to compare.
+	tags="$(git tag --list "$major.*")"
+	tags="$(printf '%s\n' "$tags" | { grep -E "^$major\.[0-9]+\.[0-9]+\$" || [ "$?" -eq 1 ]; })"
+	tags="$(printf '%s\n' "$tags" | sort -V)"
+	if [ "$major" = v1 ]; then
+		tags="$(printf '%s\n' "$tags" | sed -n "/^$first_release\$/,\$p")"
+	fi
 	# A tag on HEAD, or on a commit after it, is the code under test, not a release to compare with.
 	while IFS= read -r v; do
-		if ! git merge-base --is-ancestor HEAD "refs/tags/$v"; then
+		if [ -n "$v" ] && ! git merge-base --is-ancestor HEAD "refs/tags/$v"; then
 			releases+=("$v")
 		fi
-	done < <(git tag --list 'v1.*' | grep -E '^v1\.[0-9]+\.[0-9]+$' | sort -V |
-		sed -n "/^$first_release\$/,\$p")
+	done <<<"$tags"
 	if [ "${#releases[@]}" -eq 0 ]; then
-		echo "No release before HEAD to compare with"
-		exit 0
+		if [ "$major" = v1 ]; then
+			echo "no v1 release from $first_release on before HEAD to compare with" >&2
+			exit 1
+		fi
+		echo "No $major release before HEAD: the fixtures of HEAD are only generated"
 	fi
 fi
-for v in "${releases[@]}"; do
+if [ -z "$candidate" ]; then
+	candidate="$(printf '%s\n' "${releases[${#releases[@]}-1]}" | awk -F. '{ printf "%s.%d.0", $1, $2 + 1 }')"
+fi
+for v in ${releases[@]+"${releases[@]}"}; do
 	if ! git rev-parse -q --verify "refs/tags/$v^{commit}" >/dev/null; then
 		echo "tag $v is not in the repository; run git fetch --tags" >&2
 		exit 1
@@ -106,19 +130,10 @@ install_mockgen() {
 echo "The generators run for $(go env GOOS)/$(go env GOARCH)"
 mkdir "$tmp/current"
 # Both CLIs are built as cmd/volcago/.goreleaser.yml builds a release, with its version set at link
-# time. The CLI of the checkout gets the version it is to be released as: API_COMPAT_VERSION, which
-# the release workflow sets to the tag, or else the minor version after the last release.
+# time; the CLI of the checkout gets the candidate version.
 release_ldflags() {
 	printf '%s' "-s -w -X main.AppVersion=$1"
 }
-candidate="${API_COMPAT_VERSION:-}"
-if [ -z "$candidate" ]; then
-	candidate="$(printf '%s\n' "${releases[${#releases[@]}-1]}" | awk -F. '{ printf "%s.%d.0", $1, $2 + 1 }')"
-fi
-if ! [[ "$candidate" =~ ^v1\.[0-9]+\.[0-9]+$ ]]; then
-	echo "API_COMPAT_VERSION must be a v1 release version such as v1.14.0, not $candidate" >&2
-	exit 1
-fi
 echo "The CLI of the checkout is built as $candidate"
 go build -buildvcs=false -ldflags "$(release_ldflags "$candidate")" -o "$tmp/current/volcago$exe" ./cmd/volcago
 install_mockgen "$tmp/current" "$(cat Makefile)"
@@ -588,7 +603,7 @@ restore_platform() {
 }
 
 status=0
-for v in "${releases[@]}"; do
+for v in ${releases[@]+"${releases[@]}"}; do
 	# The root module is compared for every platform in each run; API_COMPAT_ROOT=0 leaves it out
 	# of a run for another platform of the generators.
 	if [ "${API_COMPAT_ROOT:-1}" != 0 ]; then
@@ -597,8 +612,10 @@ for v in "${releases[@]}"; do
 	compare "$v" "refs/tags/$v" "$v"
 done
 # The fixtures of HEAD cover the cases added since the last release. They run with that release.
-last="${releases[${#releases[@]}-1]}"
-compare HEAD HEAD "$last" "$last"
+if [ "${#releases[@]}" -gt 0 ]; then
+	last="${releases[${#releases[@]}-1]}"
+	compare HEAD HEAD "$last" "$last"
+fi
 # That comparison leaves out the fixtures of features of the next release, and TestGolden renders with
 # a development version. Every fixture of HEAD is generated with the CLI of the checkout built as the
 # release, and with a development build of it, whose output TestGolden compares with the committed
@@ -625,7 +642,7 @@ for m in "${modules[@]}"; do
 	)
 done
 
-if [ "$status" -eq 0 ]; then
+if [ "$status" -eq 0 ] && [ "${#releases[@]}" -gt 0 ]; then
 	echo "The generated API is compatible with ${releases[*]}"
 fi
 exit "$status"
