@@ -39,6 +39,37 @@ jobs:
             echo "api-compat built $VERSION, not $TAG" >&2
             exit 1
           fi
+          # The release is published in several requests, and the archives must stay with the commit
+          # they were built from, which go install also takes: an active ruleset has to block updates
+          # and deletions of the tag.
+          protected=
+          for id in $(gh api --paginate "repos/$GH_REPO/rulesets?includes_parents=true" \
+            --jq '.[] | select(.target == "tag" and .enforcement == "active") | .id'); do
+            ruleset="$(gh api "repos/$GH_REPO/rulesets/$id")"
+            if ! jq -e '[.rules[].type] | index("update") and index("deletion")' <<<"$ruleset" >/dev/null; then
+              continue
+            fi
+            included='' excluded=''
+            while IFS= read -r pattern; do
+              # shellcheck disable=SC2053 # The patterns are globs.
+              if [ "$pattern" = "~ALL" ] || [[ "refs/tags/$TAG" == $pattern ]]; then
+                included=1
+              fi
+            done < <(jq -r '.conditions.ref_name.include[]?' <<<"$ruleset")
+            while IFS= read -r pattern; do
+              # shellcheck disable=SC2053
+              if [ "$pattern" = "~ALL" ] || [[ "refs/tags/$TAG" == $pattern ]]; then
+                excluded=1
+              fi
+            done < <(jq -r '.conditions.ref_name.exclude[]?' <<<"$ruleset")
+            if [ -n "$included" ] && [ -z "$excluded" ]; then
+              protected=1
+            fi
+          done
+          if [ -z "$protected" ]; then
+            echo "No active tag ruleset blocks updates and deletions of $TAG" >&2
+            exit 1
+          fi
           # The tag can have been moved since the files were built, or this can be a rerun after that.
           # The peeled line of an annotated tag names its commit.
           refs="$(git ls-remote "https://github.com/$GH_REPO" "refs/tags/$TAG" "refs/tags/$TAG^{}")"
