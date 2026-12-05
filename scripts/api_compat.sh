@@ -105,12 +105,17 @@ install_mockgen() {
 
 echo "The generators run for $(go env GOOS)/$(go env GOARCH)"
 mkdir "$tmp/current"
-go build -o "$tmp/current/volcago$exe" ./cmd/volcago
+# Both CLIs are built as cmd/volcago/.goreleaser.yml builds a release, with its version set at link
+# time; the CLI of the checkout gets that of the last release.
+release_ldflags() {
+	printf '%s' "-s -w -X main.AppVersion=$1"
+}
+go build -buildvcs=false -ldflags "$(release_ldflags "${releases[${#releases[@]}-1]}")" -o "$tmp/current/volcago$exe" ./cmd/volcago
 install_mockgen "$tmp/current" "$(cat Makefile)"
 mkdir "$tmp/tools"
 build_tool "$tmp/tools/apidiff$exe" golang.org/x/exp "$apidiff_version" golang.org/x/exp/cmd/apidiff
 # typelist prints, for the packages given, each exported type with "alias" or "defined", and the
-# exported fields of the struct under each, in order. It uses go/packages from the x/tools that the
+# exported fields of the struct under each, in order, with their tags. It uses go/packages from the x/tools that the
 # pinned x/exp requires, so it needs no other module.
 mkdir "$tmp/typelist"
 (
@@ -151,7 +156,8 @@ func main() {
 			if st, ok := types.Unalias(obj.Type()).Underlying().(*types.Struct); ok {
 				for i := range st.NumFields() {
 					if f := st.Field(i); f.Exported() {
-						fmt.Println("field", name, f.Name())
+						// The tag is part of the type: a struct literal type needs the same one.
+						fmt.Printf("field %s %s tag:%x\n", name, f.Name(), st.Tag(i))
 					}
 				}
 			}
@@ -176,8 +182,8 @@ apidiff_breaking() {
 # doc_changes OLD NEW PKG compares PKG in the directory OLD with PKG in the directory NEW for what
 # apidiff does not report: a defined type that became an alias, which breaks a type switch with a
 # case for the alias and one for its target, and exported struct fields in another order, which
-# breaks an assignment to or from a struct type literal. The fields are those of the struct under
-# each type, however it is declared.
+# breaks an assignment to or from a struct type literal, as do changed tags. The fields are those of
+# the struct under each type, however it is declared.
 doc_changes() {
 	local old new
 	if ! old="$(cd "$1" && "$tmp/tools/typelist$exe" "$3")"; then
@@ -191,8 +197,14 @@ doc_changes() {
 	awk -v p="$3" '
 		NR == FNR {
 			if ($1 == "type") kind[$2] = $3
-			else fields[$2] = fields[$2] " " $3
+			else {
+				fields[$2] = fields[$2] " " $3
+				tag[$2, $3] = $4
+			}
 			next
+		}
+		$1 == "field" && (($2, $3) in tag) && tag[$2, $3] != $4 {
+			print "- " p "." $2 "." $3 ": tag changed"
 		}
 		$1 == "type" && kind[$2] == "defined" && $3 == "alias" {
 			print "- " p "." $2 ": changed from a defined type to an alias"
@@ -443,7 +455,7 @@ compare() {
 	# replace and exclude directives of its go.mod apply.
 	mkdir -p "$tmp/released/src"
 	git archive "refs/tags/$version" | tar -x -C "$tmp/released/src"
-	(cd "$tmp/released/src" && go build -buildvcs=false -o "$tmp/released/volcago$exe" ./cmd/volcago)
+	(cd "$tmp/released/src" && go build -buildvcs=false -ldflags "$(release_ldflags "$version")" -o "$tmp/released/volcago$exe" ./cmd/volcago)
 	install_mockgen "$tmp/released" "$(git show "refs/tags/$version:Makefile")"
 	generate "$name" "$ref" released "$skip_from"
 	generate "$name" "$ref" current "$skip_from"
