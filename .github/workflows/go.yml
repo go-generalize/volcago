@@ -136,6 +136,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          # scripts/api_compat.sh generates the fixtures of the release tags.
+          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -177,6 +180,12 @@ jobs:
           for m in examples generator/testfiles; do (cd "$m" && go build ./...) || exit 1; done
           go test ./generator -run '^TestGolden$' -count=1 -v -require-mocks | tee "$RUNNER_TEMP/golden2.log"
           grep -q '^--- PASS: TestGolden ' "$RUNNER_TEMP/golden2.log"
+
+      - name: Check the generated API against the releases with the Windows CLI
+        # The api-compat job compares the root module for every platform already.
+        run: |
+          API_COMPAT_ROOT=0 GOARCH=amd64 scripts/api_compat.sh
+          API_COMPAT_ROOT=0 GOARCH=386 scripts/api_compat.sh
 
   api-compat:
     # The Go API of the root module (generator, pkg) and the generated API must stay compatible
@@ -229,5 +238,8 @@ jobs:
           test -n "$base"
           go run golang.org/x/exp/cmd/gorelease@v0.0.0-20261113113407-e3970619a1a4 -base="$base"
 
-      - name: Check the generated API and the package names against the releases
-        run: scripts/api_compat.sh
+      - name: Check the generated API and the root module against the releases
+        run: |
+          scripts/api_compat.sh
+          # The generators again for 386; the root module was compared for every platform above.
+          API_COMPAT_ROOT=0 GOARCH=386 scripts/api_compat.sh
