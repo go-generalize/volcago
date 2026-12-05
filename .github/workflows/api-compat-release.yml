@@ -102,6 +102,29 @@ jobs:
             cmd/volcago/dist/CHANGELOG.md
           if-no-files-found: error
 
+  oldstable:
+    # The module supports the previous Go release too. Its root API, the generated API and the CLI that
+    # go install builds are checked with it; the API of the root module for every platform.
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # scripts/api_compat.sh generates the fixtures of the release tags.
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: oldstable
+
+      - name: Check the generated API and the root module against the releases
+        env:
+          API_COMPAT_VERSION: ${{ needs.build.outputs.version }}
+          # scripts/api_compat.sh asks the GitHub API which tags have a release.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: scripts/api_compat.sh
+
   check:
     needs: build
     strategy:
