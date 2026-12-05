@@ -324,9 +324,11 @@ skip_newer_fixtures() {
 compare() {
 	local name="$1" ref="$2" version="$3" skip_from="${4:-}"
 	echo "Comparing the generated API with volcago $version, fixtures of $name"
-	mkdir "$tmp/released"
-	build_tool "$tmp/released/volcago$exe" github.com/go-generalize/volcago "$version" \
-		github.com/go-generalize/volcago/cmd/volcago
+	# The released CLI is built from the tag as the main module, as the release is, so that the
+	# replace and exclude directives of its go.mod apply.
+	mkdir -p "$tmp/released/src"
+	git archive "refs/tags/$version" | tar -x -C "$tmp/released/src"
+	(cd "$tmp/released/src" && go build -buildvcs=false -o "$tmp/released/volcago$exe" ./cmd/volcago)
 	install_mockgen "$tmp/released" "$(git show "refs/tags/$version:Makefile")"
 	generate "$name" "$ref" released "$skip_from"
 	generate "$name" "$ref" current "$skip_from"
