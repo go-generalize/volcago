@@ -129,7 +129,16 @@ type_kinds() {
 # the directory NEW. apidiff treats them as the same type, but a type switch with a case for the alias
 # and one for its target no longer compiles.
 alias_changes() {
-	join <(cd "$1" && type_kinds "$3") <(cd "$2" && type_kinds "$3") |
+	local old new
+	if ! old="$(cd "$1" && type_kinds "$3")"; then
+		echo "go doc cannot show $3 in $1" >&2
+		return 1
+	fi
+	if ! new="$(cd "$2" && type_kinds "$3")"; then
+		echo "go doc cannot show $3 in $2" >&2
+		return 1
+	fi
+	join <(printf '%s\n' "$old") <(printf '%s\n' "$new") |
 		awk -v p="$3" '$2 == "defined" && $3 == "alias" { print "- " p "." $1 ": changed from a defined type to an alias" }'
 }
 
