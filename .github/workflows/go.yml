@@ -190,6 +190,10 @@ jobs:
               exit 1
             fi
           done <"$RUNNER_TEMP/mocks.txt"
+          # The mocks of examples now exist: they must compile, and TestGolden compares them too.
+          for m in examples generator/testfiles; do (cd "$m" && go build ./...) || exit 1; done
+          go test ./generator -run '^TestGolden$' -count=1 -v -require-mocks | tee "$RUNNER_TEMP/golden2.log"
+          grep -q '^--- PASS: TestGolden ' "$RUNNER_TEMP/golden2.log"
 
   api-compat:
     # The Go API of the root module (generator, pkg) and the generated API must stay compatible
