@@ -1,0 +1,5 @@
+# Tags without a release on GitHub whose CLI cannot serve as a baseline, for example because it does
+# not build: scripts/api_compat.sh does not compare the generated API with them, and still compares
+# the API of the root module. Each line is the version and the commit of its tag, which must match:
+#   v1.14.0 0123456789abcdef0123456789abcdef01234567
+# A tag with a release cannot be listed.

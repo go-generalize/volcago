@@ -819,17 +819,42 @@ restore_platform() {
 }
 
 status=0
+# skipped_release VERSION tells whether scripts/api_compat_skip.txt lists VERSION, and fails when the
+# line names another commit than that of the tag, or when VERSION has a release.
+skipped_release() {
+	local listed
+	listed="$(tr -d '\r' <"$root/scripts/api_compat_skip.txt" | awk -v v="$1" '$1 == v { print $2 }')"
+	if [ -z "$listed" ]; then
+		return 1
+	fi
+	if [ "$listed" != "$(git rev-parse "refs/tags/$1^{commit}")" ]; then
+		echo "scripts/api_compat_skip.txt lists $1 with $listed, not with the commit of its tag" >&2
+		exit 1
+	fi
+	if release_published "$1"; then
+		echo "scripts/api_compat_skip.txt lists $1, which has a release" >&2
+		exit 1
+	fi
+}
+
+usable=()
 for v in ${releases[@]+"${releases[@]}"}; do
 	# The root module is compared for every platform in each run; API_COMPAT_ROOT=0 leaves it out
 	# of a run for another platform of the generators.
 	if [ "${API_COMPAT_ROOT:-1}" != 0 ]; then
 		compare_root "$v"
 	fi
+	if skipped_release "$v"; then
+		echo "The generated API is not compared with $v, which scripts/api_compat_skip.txt lists"
+		continue
+	fi
+	usable+=("$v")
 	compare "$v" "refs/tags/$v" "$v"
 done
-# The fixtures of HEAD cover the cases added since the last release. They run with that release.
-if [ "${#releases[@]}" -gt 0 ]; then
-	last="${releases[${#releases[@]}-1]}"
+# The fixtures of HEAD cover the cases added since the last release. They run with that release, the
+# last one that is not skipped.
+if [ "${#usable[@]}" -gt 0 ]; then
+	last="${usable[${#usable[@]}-1]}"
 	compare HEAD HEAD "$last" "$last"
 fi
 # That comparison leaves out the fixtures of features of the next release, and TestGolden renders with
