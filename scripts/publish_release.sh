@@ -3,9 +3,10 @@
 #   scripts/publish_release.sh TAG DIR FILE...
 #
 # Each step can be run again: the release is created as a draft, the files are uploaded to it, their
-# digests are checked, and only then is it published. A release that is already published is never
-# changed or deleted; it passes only when it has exactly these files. A publication whose response is
-# lost is checked by reading the release again.
+# digests are checked, and only then is it published. Nothing is deleted or replaced, and a release
+# that is already published is only checked: it passes only when it has exactly these files. A
+# publication whose response is lost is checked by reading the release again. The release workflow
+# runs one publisher per tag at a time.
 set -euo pipefail
 
 tag="$1" dir="$2"
@@ -63,22 +64,27 @@ case "$(printf '%s' "$drafts" | grep -c .)" in
 esac
 echo "Draft $id of $tag"
 
-# Uploads what is missing; an asset of the draft with another digest is replaced, and one that is
-# not to be published is deleted.
-for asset in $(gh api --paginate "repos/$GH_REPO/releases/$id/assets" --jq '.[] | "\(.id)/\(.name)"'); do
-	if ! printf '%s\n' "${files[@]}" | grep -qxF "${asset#*/}"; then
-		gh api --method DELETE "repos/$GH_REPO/releases/assets/${asset%%/*}"
-	fi
-done
+# Uploads what is missing. Nothing is ever deleted: a draft with other files fails, for a person to
+# delete it, since it could be published meanwhile. Before each upload, the release must still be a
+# draft.
 have="$(assets "$id")"
-for f in "${files[@]}"; do
-	line="$f sha256:$(sha256 "$dir/$f")"
-	if grep -qxF "$line" <<<"$have"; then
+while read -r name digest; do
+	if [ -z "$name" ]; then
 		continue
 	fi
-	for asset in $(gh api --paginate "repos/$GH_REPO/releases/$id/assets" --jq ".[] | select(.name == \"$f\") | .id"); do
-		gh api --method DELETE "repos/$GH_REPO/releases/assets/$asset"
-	done
+	if ! grep -qxF "$name $digest" <<<"$want"; then
+		echo "Draft $id of $tag has $name ($digest), which is not one of the files to publish; delete the draft" >&2
+		exit 1
+	fi
+done <<<"$have"
+for f in "${files[@]}"; do
+	if awk -v f="$f" '$1 == f { found = 1 } END { exit !found }' <<<"$have"; then
+		continue
+	fi
+	if [ "$(gh api "repos/$GH_REPO/releases/$id" --jq .draft)" != true ]; then
+		echo "Release $id of $tag is no longer a draft; run the workflow again to check it" >&2
+		exit 1
+	fi
 	curl -fsS --retry 3 -o /dev/null -X POST -H "Authorization: Bearer $GH_TOKEN" \
 		-H "Content-Type: application/octet-stream" --data-binary "@$dir/$f" \
 		"https://uploads.github.com/repos/$GH_REPO/releases/$id/assets?name=$f"
