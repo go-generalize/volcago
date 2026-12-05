@@ -310,13 +310,14 @@ fi
 install_mockgen "$tmp/current" "$(cat Makefile)"
 mkdir "$tmp/tools"
 build_tool "$tmp/tools/apidiff$exe" golang.org/x/exp "$apidiff_version" golang.org/x/exp/cmd/apidiff
-# typelist prints, for the packages given, each exported type with "alias" or "defined", and the
-# exported fields of the struct under each, in order, with their tags and whether they are embedded.
+# typelist prints, for the packages given, each exported type with "alias" or "defined" and the
+# constraints of its type parameters, and the exported fields of the struct under each, in order, with their tags and whether they are embedded.
 # It uses go/packages from the x/tools that the pinned x/exp requires, so it needs no other module.
 mkdir "$tmp/typelist"
 (
 	cd "$tmp/typelist"
-	printf 'module typelist\n' >go.mod
+	# The go line selects the type checker that records aliases with their type parameters.
+	printf 'module typelist\n\ngo 1.24\n' >go.mod
 	cat >main.go <<'GO'
 package main
 
@@ -348,7 +349,20 @@ func main() {
 			if obj.IsAlias() {
 				kind = "alias"
 			}
-			fmt.Println("type", name, kind)
+			// The type parameters and their constraints, which apidiff does not see on an alias: it
+			// compares the types that aliases stand for.
+			var tparams *types.TypeParamList
+			switch t := obj.Type().(type) {
+			case *types.Alias:
+				tparams = t.TypeParams()
+			case *types.Named:
+				tparams = t.TypeParams()
+			}
+			list := ""
+			for i := range tparams.Len() {
+				list += types.TypeString(tparams.At(i).Constraint(), (*types.Package).Path) + ";"
+			}
+			fmt.Printf("type %s %s tparams:%x\n", name, kind, list)
 			if st, ok := types.Unalias(obj.Type()).Underlying().(*types.Struct); ok {
 				for i := range st.NumFields() {
 					if f := st.Field(i); f.Exported() {
@@ -455,8 +469,10 @@ doc_changes() {
 	fi
 	awk -v p="$3" '
 		NR == FNR {
-			if ($1 == "type") kind[$2] = $3
-			else {
+			if ($1 == "type") {
+				kind[$2] = $3
+				tparams[$2] = $4
+			} else {
 				fields[$2] = fields[$2] " " $3
 				tag[$2, $3] = $4
 				embedded[$2, $3] = $5
@@ -468,6 +484,9 @@ doc_changes() {
 		}
 		$1 == "field" && (($2, $3) in embedded) && embedded[$2, $3] != $5 {
 			print "- " p "." $2 "." $3 ": " ($5 == "embedded:true" ? "now embedded" : "no longer embedded")
+		}
+		$1 == "type" && ($2 in tparams) && tparams[$2] != $4 {
+			print "- " p "." $2 ": type parameters changed"
 		}
 		$1 == "type" && kind[$2] == "defined" && $3 == "alias" {
 			print "- " p "." $2 ": changed from a defined type to an alias"
