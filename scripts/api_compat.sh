@@ -241,30 +241,14 @@ release_published() {
 
 # released_cli VERSION DIR puts the CLI that the release VERSION published for the platform of this
 # run into DIR, checked against the checksums of the release: the API to keep is the one its users
-# received. The archives are named by cmd/volcago/.goreleaser.yml.
+# received. scripts/release_targets.txt names the archives.
 released_cli() {
-	local version="$1" dir="$2" os arch archive url want got
-	case "$(go env GOOS)" in
-	linux) os=Linux ;;
-	darwin) os=Darwin ;;
-	windows) os=Windows ;;
-	*)
-		echo "no release of volcago for $(go env GOOS)" >&2
+	local version="$1" dir="$2" archive url want got
+	archive="$(tr -d '\r' <"$root/scripts/release_targets.txt" |
+		awk -v os="$(go env GOOS)" -v arch="$(go env GOARCH)" '$1 == os && $2 == arch { print $3 }')"
+	if [ -z "$archive" ]; then
+		echo "scripts/release_targets.txt has no release of volcago for $(go env GOOS)/$(go env GOARCH)" >&2
 		exit 1
-		;;
-	esac
-	case "$(go env GOARCH)" in
-	amd64) arch=x86_64 ;;
-	386) arch=i386 ;;
-	arm64) arch=arm64 ;;
-	*)
-		echo "no release of volcago for $(go env GOARCH)" >&2
-		exit 1
-		;;
-	esac
-	archive="volcago_${os}_$arch.tar.gz"
-	if [ "$os" = Windows ]; then
-		archive="volcago_${os}_$arch.zip"
 	fi
 	url="https://${root_modpath%/"$major"}/releases/download/$version"
 	mkdir "$dir/archive"
