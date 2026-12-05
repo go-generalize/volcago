@@ -77,6 +77,8 @@ jobs:
         # checks download as baselines, and each is checked on the runner listed there. The root
         # module is compared for every platform in one run.
         id: targets
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
           git diff --exit-code
           want="$(grep -v '^#' scripts/release_targets.txt | awk '{ print $1, $2, $3 }' | sort)"
@@ -87,6 +89,16 @@ jobs:
             diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") >&2
             exit 1
           fi
+          # The checksums, which later checks verify the baselines with: exactly one SHA-256 for each
+          # archive, under the name they look for.
+          sums="cmd/volcago/dist/volcago_${VERSION#v}_checksums.txt"
+          want_sums="$(cd cmd/volcago/dist && grep -v '^#' ../../../scripts/release_targets.txt |
+            awk '{ print $3 }' | xargs sha256sum | sort)"
+          if [ ! -f "$sums" ] || [ "$(sort "$sums")" != "$want_sums" ]; then
+            echo "$sums is not the SHA-256 of each archive" >&2
+            exit 1
+          fi
+          echo "checksums=${sums##*/}" >>"$GITHUB_OUTPUT"
           matrix="$(grep -v '^#' scripts/release_targets.txt | jq -R -s -c '[split("\n")[] | select(. != "") |
             split(" ") | {goos: .[0], goarch: .[1], archive: .[2], os: .[3],
               root: (if .[0] == "linux" and .[1] == "amd64" then "1" else "0" end)}] | {include: .}')"
@@ -100,7 +112,7 @@ jobs:
           path: |
             cmd/volcago/dist/*.tar.gz
             cmd/volcago/dist/*.zip
-            cmd/volcago/dist/*_checksums.txt
+            cmd/volcago/dist/${{ steps.targets.outputs.checksums }}
             cmd/volcago/dist/CHANGELOG.md
           if-no-files-found: error
 

@@ -50,4 +50,4 @@ jobs:
             exit 1
           fi
           gh release create "$TAG" --verify-tag --title "$TAG" --notes-file dist/CHANGELOG.md \
-            dist/*.tar.gz dist/*.zip dist/*_checksums.txt
+            dist/*.tar.gz dist/*.zip "dist/volcago_${VERSION#v}_checksums.txt"
