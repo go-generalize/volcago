@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks that the generated API and the API of the root module stay compatible with the releases of
-# the major version to be released, v1 unless API_COMPAT_VERSION says otherwise.
+# the major version to be released, that of the module path.
 #
 # For each release, the fixtures in examples and generator/testfiles of its tag are generated twice,
 # in temporary copies: with the volcago of the release and with the volcago of this checkout.
@@ -17,7 +17,8 @@
 # The tags must be in the local repository (git fetch --tags).
 #
 # Usage: scripts/api_compat.sh [version...]
-#   Without arguments, every release of that major version is compared, for v1 from v1.13.1 on.
+#   Without arguments, every earlier release of that major version is compared, for v1 from v1.13.1
+#   on.
 set -euo pipefail
 unset CDPATH TAR_OPTIONS
 # awk compares the strings as bytes.
@@ -61,16 +62,55 @@ build_tool() {
 	)
 }
 
+# version_less A B succeeds if the module version A precedes B, by the precedence of semantic
+# versioning that Go uses: a pre-release, a pseudo-version for example, precedes its release, and
+# build metadata such as +incompatible is ignored.
+version_less() {
+	awk -v a="$1" -v b="$2" '
+		function num(x, y) {
+			if (length(x) != length(y)) return length(x) < length(y) ? -1 : 1
+			return x < y ? -1 : x > y
+		}
+		function cmp(a, b,   pa, pb, i, x, y, n, m, k, c, an, bn) {
+			sub(/^v/, "", a); sub(/^v/, "", b); sub(/\+.*/, "", a); sub(/\+.*/, "", b)
+			pa = ""; i = index(a, "-"); if (i) { pa = substr(a, i + 1); a = substr(a, 1, i - 1) }
+			pb = ""; i = index(b, "-"); if (i) { pb = substr(b, i + 1); b = substr(b, 1, i - 1) }
+			split(a, x, "."); split(b, y, ".")
+			for (k = 1; k <= 3; k++) if ((c = num(x[k] + 0 "", y[k] + 0 ""))) return c
+			if (pa == "" || pb == "") return (pa == "") - (pb == "")
+			n = split(pa, x, "."); m = split(pb, y, ".")
+			for (k = 1; k <= n && k <= m; k++) {
+				an = x[k] ~ /^[0-9]+$/; bn = y[k] ~ /^[0-9]+$/
+				if (an && bn) c = num(x[k], y[k])
+				else if (an || bn) c = an ? -1 : 1
+				else c = x[k] < y[k] ? -1 : x[k] > y[k]
+				if (c) return c
+			}
+			return n < m ? -1 : n > m
+		}
+		BEGIN { exit cmp(a, b) < 0 ? 0 : 1 }'
+}
+
 # The version that the checkout is to be released as: API_COMPAT_VERSION, which the release workflow
-# sets to the tag, or else the minor version after the last v1 release. Only the releases of its
-# major version are compared; the first release of a new major version is only generated.
-candidate="${API_COMPAT_VERSION:-}"
-if [ -n "$candidate" ] && ! [[ "$candidate" =~ ^v[1-9][0-9]*\.[0-9]+\.[0-9]+$ ]]; then
-	echo "API_COMPAT_VERSION must be a release version such as v1.14.0, not $candidate" >&2
-	exit 1
+# sets to the tag, or else the minor version after the last release of the major version of the root
+# module path. Only the releases of that major version are compared: with API_COMPAT_VERSION, those
+# before it, and otherwise those before HEAD. The first release of a major version is only generated.
+root_modpath="$(go list -m)"
+major=v1
+if [[ "$root_modpath" =~ /(v[0-9]+)$ ]]; then
+	major="${BASH_REMATCH[1]}"
 fi
-major="${candidate%%.*}"
-major="${major:-v1}"
+candidate="${API_COMPAT_VERSION:-}"
+if [ -n "$candidate" ]; then
+	if ! [[ "$candidate" =~ ^v[1-9][0-9]*\.[0-9]+\.[0-9]+$ ]]; then
+		echo "API_COMPAT_VERSION must be a release version such as v1.14.0, not $candidate" >&2
+		exit 1
+	fi
+	if [ "${candidate%%.*}" != "$major" ]; then
+		echo "API_COMPAT_VERSION $candidate does not match the module path $root_modpath" >&2
+		exit 1
+	fi
+fi
 
 if [ "$#" -gt 0 ]; then
 	releases=("$@")
@@ -87,22 +127,36 @@ else
 	if [ "$major" = v1 ]; then
 		tags="$(printf '%s\n' "$tags" | sed -n "/^$first_release\$/,\$p")"
 	fi
-	# A tag on HEAD, or on a commit after it, is the code under test, not a release to compare with.
 	while IFS= read -r v; do
-		if [ -n "$v" ] && ! git merge-base --is-ancestor HEAD "refs/tags/$v"; then
-			releases+=("$v")
+		if [ -z "$v" ]; then
+			continue
 		fi
+		if [ -n "$candidate" ]; then
+			# The earlier releases, wherever their tags are; the candidate's own tag is the code
+			# under test.
+			if [ "$v" = "$candidate" ] || ! version_less "$v" "$candidate"; then
+				continue
+			fi
+		elif git merge-base --is-ancestor HEAD "refs/tags/$v"; then
+			# A tag on HEAD, or on a commit after it, is the code under test.
+			continue
+		fi
+		releases+=("$v")
 	done <<<"$tags"
 	if [ "${#releases[@]}" -eq 0 ]; then
 		if [ "$major" = v1 ]; then
-			echo "no v1 release from $first_release on before HEAD to compare with" >&2
+			echo "no v1 release from $first_release on to compare with" >&2
 			exit 1
 		fi
-		echo "No $major release before HEAD: the fixtures of HEAD are only generated"
+		echo "No earlier $major release: the fixtures of HEAD are only generated"
 	fi
 fi
 if [ -z "$candidate" ]; then
-	candidate="$(printf '%s\n' "${releases[${#releases[@]}-1]}" | awk -F. '{ printf "%s.%d.0", $1, $2 + 1 }')"
+	if [ "${#releases[@]}" -gt 0 ]; then
+		candidate="$(printf '%s\n' "${releases[${#releases[@]}-1]}" | awk -F. '{ printf "%s.%d.0", $1, $2 + 1 }')"
+	else
+		candidate="$major.0.0"
+	fi
 fi
 for v in ${releases[@]+"${releases[@]}"}; do
 	if ! git rev-parse -q --verify "refs/tags/$v^{commit}" >/dev/null; then
@@ -259,35 +313,6 @@ requirements() {
 		in_require && /^\t\]/ { in_require = 0 }
 		in_require && /"Path":/ { gsub(/[",]/, "", $2); path = $2 }
 		in_require && /"Version":/ { gsub(/[",]/, "", $2); print path, $2 }'
-}
-
-# version_less A B succeeds if the module version A precedes B, by the precedence of semantic
-# versioning that Go uses: a pre-release, a pseudo-version for example, precedes its release, and
-# build metadata such as +incompatible is ignored.
-version_less() {
-	awk -v a="$1" -v b="$2" '
-		function num(x, y) {
-			if (length(x) != length(y)) return length(x) < length(y) ? -1 : 1
-			return x < y ? -1 : x > y
-		}
-		function cmp(a, b,   pa, pb, i, x, y, n, m, k, c, an, bn) {
-			sub(/^v/, "", a); sub(/^v/, "", b); sub(/\+.*/, "", a); sub(/\+.*/, "", b)
-			pa = ""; i = index(a, "-"); if (i) { pa = substr(a, i + 1); a = substr(a, 1, i - 1) }
-			pb = ""; i = index(b, "-"); if (i) { pb = substr(b, i + 1); b = substr(b, 1, i - 1) }
-			split(a, x, "."); split(b, y, ".")
-			for (k = 1; k <= 3; k++) if ((c = num(x[k] + 0 "", y[k] + 0 ""))) return c
-			if (pa == "" || pb == "") return (pa == "") - (pb == "")
-			n = split(pa, x, "."); m = split(pb, y, ".")
-			for (k = 1; k <= n && k <= m; k++) {
-				an = x[k] ~ /^[0-9]+$/; bn = y[k] ~ /^[0-9]+$/
-				if (an && bn) c = num(x[k], y[k])
-				else if (an || bn) c = an ? -1 : 1
-				else c = x[k] < y[k] ? -1 : x[k] > y[k]
-				if (c) return c
-			}
-			return n < m ? -1 : n > m
-		}
-		BEGIN { exit cmp(a, b) < 0 ? 0 : 1 }'
 }
 
 # module_edits prints the versioned replacements and the exclusions of the go.mod in the current
