@@ -56,6 +56,20 @@ jobs:
         with:
           go-version: stable
 
+      - name: Install mockgen
+        # Before GOARCH is set: go install cannot put a binary for another architecture into GOBIN.
+        # The checkout can have CRLF line endings.
+        run: |
+          bin="$(pwd -W 2>/dev/null || pwd)/bin"
+          GOBIN="$bin" go install "go.uber.org/mock/mockgen@$(tr -d '\r' <Makefile | sed -n 's/^MOCKGEN_VERSION := //p')"
+
+      - name: Regenerate the samples with a development build of the CLI
+        # The output must match the committed files and every mock that TestGolden expects, on this
+        # platform; the check below then requires the release build to write the same.
+        env:
+          GOARCH: ${{ matrix.goarch }}
+        run: scripts/regen_with_cli.sh "$GOARCH"
+
       - name: Check the generated API against the releases
         env:
           API_COMPAT_VERSION: ${{ inputs.version }}
