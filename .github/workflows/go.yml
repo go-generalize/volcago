@@ -156,11 +156,17 @@ jobs:
           for m in examples generator/testfiles; do (cd "$m" && go test ./... -count=1) || exit 1; done
 
   api-compat:
-    # The Go API of the root module (cmd, generator, pkg) and the generated API must stay compatible
+    # The Go API of the root module (generator, pkg) and the generated API must stay compatible
     # within v1. gorelease compares the root module with the latest release; scripts/api_compat.sh
-    # compares the generated API, and the package names, with every release from v1.13.1 on. The
-    # CLI flags are not checked.
+    # compares the root module and the generated API with every release from v1.13.1 on. Build
+    # constraints can select files by Go release, so both supported releases run. The CLI flags are
+    # not checked.
     runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        go: [oldstable, stable]
 
     steps:
       - uses: actions/checkout@v7
@@ -171,7 +177,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: stable
+          go-version: ${{ matrix.go }}
 
       - name: Check the Go API against the latest release
         # golang.org/x/exp has no tags; the pseudo-version pins a commit of 2026-11-13. The base is
