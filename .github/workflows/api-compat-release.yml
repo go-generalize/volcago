@@ -1,10 +1,11 @@
 name: api-compat-release
 
-# The CLI passes its version to the templates. This checks the generated API with the CLI built as
-# the given version, on each platform that the release builds the CLI for. Run it on the commit to
-# release, with the version, before pushing the tag: a pushed tag can be fetched as a Go module at
-# once. The release workflow runs it again before publishing the binaries, and the Go workflow runs
-# it on every change without a version, which makes it the minor version after the last release.
+# The CLI passes its version to the templates. GoReleaser builds the release of the given version,
+# and each CLI it built is checked on a runner of its platform before anything is published. Run it
+# on the commit to release, with the version, before pushing the tag: a pushed tag can be fetched as a
+# Go module at once. The release workflow runs it again and publishes the files it checked, and the
+# Go workflow runs it on every change without a version, which makes it the minor version after the
+# last release.
 on:
   workflow_call:
     inputs:
@@ -12,6 +13,10 @@ on:
         required: false
         type: string
         default: ""
+    outputs:
+      version:
+        description: The version that was built and checked
+        value: ${{ jobs.build.outputs.version }}
   workflow_dispatch:
     inputs:
       version:
@@ -23,22 +28,82 @@ permissions:
   contents: read
 
 jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      matrix: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The version and the changelog come from the release tags.
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - name: Determine the version
+        id: version
+        env:
+          API_COMPAT_VERSION: ${{ inputs.version }}
+        run: |
+          version="$(API_COMPAT_PRINT_VERSION=1 scripts/api_compat.sh)"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+
+      - name: Build the release
+        # validate requires the tag on HEAD, which comes after this check.
+        uses: goreleaser/goreleaser-action@v7
+        with:
+          distribution: goreleaser
+          version: v2.20.3
+          args: release --clean --skip=publish,validate
+          workdir: cmd/volcago
+        env:
+          GORELEASER_CURRENT_TAG: ${{ steps.version.outputs.version }}
+
+      - name: Map each target to a runner
+        # Every archive is checked on a runner that executes its CLI natively; a target without one
+        # fails. The root module is compared for every platform in one run.
+        id: targets
+        run: |
+          git diff --exit-code
+          matrix="$(jq -c '[.[] | select(.type == "Archive") | {
+              goos, goarch, archive: (.path | ltrimstr("dist/")),
+              os: {
+                "linux/amd64": "ubuntu-latest", "linux/386": "ubuntu-latest",
+                "linux/arm64": "ubuntu-24.04-arm",
+                "windows/amd64": "windows-latest", "windows/386": "windows-latest",
+                "windows/arm64": "windows-11-arm",
+                "darwin/arm64": "macos-latest", "darwin/amd64": "macos-15-intel"
+              }["\(.goos)/\(.goarch)"],
+              root: (if .goos == "linux" and .goarch == "amd64" then "1" else "0" end)
+            }] | {include: .}' cmd/volcago/dist/artifacts.json)"
+          if [ "$(jq '.include | length' <<<"$matrix")" -eq 0 ] ||
+            jq -e '.include | any(.os == null)' <<<"$matrix" >/dev/null; then
+            echo "a target of the release has no runner: $matrix" >&2
+            exit 1
+          fi
+          echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: |
+            cmd/volcago/dist/*.tar.gz
+            cmd/volcago/dist/*.zip
+            cmd/volcago/dist/*_checksums.txt
+            cmd/volcago/dist/CHANGELOG.md
+          if-no-files-found: error
+
   check:
+    needs: build
     strategy:
       fail-fast: false
-      matrix:
-        # Every platform that the release builds the CLI for, on a runner that executes it natively.
-        # The root module is compared for every platform in one run.
-        include:
-          - { os: ubuntu-latest, goarch: amd64, root: "1" }
-          - { os: ubuntu-latest, goarch: "386", root: "0" }
-          - { os: ubuntu-24.04-arm, goarch: arm64, root: "0" }
-          - { os: windows-latest, goarch: amd64, root: "0" }
-          - { os: windows-latest, goarch: "386", root: "0" }
-          - { os: windows-11-arm, goarch: arm64, root: "0" }
-          - { os: macos-latest, goarch: arm64, root: "0" }
-          - { os: macos-15-intel, goarch: amd64, root: "0" }
+      matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
 
+    name: check (${{ matrix.goos }}, ${{ matrix.goarch }})
     runs-on: ${{ matrix.os }}
 
     defaults:
@@ -56,6 +121,29 @@ jobs:
         with:
           go-version: stable
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+
+      - name: Extract the CLI of the release
+        env:
+          ARCHIVE: ${{ runner.temp }}/release/${{ matrix.archive }}
+          CLI_DIR: ${{ runner.temp }}/cli
+        run: |
+          mkdir "$CLI_DIR"
+          case "$ARCHIVE" in
+          *.zip)
+            if command -v unzip >/dev/null; then
+              unzip -q "$ARCHIVE" -d "$CLI_DIR"
+            else
+              # The bsdtar of Windows reads zip files.
+              "$SYSTEMROOT/System32/tar.exe" -xf "$ARCHIVE" -C "$CLI_DIR"
+            fi
+            ;;
+          *) tar -xzf "$ARCHIVE" -C "$CLI_DIR" ;;
+          esac
+
       - name: Install mockgen
         # Before GOARCH is set: go install cannot put a binary for another architecture into GOBIN.
         # The checkout can have CRLF line endings.
@@ -72,7 +160,8 @@ jobs:
 
       - name: Check the generated API against the releases
         env:
-          API_COMPAT_VERSION: ${{ inputs.version }}
+          API_COMPAT_VERSION: ${{ needs.build.outputs.version }}
+          API_COMPAT_CLI: ${{ runner.temp }}/cli/volcago${{ matrix.goos == 'windows' && '.exe' || '' }}
           GOARCH: ${{ matrix.goarch }}
           API_COMPAT_ROOT: ${{ matrix.root }}
         run: scripts/api_compat.sh
