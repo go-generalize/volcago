@@ -213,6 +213,31 @@ check_cli() {
 	fi
 }
 
+# release_published VERSION tells whether VERSION has a release on GitHub, whose binaries users can
+# have. A tag can be left without one when its release failed; a later release must still pass then.
+# GITHUB_TOKEN, when set, raises the limit of requests.
+release_published() {
+	local repo code auth=()
+	repo="${root_modpath%/"$major"}"
+	if [[ "$repo" != github.com/*/* ]]; then
+		echo "the releases of $root_modpath are not on GitHub" >&2
+		exit 1
+	fi
+	if [ -n "${GITHUB_TOKEN:-}" ]; then
+		auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
+	fi
+	code="$(curl -sS --retry 3 -o /dev/null -w '%{http_code}' ${auth[@]+"${auth[@]}"} \
+		"https://api.github.com/repos/${repo#github.com/}/releases/tags/$1")"
+	case "$code" in
+	200) return 0 ;;
+	404) return 1 ;;
+	*)
+		echo "cannot tell whether $1 has a release: HTTP $code" >&2
+		exit 1
+		;;
+	esac
+}
+
 # released_cli VERSION DIR puts the CLI that the release VERSION published for the platform of this
 # run into DIR, checked against the checksums of the release: the API to keep is the one its users
 # received. The archives are named by cmd/volcago/.goreleaser.yml.
@@ -660,7 +685,17 @@ compare() {
 	local name="$1" ref="$2" version="$3" skip_from="${4:-}"
 	echo "Comparing the generated API with volcago $version, fixtures of $name"
 	mkdir "$tmp/released"
-	released_cli "$version" "$tmp/released"
+	if release_published "$version"; then
+		released_cli "$version" "$tmp/released"
+	else
+		# Built from the tag as the main module, as the release would have been, so that the replace
+		# and exclude directives of its go.mod apply.
+		echo "$version has no release on GitHub; its CLI is built from the tag"
+		mkdir "$tmp/released/src"
+		git archive "refs/tags/$version" | tar -x -C "$tmp/released/src"
+		(cd "$tmp/released/src" && go build -buildvcs=false -ldflags "$(release_ldflags "$version")" -o "$tmp/released/volcago$exe" ./cmd/volcago)
+		rm -r "$tmp/released/src"
+	fi
 	install_mockgen "$tmp/released" "$(git show "refs/tags/$version:Makefile")"
 	generate "$name" "$ref" released "$skip_from"
 	generate "$name" "$ref" current "$skip_from"
