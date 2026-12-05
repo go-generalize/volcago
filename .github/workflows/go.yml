@@ -153,9 +153,9 @@ jobs:
       - name: Run the tests without the emulator
         run: |
           go test ./... -count=1
-          # A fixture module can be left without packages.
+          # A fixture module can be left without Go files, as in make test.
           for m in examples generator/testfiles; do
-            (cd "$m" && pkgs="$(go list ./...)" && { [ -z "$pkgs" ] || go test ./... -count=1; }) || exit 1
+            (cd "$m" && { [ -z "$(find . -name '*.go' -print -quit)" ] || go test ./... -count=1; }) || exit 1
           done
 
   api-compat:
