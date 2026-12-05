@@ -143,7 +143,14 @@ module_edits() {
 		sec == "replace" && /"Path":/ { if (side == "old") op = val($0); else np = val($0) }
 		sec == "replace" && /"Version":/ { if (side == "old") ov = val($0); else nv = val($0) }
 		sec == "replace" && /^\t\t\}/ && nv != "" {
-			print "-replace=" (ov == "" ? op : op "@" ov) "=" np "@" nv
+			# A replacement of every version removes those of single versions of the same module,
+			# so those come first.
+			if (ov == "") wild[++nw] = "-replace=" op "=" np "@" nv
+			else single[++ns] = "-replace=" op "@" ov "=" np "@" nv
+		}
+		END {
+			for (i = 1; i <= nw; i++) print wild[i]
+			for (i = 1; i <= ns; i++) print single[i]
 		}'
 }
 
