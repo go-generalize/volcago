@@ -296,7 +296,7 @@ mkdir "$tmp/tools"
 build_tool "$tmp/tools/apidiff$exe" golang.org/x/exp "$apidiff_version" golang.org/x/exp/cmd/apidiff
 # typelist prints, for the packages given, each exported function and method with its signature, each
 # exported variable with its type, each exported type with "alias" or "defined", what an alias stands
-# for, the constraints of its type parameters and, for an interface, its methods and type terms, and
+# for or the underlying type of another than a struct or an interface, the constraints of its type parameters and, for an interface, its methods and type terms, and
 # the exported fields of the struct under each, in order, with their types, tags and whether they are
 # embedded.
 # It uses go/packages from the x/tools that the pinned x/exp requires, so it needs no other module.
@@ -513,7 +513,17 @@ func main() {
 			if a, ok := obj.Type().(*types.Alias); ok {
 				target = canon(a.Rhs())
 			}
-			fmt.Printf("type %s %s tparams:%x iface:%x target:%x\n", name, kind, list, iface, target)
+			// The underlying type of a defined type, with its type arguments; the fields of a struct and
+			// the methods of an interface are compared on their own.
+			under := ""
+			if !obj.IsAlias() {
+				switch u := obj.Type().Underlying().(type) {
+				case *types.Struct, *types.Interface:
+				default:
+					under = canon(u)
+				}
+			}
+			fmt.Printf("type %s %s tparams:%x iface:%x target:%x under:%x\n", name, kind, list, iface, target, under)
 			if st, ok := types.Unalias(obj.Type()).Underlying().(*types.Struct); ok {
 				for i := range st.NumFields() {
 					if f := st.Field(i); f.Exported() {
@@ -625,6 +635,7 @@ doc_changes() {
 				tparams[$2] = $4
 				iface[$2] = $5
 				target[$2] = $6
+				under[$2] = $7
 			} else if ($1 == "func") {
 				sig[$2] = $3
 			} else if ($1 == "var") {
@@ -660,6 +671,9 @@ doc_changes() {
 		}
 		$1 == "type" && kind[$2] == "alias" && $3 == "alias" && target[$2] != $6 {
 			print "- " p "." $2 ": changed the type it stands for"
+		}
+		$1 == "type" && kind[$2] == "defined" && $3 == "defined" && under[$2] != $7 {
+			print "- " p "." $2 ": underlying type changed"
 		}
 		$1 == "type" && kind[$2] == "defined" && $3 == "alias" {
 			print "- " p "." $2 ": changed from a defined type to an alias"
