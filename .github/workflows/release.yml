@@ -49,26 +49,21 @@ jobs:
             if ! jq -e '[.rules[].type] | index("update") and index("deletion")' <<<"$ruleset" >/dev/null; then
               continue
             fi
-            included='' excluded=''
-            # Only patterns that match the tag the same way in Bash and in GitHub are taken: ~ALL, or
-            # refs/tags/ followed by a glob without a slash, as a tag of a version has none. An
-            # exclusion counts when it can match, which a Bash glob over the whole ref tells, since
-            # its * also matches a slash.
+            included=''
+            # Only patterns whose meaning is plain are taken, compared as strings: ~ALL, the ref of
+            # the tag, or refs/tags/ with a prefix of letters, digits, dots, dashes and underscores
+            # and one * at the end. A ruleset with any exclusion is not taken.
             while IFS= read -r pattern; do
-              rest="${pattern#refs/tags/}"
-              # shellcheck disable=SC2053 # The patterns are globs.
-              if [ "$pattern" = "~ALL" ] ||
-                { [ "$rest" != "$pattern" ] && [[ "$rest" != */* && "$TAG" != */* && "$TAG" == $rest ]]; }; then
+              prefix="${pattern#refs/tags/}"
+              prefix="${prefix%\*}"
+              if [ "$pattern" = "~ALL" ] || [ "$pattern" = "refs/tags/$TAG" ] ||
+                { [ "$pattern" = "refs/tags/$prefix*" ] && [[ "$prefix" =~ ^[A-Za-z0-9._-]*$ ]] &&
+                  [[ "$TAG" == "$prefix"* && "$TAG" != */* ]]; }; then
                 included=1
               fi
             done < <(jq -r '.conditions.ref_name.include[]?' <<<"$ruleset")
-            while IFS= read -r pattern; do
-              # shellcheck disable=SC2053
-              if [ "$pattern" = "~ALL" ] || [[ "refs/tags/$TAG" == $pattern ]]; then
-                excluded=1
-              fi
-            done < <(jq -r '.conditions.ref_name.exclude[]?' <<<"$ruleset")
-            if [ -n "$included" ] && [ -z "$excluded" ]; then
+            excluded="$(jq -r '.conditions.ref_name.exclude // [] | length' <<<"$ruleset")"
+            if [ -n "$included" ] && [ "$excluded" = 0 ]; then
               protected=1
             fi
           done
