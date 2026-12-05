@@ -153,7 +153,10 @@ jobs:
       - name: Run the tests without the emulator
         run: |
           go test ./... -count=1
-          for m in examples generator/testfiles; do (cd "$m" && go test ./... -count=1) || exit 1; done
+          # A fixture module can be left without packages.
+          for m in examples generator/testfiles; do
+            (cd "$m" && pkgs="$(go list ./...)" && { [ -z "$pkgs" ] || go test ./... -count=1; }) || exit 1
+          done
 
   api-compat:
     # The Go API of the root module (generator, pkg) and the generated API must stay compatible
