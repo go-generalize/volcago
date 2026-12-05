@@ -923,8 +923,13 @@ if [ "$(go env GOOS)/$(go env GOARCH)" = "$(go env GOHOSTOS)/$(go env GOHOSTARCH
 	if command -v cygpath >/dev/null; then
 		proxy="file:///$(cygpath -m "$tmp/proxy")" gobin="$(cygpath -w "$gobin")" modcache="$(cygpath -w "$modcache")"
 	fi
-	GOBIN="$gobin" GOMODCACHE="$modcache" GOFLAGS=-modcacherw GONOSUMDB="$root_modpath" \
-		GOPROXY="$proxy,$(go env GOPROXY)" go install "$root_modpath/cmd/volcago@$candidate"
+	(
+		# With the cgo default of the host, as users install it; the release is built without cgo.
+		unset CGO_ENABLED
+		echo "go install runs with CGO_ENABLED=$(go env CGO_ENABLED)"
+		GOBIN="$gobin" GOMODCACHE="$modcache" GOFLAGS=-modcacherw GONOSUMDB="$root_modpath" \
+			GOPROXY="$proxy,$(go env GOPROXY)" go install "$root_modpath/cmd/volcago@$candidate"
+	)
 	cp "$tmp/current/mockgen$exe" "$tmp/installed/"
 	generate HEAD-all HEAD installed
 	for m in "${modules[@]}"; do
