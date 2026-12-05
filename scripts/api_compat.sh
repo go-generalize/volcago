@@ -727,8 +727,14 @@ for m in "${modules[@]}"; do
 	(
 		cd "$tmp/HEAD-all/current/$m"
 		if [ -n "$(find . -name '*.go' -print -quit)" ]; then
+			# ./... leaves out directories such as testdata, where a mock can still be generated, so
+			# every directory with generated files is named too.
+			pkgs=(./...)
+			while IFS= read -r rel; do
+				pkgs+=("./$rel")
+			done < <(generated_dirs)
 			for tags in "" internal; do
-				GOFLAGS=-mod=mod go test -tags="$tags" -count=1 -run '^$' ./...
+				GOFLAGS=-mod=mod go test -tags="$tags" -count=1 -run '^$' "${pkgs[@]}"
 			done
 		fi
 	)
