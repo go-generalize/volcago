@@ -356,7 +356,7 @@ generate() {
 			cd "$dir/$m"
 			# The current side gets the requirements of the checkout. The released side of the
 			# comparison of HEAD gets those of its release, which HEAD may have dropped.
-			if [ "$side" = current ]; then
+			if [ "$side" = current ] || [ "$side" = devel ]; then
 				raise_requirements "$root/$m"
 			elif [ -n "$version" ]; then
 				raise_requirements "$tmp/release-modules/$m"
@@ -600,11 +600,21 @@ done
 last="${releases[${#releases[@]}-1]}"
 compare HEAD HEAD "$last" "$last"
 # That comparison leaves out the fixtures of features of the next release, and TestGolden renders with
-# a development version. Every fixture of HEAD is generated with the CLI of the checkout, built as the
-# release, and the output must compile, tests included.
-echo "Generating every fixture of HEAD with volcago $candidate"
+# a development version. Every fixture of HEAD is generated with the CLI of the checkout built as the
+# release, and with a development build of it, whose output TestGolden compares with the committed
+# files. Apart from the version in the header, the two must write the same files, mocks included,
+# and the output must compile, tests included.
+echo "Generating every fixture of HEAD with volcago $candidate and with a development build"
+mkdir "$tmp/devel"
+go build -buildvcs=false -o "$tmp/devel/volcago$exe" ./cmd/volcago
+cp "$tmp/current/mockgen$exe" "$tmp/devel/"
 generate HEAD-all HEAD current
+generate HEAD-all HEAD devel
 for m in "${modules[@]}"; do
+	if ! diff -r -I '^// generated version: ' "$tmp/HEAD-all/devel/$m" "$tmp/HEAD-all/current/$m"; then
+		echo "volcago $candidate generates the fixtures of HEAD in $m differently from a development build" >&2
+		exit 1
+	fi
 	(
 		cd "$tmp/HEAD-all/current/$m"
 		if [ -n "$(find . -name '*.go' -print -quit)" ]; then
