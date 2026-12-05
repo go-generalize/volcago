@@ -87,13 +87,19 @@ jobs:
     # The generated samples must not depend on the platform that generates them.
     runs-on: macos-latest
 
+    strategy:
+      fail-fast: false
+      matrix:
+        # make gen_samples runs the CLI, whose files build constraints can select by Go release.
+        go: [oldstable, stable]
+
     steps:
       - uses: actions/checkout@v7
 
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: stable
+          go-version: ${{ matrix.go }}
 
       - name: Install flock
         run: brew install flock
@@ -130,6 +136,12 @@ jobs:
     # Linux job.
     runs-on: windows-latest
 
+    strategy:
+      fail-fast: false
+      matrix:
+        # Build constraints can select the files of the CLI by Go release, as on Linux.
+        go: [oldstable, stable]
+
     defaults:
       run:
         shell: bash
@@ -143,7 +155,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: stable
+          go-version: ${{ matrix.go }}
 
       - name: Install mockgen
         # The checkout can have CRLF line endings.
