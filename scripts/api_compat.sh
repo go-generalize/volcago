@@ -94,7 +94,8 @@ trap 'rm -rf "$tmp"' EXIT
 # its mocks with its own mockgen, so a change of the pin is compared too.
 install_mockgen() {
 	local version
-	version="$(printf '%s\n' "$2" | sed -n 's/^MOCKGEN_VERSION := //p')"
+	# A checkout with CRLF line endings leaves a carriage return at the end of the line.
+	version="$(printf '%s\n' "$2" | tr -d '\r' | sed -n 's/^MOCKGEN_VERSION := //p')"
 	if [ -z "$version" ]; then
 		echo "no MOCKGEN_VERSION in the Makefile" >&2
 		exit 1
