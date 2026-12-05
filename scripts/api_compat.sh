@@ -264,8 +264,8 @@ unreleased() {
 }
 
 # released_cli VERSION DIR puts the CLI that the release VERSION published for the platform of this
-# run into DIR, checked against the checksums of the release: the API to keep is the one its users
-# received. scripts/release_targets.txt names the archives.
+# run into DIR, checked against its digest in scripts/release_digests.txt before it is extracted: the
+# API to keep is the one its users received. scripts/release_targets.txt names the archives.
 released_cli() {
 	local version="$1" dir="$2" archive url want got
 	archive="$(tr -d '\r' <"$root/scripts/release_targets.txt" |
@@ -274,18 +274,22 @@ released_cli() {
 		echo "scripts/release_targets.txt has no release of volcago for $(go env GOOS)/$(go env GOARCH)" >&2
 		exit 1
 	fi
+	want="$(tr -d '\r' <"$root/scripts/release_digests.txt" |
+		awk -v v="$version" -v f="$archive" '$1 == v && $2 == f { print $3 }')"
+	if [ -z "$want" ]; then
+		echo "scripts/release_digests.txt has no digest of $archive of $version; add those of the release" >&2
+		exit 1
+	fi
 	url="https://${root_modpath%/"$major"}/releases/download/$version"
 	mkdir "$dir/archive"
 	curl -fsSL --retry 3 -o "$dir/archive/$archive" "$url/$archive"
-	curl -fsSL --retry 3 -o "$dir/archive/checksums.txt" "$url/volcago_${version#v}_checksums.txt"
-	want="$(tr -d '\r' <"$dir/archive/checksums.txt" | awk -v f="$archive" '$2 == f { print $1 }')"
 	if command -v sha256sum >/dev/null; then
 		got="$(sha256sum "$dir/archive/$archive" | awk '{ print $1 }')"
 	else
 		got="$(shasum -a 256 "$dir/archive/$archive" | awk '{ print $1 }')"
 	fi
-	if [ -z "$want" ] || [ "$got" != "$want" ]; then
-		echo "$archive of $version does not match the checksums of the release" >&2
+	if [ "$got" != "$want" ]; then
+		echo "$archive of $version does not match its digest in scripts/release_digests.txt" >&2
 		exit 1
 	fi
 	mkdir "$dir/archive/x"

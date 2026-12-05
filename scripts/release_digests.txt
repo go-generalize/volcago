@@ -1,0 +1,13 @@
+# The SHA-256 of the archives of each release that scripts/api_compat.sh compares with. The script
+# runs a released CLI only when its archive matches the digest here, not only the checksums file of
+# the same release, which could be replaced together with the archive. Each line is the version, the
+# archive and its digest. Add the lines of a release after it is published, from its checksums file,
+# once they have been checked against the files the release workflow built.
+v1.13.1 volcago_Darwin_arm64.tar.gz ef08c16068f05c7422e402ec392c99a05dc2891f89e18baefea120b2f7b22733
+v1.13.1 volcago_Darwin_x86_64.tar.gz 6ea49827b4e04e46401d3e9c4292d31decfd1c5216a8eaf651b3daa3ea8e8895
+v1.13.1 volcago_Linux_arm64.tar.gz d235c7f62f3e742937ddca62845d555837758ad07d1591fd48a6a8577dff3d31
+v1.13.1 volcago_Linux_i386.tar.gz 91d17be0ff524e1dea22862c21ef8509aefd30df175f17c280d8ba53cfc4330b
+v1.13.1 volcago_Linux_x86_64.tar.gz ac0e6cb8b4628aace87e39158719544db1b3c7f9e2596c03fd97d1908fba3076
+v1.13.1 volcago_Windows_arm64.zip 41fd49751d01edb3f8702521dfa31136065c6a12166673c146e2cc74b6a258f3
+v1.13.1 volcago_Windows_i386.zip 759de9488695a6115989dd373cf4977d2ee506bd751bbe09c9a120df3680a0a0
+v1.13.1 volcago_Windows_x86_64.zip 1d138318e51364e7ae1deb3901f61e42fc9cd5169ba240545d5252a517ce3bf0
