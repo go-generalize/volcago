@@ -224,10 +224,11 @@ jobs:
 
       - name: Check the generated API with oldstable Go
         # Users may build the CLI of the release with go install and the previous Go release on this
-        # platform: the stand-in and the CLI that go install builds are checked with it. The oldstable
-        # job compares the root module.
+        # platform: what it builds must write what the published CLI writes. The oldstable job
+        # compares the root module.
         env:
           API_COMPAT_VERSION: ${{ needs.build.outputs.version }}
+          API_COMPAT_CLI: ${{ runner.temp }}/cli/volcago${{ matrix.goos == 'windows' && '.exe' || '' }}
           GOARCH: ${{ matrix.goarch }}
           API_COMPAT_ROOT: "0"
           GITHUB_TOKEN: ${{ github.token }}
