@@ -345,14 +345,14 @@ func expand(t types.Type) string {
 			return expand(it)
 		}
 	case *types.Interface:
+		// The whole method set and the type restrictions, wherever they are declared: an interface
+		// that only moves a method into an embedded one is the same type.
 		var parts []string
-		for i := range u.NumExplicitMethods() {
-			m := u.ExplicitMethod(i)
+		for i := range u.NumMethods() {
+			m := u.Method(i)
 			parts = append(parts, m.Name()+strings.TrimPrefix(canon(m.Type()), "func"))
 		}
-		for i := range u.NumEmbeddeds() {
-			parts = append(parts, expand(u.EmbeddedType(i)))
-		}
+		parts = append(parts, restrictions(u)...)
 		sort.Strings(parts)
 		return "interface{" + strings.Join(parts, "; ") + "}"
 	case *types.Union:
@@ -369,6 +369,34 @@ func expand(t types.Type) string {
 		return strings.Join(terms, " | ")
 	}
 	return canon(t)
+}
+
+// restrictions lists the type restrictions of an interface, those of the interfaces it embeds
+// included; their methods are in its method set.
+func restrictions(it *types.Interface) []string {
+	var list []string
+	for i := range it.NumEmbeddeds() {
+		switch e := types.Unalias(it.EmbeddedType(i)).(type) {
+		case *types.Interface:
+			list = append(list, restrictions(e)...)
+		case *types.Named:
+			inner, ok := e.Underlying().(*types.Interface)
+			switch {
+			case !ok:
+				list = append(list, canon(e))
+			case e.Obj().Pkg() == nil:
+				// error only adds its method; comparable restricts the type set.
+				if e.Obj().Name() == "comparable" {
+					list = append(list, "comparable")
+				}
+			default:
+				list = append(list, restrictions(inner)...)
+			}
+		default:
+			list = append(list, expand(e))
+		}
+	}
+	return list
 }
 
 // canon prints a type as it is identified: without the names of parameters and results, which a
@@ -495,7 +523,7 @@ func main() {
 					if f := st.Field(i); f.Exported() {
 						// The tag and whether the field is embedded are part of the type: a struct
 						// literal type needs the same.
-						fmt.Printf("field %s %s tag:%x embedded:%t\n", name, f.Name(), st.Tag(i), f.Anonymous())
+						fmt.Printf("field %s %s tag:%x embedded:%t type:%x\n", name, f.Name(), st.Tag(i), f.Anonymous(), canon(f.Type()))
 					}
 				}
 			}
@@ -606,11 +634,15 @@ doc_changes() {
 				fields[$2] = fields[$2] " " $3
 				tag[$2, $3] = $4
 				embedded[$2, $3] = $5
+				ftype[$2, $3] = $6
 			}
 			next
 		}
 		$1 == "field" && (($2, $3) in tag) && tag[$2, $3] != $4 {
 			print "- " p "." $2 "." $3 ": tag changed"
+		}
+		$1 == "field" && (($2, $3) in ftype) && ftype[$2, $3] != $6 {
+			print "- " p "." $2 "." $3 ": type changed"
 		}
 		$1 == "field" && (($2, $3) in embedded) && embedded[$2, $3] != $5 {
 			print "- " p "." $2 "." $3 ": " ($5 == "embedded:true" ? "now embedded" : "no longer embedded")
