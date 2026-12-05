@@ -1,9 +1,9 @@
 name: api-compat-release
 
 # The CLI passes its version to the templates. This checks the generated API with the CLI built as
-# the given version, on each platform where the CLI runs natively. Run it on the commit to release,
-# with the version, before pushing the tag: a pushed tag can be fetched as a Go module at once. The
-# release workflow runs it again before publishing the binaries.
+# the given version, on each platform of the release whose CLI the runners can execute. Run it on the
+# commit to release, with the version, before pushing the tag: a pushed tag can be fetched as a Go
+# module at once. The release workflow runs it again before publishing the binaries.
 on:
   workflow_call:
     inputs:
@@ -25,8 +25,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        goarch: [amd64, "386"]
+        # The runners cannot execute the arm64 builds for Linux and Windows or the amd64 build for
+        # macOS. The root module is compared for every platform in one run.
+        include:
+          - { os: ubuntu-latest, goarch: amd64, root: "1" }
+          - { os: ubuntu-latest, goarch: "386", root: "0" }
+          - { os: windows-latest, goarch: amd64, root: "0" }
+          - { os: windows-latest, goarch: "386", root: "0" }
+          - { os: macos-latest, goarch: arm64, root: "0" }
 
     runs-on: ${{ matrix.os }}
 
@@ -49,6 +55,5 @@ jobs:
         env:
           API_COMPAT_VERSION: ${{ inputs.version }}
           GOARCH: ${{ matrix.goarch }}
-          # The root module is compared for every platform in one run.
-          API_COMPAT_ROOT: ${{ matrix.os == 'ubuntu-latest' && matrix.goarch == 'amd64' && '1' || '0' }}
+          API_COMPAT_ROOT: ${{ matrix.root }}
         run: scripts/api_compat.sh

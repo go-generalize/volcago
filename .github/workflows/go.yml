@@ -95,6 +95,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          # scripts/api_compat.sh generates the fixtures of the release tags.
+          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -130,6 +133,10 @@ jobs:
             echo 'make gen_samples on macOS changed the samples'
             exit 1
           fi
+
+      - name: Check the generated API against the releases with the macOS CLI
+        # The api-compat job compares the root module for every platform already.
+        run: API_COMPAT_ROOT=0 scripts/api_compat.sh
 
   test-windows:
     # The CLI runs on Windows too, where paths and line endings differ. The emulator tests need the
