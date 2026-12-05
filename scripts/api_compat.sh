@@ -295,8 +295,10 @@ install_mockgen "$tmp/current" "$(cat Makefile)"
 mkdir "$tmp/tools"
 build_tool "$tmp/tools/apidiff$exe" golang.org/x/exp "$apidiff_version" golang.org/x/exp/cmd/apidiff
 # typelist prints, for the packages given, each exported function and method with its signature, each
-# exported type with "alias" or "defined", the constraints of its type parameters and, for an interface,
-# its methods and type terms, and the exported fields of the struct under each, in order, with their tags and whether they are embedded.
+# exported variable with its type, each exported type with "alias" or "defined", what an alias stands
+# for, the constraints of its type parameters and, for an interface, its methods and type terms, and
+# the exported fields of the struct under each, in order, with their types, tags and whether they are
+# embedded.
 # It uses go/packages from the x/tools that the pinned x/exp requires, so it needs no other module.
 mkdir "$tmp/typelist"
 (
@@ -468,6 +470,11 @@ func main() {
 				fmt.Printf("func %s %x\n", name, canon(fn.Type()))
 				continue
 			}
+			// The types of variables, with their type arguments.
+			if v, ok := scope.Lookup(name).(*types.Var); ok && v.Exported() {
+				fmt.Printf("var %s %x\n", name, canon(v.Type()))
+				continue
+			}
 			obj, ok := scope.Lookup(name).(*types.TypeName)
 			if !ok || !obj.Exported() {
 				continue
@@ -501,7 +508,12 @@ func main() {
 			if _, ok := types.Unalias(obj.Type()).Underlying().(*types.Interface); ok {
 				iface = expand(obj.Type())
 			}
-			fmt.Printf("type %s %s tparams:%x iface:%x\n", name, kind, list, iface)
+			// The type that an alias stands for, with its type arguments.
+			target := ""
+			if a, ok := obj.Type().(*types.Alias); ok {
+				target = canon(a.Rhs())
+			}
+			fmt.Printf("type %s %s tparams:%x iface:%x target:%x\n", name, kind, list, iface, target)
 			if st, ok := types.Unalias(obj.Type()).Underlying().(*types.Struct); ok {
 				for i := range st.NumFields() {
 					if f := st.Field(i); f.Exported() {
@@ -612,8 +624,11 @@ doc_changes() {
 				kind[$2] = $3
 				tparams[$2] = $4
 				iface[$2] = $5
+				target[$2] = $6
 			} else if ($1 == "func") {
 				sig[$2] = $3
+			} else if ($1 == "var") {
+				vtype[$2] = $3
 			} else {
 				fields[$2] = fields[$2] " " $3
 				tag[$2, $3] = $4
@@ -639,6 +654,12 @@ doc_changes() {
 		}
 		$1 == "func" && ($2 in sig) && sig[$2] != $3 {
 			print "- " p "." $2 ": signature changed"
+		}
+		$1 == "var" && ($2 in vtype) && vtype[$2] != $3 {
+			print "- " p "." $2 ": type changed"
+		}
+		$1 == "type" && kind[$2] == "alias" && $3 == "alias" && target[$2] != $6 {
+			print "- " p "." $2 ": changed the type it stands for"
 		}
 		$1 == "type" && kind[$2] == "defined" && $3 == "alias" {
 			print "- " p "." $2 ": changed from a defined type to an alias"
