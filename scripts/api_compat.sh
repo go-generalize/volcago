@@ -239,6 +239,30 @@ release_published() {
 	esac
 }
 
+# unreleased VERSION prints what scripts/api_compat_unreleased.txt lists for VERSION, build or skip,
+# or nothing, and fails when the line names another commit than that of the tag or another action,
+# or when VERSION has a release.
+unreleased() {
+	local line
+	line="$(tr -d '\r' <"$root/scripts/api_compat_unreleased.txt" | awk -v v="$1" '$1 == v { print $2, $3 }')"
+	if [ -z "$line" ]; then
+		return 0
+	fi
+	if [ "${line% *}" != "$(git rev-parse "refs/tags/$1^{commit}")" ]; then
+		echo "scripts/api_compat_unreleased.txt lists $1 with ${line% *}, not with the commit of its tag" >&2
+		exit 1
+	fi
+	if [ "${line#* }" != build ] && [ "${line#* }" != skip ]; then
+		echo "scripts/api_compat_unreleased.txt lists $1 with ${line#* }, not with build or skip" >&2
+		exit 1
+	fi
+	if release_published "$1"; then
+		echo "scripts/api_compat_unreleased.txt lists $1, which has a release" >&2
+		exit 1
+	fi
+	echo "${line#* }"
+}
+
 # released_cli VERSION DIR puts the CLI that the release VERSION published for the platform of this
 # run into DIR, checked against the checksums of the release: the API to keep is the one its users
 # received. scripts/release_targets.txt names the archives.
@@ -910,15 +934,22 @@ skip_newer_fixtures() {
 # volcago of this checkout, and compares their API. With SKIP, set to VERSION, the fixtures that
 # declare a later first release are left out.
 compare() {
-	local name="$1" ref="$2" version="$3" skip_from="${4:-}"
+	local name="$1" ref="$2" version="$3" skip_from="${4:-}" action
 	echo "Comparing the generated API with volcago $version, fixtures of $name"
 	mkdir "$tmp/released"
-	if release_published "$version"; then
+	action="$(unreleased "$version")" || exit 1
+	if [ "$action" != build ]; then
+		# A release that was deleted is not replaced with a rebuild, which can differ from what its
+		# users received.
+		if ! release_published "$version"; then
+			echo "$version has no release on GitHub, and scripts/api_compat_unreleased.txt does not list it" >&2
+			exit 1
+		fi
 		released_cli "$version" "$tmp/released"
 	else
 		# Built from the tag as the main module, as the release would have been, so that the replace
 		# and exclude directives of its go.mod apply.
-		echo "$version has no release on GitHub; its CLI is built from the tag"
+		echo "$version has no release on GitHub, as scripts/api_compat_unreleased.txt lists; its CLI is built from the tag"
 		mkdir "$tmp/released/src"
 		git archive "refs/tags/$version" | tar -x -C "$tmp/released/src"
 		(cd "$tmp/released/src" && go build -buildvcs=false -ldflags "$(release_ldflags "$version")" -o "$tmp/released/volcago$exe" ./cmd/volcago)
@@ -1048,22 +1079,11 @@ restore_platform() {
 }
 
 status=0
-# skipped_release VERSION tells whether scripts/api_compat_skip.txt lists VERSION, and fails when the
-# line names another commit than that of the tag, or when VERSION has a release.
+# skipped_release VERSION tells whether scripts/api_compat_unreleased.txt lists VERSION to be skipped.
 skipped_release() {
-	local listed
-	listed="$(tr -d '\r' <"$root/scripts/api_compat_skip.txt" | awk -v v="$1" '$1 == v { print $2 }')"
-	if [ -z "$listed" ]; then
-		return 1
-	fi
-	if [ "$listed" != "$(git rev-parse "refs/tags/$1^{commit}")" ]; then
-		echo "scripts/api_compat_skip.txt lists $1 with $listed, not with the commit of its tag" >&2
-		exit 1
-	fi
-	if release_published "$1"; then
-		echo "scripts/api_compat_skip.txt lists $1, which has a release" >&2
-		exit 1
-	fi
+	local action
+	action="$(unreleased "$1")" || exit 1
+	[ "$action" = skip ]
 }
 
 # Users also install the CLI with go install at a version, which takes the module from a proxy,
@@ -1129,7 +1149,7 @@ for v in ${releases[@]+"${releases[@]}"}; do
 		compare_root "$v"
 	fi
 	if skipped_release "$v"; then
-		echo "The generated API is not compared with $v, which scripts/api_compat_skip.txt lists"
+		echo "The generated API is not compared with $v, which scripts/api_compat_unreleased.txt lists to skip"
 		continue
 	fi
 	usable+=("$v")
