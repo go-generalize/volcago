@@ -720,6 +720,10 @@ compare() {
 	generate "$name" "$ref" released "$skip_from"
 	generate "$name" "$ref" current "$skip_from"
 	rm -r "$tmp/released"
+	if [ -x "$tmp/installed/volcago$exe" ]; then
+		generate "$name" "$ref" installed "$skip_from"
+		compare_installed "$name"
+	fi
 
 	for m in "${modules[@]}"; do
 		# apidiff matches the packages by import path and does not compare their names, and it
@@ -856,6 +860,46 @@ skipped_release() {
 	fi
 }
 
+# Users also install the CLI with go install at a version, which takes the module from a proxy,
+# refuses a go.mod with replace or exclude directives and reads the version from the build
+# information. The module of the checkout is served at the candidate version by a temporary proxy and
+# installed so, with a module cache of its own, which must not keep this copy as the release. It
+# generates every set of fixtures below too, and must write what the release build writes. go install
+# cannot write a binary for another platform into GOBIN, so a run for another platform leaves this out.
+if [ "$(go env GOOS)/$(go env GOARCH)" = "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" ]; then
+	echo "Installing volcago $candidate with go install from a temporary module proxy"
+	mkdir "$tmp/src" "$tmp/installed"
+	git archive HEAD | tar -x -C "$tmp/src"
+	"$tmp/tools/modproxy$exe" "$tmp/proxy" "$root_modpath" "$candidate" "$tmp/src"
+	proxy="file://$tmp/proxy" gobin="$tmp/installed" modcache="$tmp/modcache"
+	if command -v cygpath >/dev/null; then
+		proxy="file:///$(cygpath -m "$tmp/proxy")" gobin="$(cygpath -w "$gobin")" modcache="$(cygpath -w "$modcache")"
+	fi
+	(
+		# With the cgo default of the host, as users install it; the release is built without cgo.
+		unset CGO_ENABLED
+		echo "go install runs with CGO_ENABLED=$(go env CGO_ENABLED)"
+		GOBIN="$gobin" GOMODCACHE="$modcache" GOFLAGS=-modcacherw GONOSUMDB="$root_modpath" \
+			GOPROXY="$proxy,$(go env GOPROXY)" go install "$root_modpath/cmd/volcago@$candidate"
+	)
+	cp "$tmp/current/mockgen$exe" "$tmp/installed/"
+else
+	echo "go install is not checked for another platform than that of the host"
+fi
+
+# compare_installed NAME fails unless the CLI installed with go install generated the fixtures of NAME
+# as the release build did.
+compare_installed() {
+	local m
+	for m in "${modules[@]}"; do
+		# go.mod and go.sum are inputs, which a compilation can have updated.
+		if ! diff -r -x go.mod -x go.sum "$tmp/$1/current/$m" "$tmp/$1/installed/$m"; then
+			echo "volcago $candidate installed with go install generates the fixtures of $1 in $m differently" >&2
+			exit 1
+		fi
+	done
+}
+
 usable=()
 for v in ${releases[@]+"${releases[@]}"}; do
 	# The root module is compared for every platform in each run; API_COMPAT_ROOT=0 leaves it out
@@ -908,39 +952,9 @@ for m in "${modules[@]}"; do
 	)
 done
 
-# Users also install the CLI with go install at a version, which takes the module from a proxy,
-# refuses a go.mod with replace or exclude directives and reads the version from the build
-# information. The module of the checkout is served at the candidate version by a temporary proxy and
-# installed so, with a module cache of its own, which must not keep this copy as the release; its
-# output must be that of the release build. go install cannot write a binary for another platform
-# into GOBIN, so a run for another platform leaves this out.
-if [ "$(go env GOOS)/$(go env GOARCH)" = "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" ]; then
-	echo "Installing volcago $candidate with go install from a temporary module proxy"
-	mkdir "$tmp/src" "$tmp/installed"
-	git archive HEAD | tar -x -C "$tmp/src"
-	"$tmp/tools/modproxy$exe" "$tmp/proxy" "$root_modpath" "$candidate" "$tmp/src"
-	proxy="file://$tmp/proxy" gobin="$tmp/installed" modcache="$tmp/modcache"
-	if command -v cygpath >/dev/null; then
-		proxy="file:///$(cygpath -m "$tmp/proxy")" gobin="$(cygpath -w "$gobin")" modcache="$(cygpath -w "$modcache")"
-	fi
-	(
-		# With the cgo default of the host, as users install it; the release is built without cgo.
-		unset CGO_ENABLED
-		echo "go install runs with CGO_ENABLED=$(go env CGO_ENABLED)"
-		GOBIN="$gobin" GOMODCACHE="$modcache" GOFLAGS=-modcacherw GONOSUMDB="$root_modpath" \
-			GOPROXY="$proxy,$(go env GOPROXY)" go install "$root_modpath/cmd/volcago@$candidate"
-	)
-	cp "$tmp/current/mockgen$exe" "$tmp/installed/"
+if [ -x "$tmp/installed/volcago$exe" ]; then
 	generate HEAD-all HEAD installed
-	for m in "${modules[@]}"; do
-		# go.mod and go.sum are inputs, which the compilation above can have updated.
-		if ! diff -r -x go.mod -x go.sum "$tmp/HEAD-all/current/$m" "$tmp/HEAD-all/installed/$m"; then
-			echo "volcago $candidate installed with go install generates the fixtures of HEAD in $m differently" >&2
-			exit 1
-		fi
-	done
-else
-	echo "go install is not checked for another platform than that of the host"
+	compare_installed HEAD-all
 fi
 
 if [ "$status" -eq 0 ] && [ "${#releases[@]}" -gt 0 ]; then
