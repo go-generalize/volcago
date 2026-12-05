@@ -127,12 +127,33 @@ version_less() {
 		BEGIN { exit cmp(a, b) < 0 ? 0 : 1 }'
 }
 
+# module_edits prints the versioned replacements and the exclusions of the go.mod in the current
+# directory as go mod edit flags, one per line. A replacement by a directory is left out:
+# scripts/gen_samples.sh refuses those.
+module_edits() {
+	go mod edit -json | awk '
+		function val(s) { sub(/^[^:]*: "/, "", s); sub(/",?$/, "", s); return s }
+		/^\t"Exclude": \[/ { sec = "exclude"; next }
+		/^\t"Replace": \[/ { sec = "replace"; next }
+		/^\t\]/ { sec = "" }
+		sec == "exclude" && /"Path":/ { path = val($0) }
+		sec == "exclude" && /"Version":/ { print "-exclude=" path "@" val($0) }
+		sec == "replace" && /"Old": \{/ { side = "old"; op = ""; ov = ""; next }
+		sec == "replace" && /"New": \{/ { side = "new"; np = ""; nv = ""; next }
+		sec == "replace" && /"Path":/ { if (side == "old") op = val($0); else np = val($0) }
+		sec == "replace" && /"Version":/ { if (side == "old") ov = val($0); else nv = val($0) }
+		sec == "replace" && /^\t\t\}/ && nv != "" {
+			print "-replace=" (ov == "" ? op : op "@" ov) "=" np "@" nv
+		}'
+}
+
 # raise_requirements SOURCE raises the requirements of the module in the current directory to those
 # of the module in the directory SOURCE, and adds the checksums of SOURCE. The output of one side
 # may need a module, or a version of one, that the fixtures of the other side no longer require,
-# or a newer language version. Nothing is lowered.
+# or a newer language version. Nothing is lowered. The replacements and exclusions of SOURCE are
+# added as well.
 raise_requirements() {
-	local path version old go_old go_new
+	local path version old go_old go_new edit
 	while read -r path version; do
 		old="$(requirements | awk -v p="$path" '$1 == p { print $2 }')"
 		if [ -z "$old" ] || version_less "$old" "$version"; then
@@ -146,6 +167,10 @@ raise_requirements() {
 		version_less "v${go_old/rc/-rc.}" "v${go_new/rc/-rc.}"; }; then
 		go mod edit -go="$go_new"
 	fi
+	# The versioned replacements and the exclusions of SOURCE take part in the resolution too.
+	while IFS= read -r edit; do
+		go mod edit "$edit"
+	done < <(cd "$1" && module_edits)
 	if [ -f "$1/go.sum" ]; then
 		cat "$1/go.sum" >>go.sum
 	fi
