@@ -176,7 +176,8 @@ for v in ${releases[@]+"${releases[@]}"}; do
 done
 
 tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
+# go install can download a toolchain into the module cache of its own there, which is read-only.
+trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 
 # install_mockgen DIR MAKEFILE installs the mockgen that MAKEFILE pins into DIR. Each side generates
 # its mocks with its own mockgen, so a change of the pin is compared too.
