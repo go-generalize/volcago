@@ -55,12 +55,30 @@ for arch in "$@"; do
 	# The mocks of examples, which git ignores, must exist and match the generator before the next
 	# architecture runs.
 	log="$(mktemp)"
-	go test ./generator -run '^TestGolden$' -count=1 -v -require-mocks >"$log" 2>&1 || { cat "$log"; exit 1; }
+	mocks="$(mktemp)"
+	go test ./generator -run '^TestGolden$' -count=1 -v -require-mocks -mocks-file "$mocks" >"$log" 2>&1 ||
+		{ cat "$log"; exit 1; }
 	if ! grep -q '^--- PASS: TestGolden ' "$log"; then
 		cat "$log"
 		exit 1
 	fi
-	rm -- "$log"
+	# TestGolden skips a missing mock of examples; the list holds every mock it expects.
+	if [ ! -s "$mocks" ]; then
+		echo "TestGolden listed no mocks" >&2
+		exit 1
+	fi
+	while IFS= read -r f; do
+		f="${f%$'\r'}"
+		# The paths are Windows paths there.
+		if command -v cygpath >/dev/null; then
+			f="$(cygpath -u "$f")"
+		fi
+		if [ ! -f "$f" ]; then
+			echo "volcago for $(go env GOOS)/$arch generated no mock $f" >&2
+			exit 1
+		fi
+	done <"$mocks"
+	rm -- "$log" "$mocks"
 	changes="$(git status --porcelain)"
 	if [ -n "$changes" ]; then
 		echo "volcago for $(go env GOOS)/$arch generated different files:"
