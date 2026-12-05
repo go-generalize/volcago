@@ -169,4 +169,6 @@ jobs:
           API_COMPAT_CLI: ${{ runner.temp }}/cli/volcago${{ matrix.goos == 'windows' && '.exe' || '' }}
           GOARCH: ${{ matrix.goarch }}
           API_COMPAT_ROOT: ${{ matrix.root }}
+          # scripts/api_compat.sh asks the GitHub API which tags have a release.
+          GITHUB_TOKEN: ${{ github.token }}
         run: scripts/api_compat.sh

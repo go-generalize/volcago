@@ -136,6 +136,9 @@ jobs:
 
       - name: Check the generated API against the releases with the macOS CLI
         # The api-compat job compares the root module for every platform already.
+        env:
+          # scripts/api_compat.sh asks the GitHub API which tags have a release.
+          GITHUB_TOKEN: ${{ github.token }}
         run: API_COMPAT_ROOT=0 scripts/api_compat.sh
 
   test-windows:
@@ -202,6 +205,9 @@ jobs:
 
       - name: Check the generated API against the releases with the Windows CLI
         # The api-compat job compares the root module for every platform already.
+        env:
+          # scripts/api_compat.sh asks the GitHub API which tags have a release.
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           API_COMPAT_ROOT=0 GOARCH=amd64 scripts/api_compat.sh
           API_COMPAT_ROOT=0 GOARCH=386 scripts/api_compat.sh
@@ -266,6 +272,9 @@ jobs:
           go run golang.org/x/exp/cmd/gorelease@v0.0.0-20261113113407-e3970619a1a4 -base="$base"
 
       - name: Check the generated API and the root module against the releases
+        env:
+          # scripts/api_compat.sh asks the GitHub API which tags have a release.
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           scripts/api_compat.sh
           # The generators again for 386; the root module was compared for every platform above.
