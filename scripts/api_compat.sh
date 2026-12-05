@@ -341,6 +341,11 @@ compare() {
 				report="$(printf '%s\n%s' "$report" "- package $pkg: removed" | sed '/^$/d')"
 				continue
 			fi
+			old_name="$(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod go list -f '{{.Name}}' "$pkg")"
+			new_name="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod go list -f '{{.Name}}' "$pkg")"
+			if [ "$old_name" != "$new_name" ]; then
+				report="$(printf '%s\n%s' "$report" "- package $pkg: name changed from $old_name to $new_name" | sed '/^$/d')"
+			fi
 			export_file="$tmp/$name/$(printf '%s' "$m/$rel" | tr / _).export"
 			(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff" -allow-internal -w "$export_file" "$pkg")
 			diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff" -allow-internal -incompatible "$export_file" "$pkg" |
