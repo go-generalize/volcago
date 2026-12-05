@@ -23,7 +23,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: release
+          artifact-ids: ${{ needs.api-compat.outputs.artifact }}
           path: dist
 
       - name: Publish the release

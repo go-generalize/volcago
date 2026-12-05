@@ -20,6 +20,9 @@ on:
       commit:
         description: The commit that was built and checked
         value: ${{ jobs.build.outputs.commit }}
+      artifact:
+        description: The ID of the artifact with the files that were checked
+        value: ${{ jobs.build.outputs.artifact }}
   workflow_dispatch:
     inputs:
       version:
@@ -36,6 +39,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       commit: ${{ steps.version.outputs.commit }}
+      artifact: ${{ steps.upload.outputs.artifact-id }}
       matrix: ${{ steps.targets.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
@@ -92,9 +96,11 @@ jobs:
           fi
           echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
 
-      - uses: actions/upload-artifact@v7
+      - id: upload
+        uses: actions/upload-artifact@v7
         with:
-          name: release
+          # A rerun of the build uploads its own artifact; the jobs after it take the one by its ID.
+          name: release-${{ github.run_attempt }}
           path: |
             cmd/volcago/dist/*.tar.gz
             cmd/volcago/dist/*.zip
@@ -151,7 +157,7 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          name: release
+          artifact-ids: ${{ needs.build.outputs.artifact }}
           path: ${{ runner.temp }}/release
 
       - name: Extract the CLI of the release
