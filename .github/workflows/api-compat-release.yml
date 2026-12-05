@@ -1,0 +1,54 @@
+name: api-compat-release
+
+# The CLI passes its version to the templates. This checks the generated API with the CLI built as
+# the given version, on each platform where the CLI runs natively. Run it on the commit to release,
+# with the version, before pushing the tag: a pushed tag can be fetched as a Go module at once. The
+# release workflow runs it again before publishing the binaries.
+on:
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The version to be released, such as v1.14.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        goarch: [amd64, "386"]
+
+    runs-on: ${{ matrix.os }}
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # scripts/api_compat.sh generates the fixtures of the release tags.
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - name: Check the generated API against the releases
+        env:
+          API_COMPAT_VERSION: ${{ inputs.version }}
+          GOARCH: ${{ matrix.goarch }}
+          # The root module is compared for every platform in one run.
+          API_COMPAT_ROOT: ${{ matrix.os == 'ubuntu-latest' && matrix.goarch == 'amd64' && '1' || '0' }}
+        run: scripts/api_compat.sh

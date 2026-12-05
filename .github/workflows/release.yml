@@ -7,27 +7,12 @@ on:
 
 jobs:
   api-compat:
-    # The CLI passes its version to the templates, so the generated API is checked with the version
-    # being released before anything is published.
-    runs-on: ubuntu-latest
+    # The generated API of the version being released, before the binaries are published.
     permissions:
       contents: read
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          # scripts/api_compat.sh generates the fixtures of the release tags.
-          fetch-depth: 0
-
-      - name: Setup Go
-        uses: actions/setup-go@v7
-        with:
-          go-version: stable
-
-      - name: Check the generated API against the releases
-        env:
-          API_COMPAT_VERSION: ${{ github.ref_name }}
-        run: scripts/api_compat.sh
+    uses: ./.github/workflows/api-compat-release.yml
+    with:
+      version: ${{ github.ref_name }}
 
   goreleaser:
     needs: api-compat
