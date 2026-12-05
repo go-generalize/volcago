@@ -294,7 +294,8 @@ compare() {
 # the names of its packages, which apidiff ignores, and the rest with apidiff. Packages under
 # internal cannot be imported by other modules.
 compare_root() {
-	local version="$1" dir="$tmp/root-$1" released_pkgs current_pkgs report modpath names diff platform
+	local version="$1" dir="$tmp/root-$1" released_pkgs current_pkgs report names diff platform pkg \
+		pkgname export_file
 	mkdir "$dir"
 	git archive "refs/tags/$version" | tar -x -C "$dir"
 	if [ "$(cd "$dir" && go list -m)" != "$(go list -m)" ]; then
@@ -302,7 +303,6 @@ compare_root() {
 		status=1
 		return
 	fi
-	modpath="$(go list -m)"
 	report=""
 	# The API can differ by platform, through build constraints. These are the platforms that the
 	# release builds the CLI for, the defaults of GoReleaser, with cgo off as in the release.
@@ -315,8 +315,20 @@ compare_root() {
 			$1 !~ /(^|\/)internal(\/|$)/ && ($1 in name) && name[$1] != $2 {
 				print "- package " $1 ": name changed from " name[$1] " to " $2
 			}' <(printf '%s\n' "$released_pkgs") <(printf '%s\n' "$current_pkgs"))"
-		(cd "$dir" && "$tmp/tools/apidiff" -m -w "$tmp/root-$version-${platform/\//-}.export" "$modpath")
-		diff="$("$tmp/tools/apidiff" -m -incompatible "$tmp/root-$version-${platform/\//-}.export" "$modpath")"
+		# The packages that other modules can import: not internal, and not main, as cmd/volcago is.
+		diff=""
+		while read -r pkg pkgname; do
+			if [[ "$pkg" =~ (^|/)internal(/|$) ]] || [ "$pkgname" = main ]; then
+				continue
+			fi
+			if ! printf '%s\n' "$current_pkgs" | awk -v p="$pkg" '$1 == p { found = 1 } END { exit !found }'; then
+				diff="$diff"$'\n'"- package $pkg: removed"
+				continue
+			fi
+			export_file="$tmp/root-$version-${platform/\//-}-$(printf '%s' "$pkg" | tr / _).export"
+			(cd "$dir" && "$tmp/tools/apidiff" -w "$export_file" "$pkg")
+			diff="$diff"$'\n'"$("$tmp/tools/apidiff" -incompatible "$export_file" "$pkg" | sed "s|^- |- $pkg.|")"
+		done < <(printf '%s\n' "$released_pkgs")
 		unset GOOS GOARCH
 		report="$(printf '%s\n%s\n%s' "$report" "$names" "$diff" | sed '/^$/d')"
 		report="$(printf '%s\n' "$report" | sed "/^(/!s|^\(.\)|($platform) \1|")"
