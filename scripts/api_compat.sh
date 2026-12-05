@@ -222,6 +222,9 @@ generate() {
 	fi
 	mkdir "$dir/bin"
 	cp "$tmp/$side/volcago$exe" "$tmp/$side/mockgen$exe" "$dir/bin/"
+	# A directive can write into the other module, so both are cleaned before either generates, and
+	# the mocks of the output come after all of it.
+	local m want active=()
 	for m in "${modules[@]}"; do
 		(
 			cd "$dir/$m"
@@ -232,11 +235,9 @@ generate() {
 			elif [ -n "$version" ]; then
 				raise_requirements "$tmp/release-modules/$m"
 			fi
-			# The raised requirements can need checksums that no go.sum has.
-			export GOFLAGS=-mod=mod
 			# go generate looks for a command in $GOROOT/bin before PATH, so a tool there would run
 			# instead of the one of this side. Each module can select its own toolchain.
-			goroot_bin="$(go env GOROOT)/bin"
+			goroot_bin="$(GOFLAGS=-mod=mod go env GOROOT)/bin"
 			for tool in volcago mockgen; do
 				if [ -e "$goroot_bin/$tool" ] || [ -e "$goroot_bin/$tool.exe" ]; then
 					echo "$goroot_bin/$tool would run instead of the tools of this check; remove it first" >&2
@@ -244,13 +245,21 @@ generate() {
 				fi
 			done
 			remove_generated
-			# Every volcago directive must run, or a case would drop out silently. grep exits with 1
-			# when nothing matches.
-			want="$({ grep -rE --include='*.go' '^//go:generate[[:space:]].*volcago' . || [ "$?" -eq 1 ]; } | wc -l)"
-			if [ "$want" -eq 0 ]; then
-				# A module without fixtures, or whose fixtures all declare a later first release.
-				exit 0
-			fi
+		)
+	done
+	for m in "${modules[@]}"; do
+		# Every volcago directive must run, or a case would drop out silently. grep exits with 1 when
+		# nothing matches.
+		want="$(cd "$dir/$m" && { grep -rE --include='*.go' '^//go:generate[[:space:]].*volcago' . || [ "$?" -eq 1 ]; } | wc -l)"
+		if [ "$want" -eq 0 ]; then
+			# A module without fixtures, or whose fixtures all declare a later first release.
+			continue
+		fi
+		active+=("$m")
+		(
+			cd "$dir/$m"
+			# The raised requirements can need checksums that no go.sum has.
+			export GOFLAGS=-mod=mod
 			# go generate -n prints the commands to stderr, along with warnings such as one for a
 			# package whose files are all excluded by build constraints. Only the commands count.
 			got="$(PATH="$dir/bin:$PATH" go generate -n -run "$directive" ./... 2>&1 >/dev/null |
@@ -266,12 +275,14 @@ generate() {
 				fi
 				exit 1
 			fi
-			# The mocks are part of the generated API.
-			if ! PATH="$dir/bin:$PATH" go generate -run "$mockgen_directive" ./...; then
-				echo "mockgen failed on the output of the $side volcago for $name in $m" >&2
-				exit 1
-			fi
 		)
+	done
+	# The mocks are part of the generated API.
+	for m in ${active[@]+"${active[@]}"}; do
+		if ! (cd "$dir/$m" && GOFLAGS=-mod=mod PATH="$dir/bin:$PATH" go generate -run "$mockgen_directive" ./...); then
+			echo "mockgen failed on the output of the $side volcago for $name in $m" >&2
+			exit 1
+		fi
 	done
 }
 
