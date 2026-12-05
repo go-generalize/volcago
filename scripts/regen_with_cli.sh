@@ -2,7 +2,7 @@
 # Regenerates the samples in place with the volcago CLI, built for each GOARCH given (the host's by
 # default) with cgo off as the release builds it, and fails if the committed files do not come out
 # the same. TestGolden renders without the CLI; this runs the binary that users get, and loads the
-# models for its architecture.
+# models for its architecture, and compiles the fixture modules, tests included, for it.
 #
 # It changes the working tree: run it in a disposable checkout, such as a CI job. The mocks of
 # examples are ignored by git, so check them separately, with TestGolden -require-mocks.
@@ -36,6 +36,11 @@ for arch in "$@"; do
 			done < <(git ls-files -z -- '*.go')
 			PATH="$root/bin:$PATH" go generate -run '^//go:generate[[:blank:]]+([^[:blank:]]*/)?volcago([[:blank:]]|$)' ./...
 			PATH="$root/bin:$PATH" go generate -run '^//go:generate[[:space:]]+([^[:space:]]*/)?mockgen[[:space:]]' ./...
+			# The output must compile for the architecture too, tests included: the same source can
+			# overflow a constant on 386 only.
+			for tags in "" internal; do
+				go test -tags="$tags" -count=1 -run '^$' ./...
+			done
 		)
 	done
 	changes="$(git status --porcelain)"
