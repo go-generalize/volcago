@@ -599,6 +599,21 @@ done
 # The fixtures of HEAD cover the cases added since the last release. They run with that release.
 last="${releases[${#releases[@]}-1]}"
 compare HEAD HEAD "$last" "$last"
+# That comparison leaves out the fixtures of features of the next release, and TestGolden renders with
+# a development version. Every fixture of HEAD is generated with the CLI of the checkout, built as the
+# release, and the output must compile, tests included.
+echo "Generating every fixture of HEAD with volcago $candidate"
+generate HEAD-all HEAD current
+for m in "${modules[@]}"; do
+	(
+		cd "$tmp/HEAD-all/current/$m"
+		if [ -n "$(find . -name '*.go' -print -quit)" ]; then
+			for tags in "" internal; do
+				GOFLAGS=-mod=mod go test -tags="$tags" -count=1 -run '^$' ./...
+			done
+		fi
+	)
+done
 
 if [ "$status" -eq 0 ]; then
 	echo "The generated API is compatible with ${releases[*]}"
