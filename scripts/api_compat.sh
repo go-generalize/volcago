@@ -106,11 +106,21 @@ install_mockgen() {
 echo "The generators run for $(go env GOOS)/$(go env GOARCH)"
 mkdir "$tmp/current"
 # Both CLIs are built as cmd/volcago/.goreleaser.yml builds a release, with its version set at link
-# time; the CLI of the checkout gets that of the last release.
+# time. The CLI of the checkout gets the version it is to be released as: API_COMPAT_VERSION, which
+# the release workflow sets to the tag, or else the minor version after the last release.
 release_ldflags() {
 	printf '%s' "-s -w -X main.AppVersion=$1"
 }
-go build -buildvcs=false -ldflags "$(release_ldflags "${releases[${#releases[@]}-1]}")" -o "$tmp/current/volcago$exe" ./cmd/volcago
+candidate="${API_COMPAT_VERSION:-}"
+if [ -z "$candidate" ]; then
+	candidate="$(printf '%s\n' "${releases[${#releases[@]}-1]}" | awk -F. '{ printf "%s.%d.0", $1, $2 + 1 }')"
+fi
+if ! [[ "$candidate" =~ ^v1\.[0-9]+\.[0-9]+$ ]]; then
+	echo "API_COMPAT_VERSION must be a v1 release version such as v1.14.0, not $candidate" >&2
+	exit 1
+fi
+echo "The CLI of the checkout is built as $candidate"
+go build -buildvcs=false -ldflags "$(release_ldflags "$candidate")" -o "$tmp/current/volcago$exe" ./cmd/volcago
 install_mockgen "$tmp/current" "$(cat Makefile)"
 mkdir "$tmp/tools"
 build_tool "$tmp/tools/apidiff$exe" golang.org/x/exp "$apidiff_version" golang.org/x/exp/cmd/apidiff
