@@ -18,6 +18,10 @@ jobs:
     # Publishes the archives that api-compat built with GoReleaser and checked, not a new build.
     needs: api-compat
     runs-on: ubuntu-latest
+    # One publisher per tag at a time; scripts/publish_release.sh can be run again after one.
+    concurrency:
+      group: publish-${{ github.ref }}
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
