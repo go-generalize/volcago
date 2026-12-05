@@ -325,9 +325,51 @@ import (
 	"fmt"
 	"go/types"
 	"os"
+	"sort"
+	"strings"
 
 	"golang.org/x/tools/go/packages"
 )
+
+// expand prints a type with the interfaces in it written out, named and embedded ones too, so that a
+// change of their methods or type terms shows where only their names appear: apidiff does not compare
+// type terms.
+func expand(t types.Type) string {
+	qualifier := (*types.Package).Path
+	switch u := t.(type) {
+	case *types.Alias:
+		return expand(types.Unalias(u))
+	case *types.Named:
+		// comparable and error are declared in the universe.
+		if it, ok := u.Underlying().(*types.Interface); ok && u.Obj().Pkg() != nil {
+			return expand(it)
+		}
+	case *types.Interface:
+		var parts []string
+		for i := range u.NumExplicitMethods() {
+			m := u.ExplicitMethod(i)
+			parts = append(parts, m.Name()+strings.TrimPrefix(types.TypeString(m.Type(), qualifier), "func"))
+		}
+		for i := range u.NumEmbeddeds() {
+			parts = append(parts, expand(u.EmbeddedType(i)))
+		}
+		sort.Strings(parts)
+		return "interface{" + strings.Join(parts, "; ") + "}"
+	case *types.Union:
+		var terms []string
+		for i := range u.Len() {
+			term := u.Term(i)
+			s := expand(term.Type())
+			if term.Tilde() {
+				s = "~" + s
+			}
+			terms = append(terms, s)
+		}
+		sort.Strings(terms)
+		return strings.Join(terms, " | ")
+	}
+	return types.TypeString(t, qualifier)
+}
 
 func main() {
 	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedTypes}, os.Args[1:]...)
@@ -360,9 +402,14 @@ func main() {
 			}
 			list := ""
 			for i := range tparams.Len() {
-				list += types.TypeString(tparams.At(i).Constraint(), (*types.Package).Path) + ";"
+				list += expand(tparams.At(i).Constraint()) + ";"
 			}
-			fmt.Printf("type %s %s tparams:%x\n", name, kind, list)
+			// An interface can serve as a constraint elsewhere.
+			iface := ""
+			if _, ok := types.Unalias(obj.Type()).Underlying().(*types.Interface); ok {
+				iface = expand(obj.Type())
+			}
+			fmt.Printf("type %s %s tparams:%x iface:%x\n", name, kind, list, iface)
 			if st, ok := types.Unalias(obj.Type()).Underlying().(*types.Struct); ok {
 				for i := range st.NumFields() {
 					if f := st.Field(i); f.Exported() {
@@ -472,6 +519,7 @@ doc_changes() {
 			if ($1 == "type") {
 				kind[$2] = $3
 				tparams[$2] = $4
+				iface[$2] = $5
 			} else {
 				fields[$2] = fields[$2] " " $3
 				tag[$2, $3] = $4
@@ -487,6 +535,9 @@ doc_changes() {
 		}
 		$1 == "type" && ($2 in tparams) && tparams[$2] != $4 {
 			print "- " p "." $2 ": type parameters changed"
+		}
+		$1 == "type" && ($2 in iface) && iface[$2] != $5 {
+			print "- " p "." $2 ": interface or type set changed"
 		}
 		$1 == "type" && kind[$2] == "defined" && $3 == "alias" {
 			print "- " p "." $2 ": changed from a defined type to an alias"
