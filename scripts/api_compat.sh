@@ -245,8 +245,70 @@ func main() {
 	}
 }
 GO
+	# modproxy DIR PATH VERSION SRC writes the module PATH at VERSION, made of the directory SRC,
+	# into DIR as a module proxy of files. golang.org/x/mod comes with x/exp too.
+	mkdir modproxy
+	cat >modproxy/main.go <<'GO'
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+
+	"golang.org/x/mod/module"
+	"golang.org/x/mod/zip"
+)
+
+func main() {
+	if err := run(os.Args[1], os.Args[2], os.Args[3], os.Args[4]); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func run(dir, path, version, src string) error {
+	escaped, err := module.EscapePath(path)
+	if err != nil {
+		return err
+	}
+	base := filepath.Join(dir, filepath.FromSlash(escaped), "@v")
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(base, "list"), []byte(version+"\n"), 0o644); err != nil {
+		return err
+	}
+	info, err := json.Marshal(map[string]string{"Version": version, "Time": time.Now().UTC().Format(time.RFC3339)})
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(base, version+".info"), info, 0o644); err != nil {
+		return err
+	}
+	mod, err := os.ReadFile(filepath.Join(src, "go.mod"))
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(base, version+".mod"), mod, 0o644); err != nil {
+		return err
+	}
+	f, err := os.Create(filepath.Join(base, version+".zip"))
+	if err != nil {
+		return err
+	}
+	if err := zip.CreateFromDir(f, module.Version{Path: path, Version: version}, src); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+GO
 	GOFLAGS=-mod=mod go get "golang.org/x/exp@$apidiff_version"
 	GOFLAGS=-mod=mod go build -o "$tmp/tools/typelist$exe" .
+	GOFLAGS=-mod=mod go build -o "$tmp/tools/modproxy$exe" ./modproxy
 )
 
 # apidiff_breaking runs apidiff with the arguments and prints the incompatible changes, and also the
@@ -401,7 +463,7 @@ generate() {
 			cd "$dir/$m"
 			# The current side gets the requirements of the checkout. The released side of the
 			# comparison of HEAD gets those of its release, which HEAD may have dropped.
-			if [ "$side" = current ] || [ "$side" = devel ]; then
+			if [ "$side" = current ] || [ "$side" = devel ] || [ "$side" = installed ]; then
 				raise_requirements "$root/$m"
 			elif [ -n "$version" ]; then
 				raise_requirements "$tmp/release-modules/$m"
@@ -671,6 +733,36 @@ for m in "${modules[@]}"; do
 		fi
 	)
 done
+
+# Users also install the CLI with go install at a version, which takes the module from a proxy,
+# refuses a go.mod with replace or exclude directives and reads the version from the build
+# information. The module of the checkout is served at the candidate version by a temporary proxy and
+# installed so, with a module cache of its own, which must not keep this copy as the release; its
+# output must be that of the release build. go install cannot write a binary for another platform
+# into GOBIN, so a run for another platform leaves this out.
+if [ "$(go env GOOS)/$(go env GOARCH)" = "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" ]; then
+	echo "Installing volcago $candidate with go install from a temporary module proxy"
+	mkdir "$tmp/src" "$tmp/installed"
+	git archive HEAD | tar -x -C "$tmp/src"
+	"$tmp/tools/modproxy$exe" "$tmp/proxy" "$root_modpath" "$candidate" "$tmp/src"
+	proxy="file://$tmp/proxy" gobin="$tmp/installed" modcache="$tmp/modcache"
+	if command -v cygpath >/dev/null; then
+		proxy="file:///$(cygpath -m "$tmp/proxy")" gobin="$(cygpath -w "$gobin")" modcache="$(cygpath -w "$modcache")"
+	fi
+	GOBIN="$gobin" GOMODCACHE="$modcache" GOFLAGS=-modcacherw GONOSUMDB="$root_modpath" \
+		GOPROXY="$proxy,$(go env GOPROXY)" go install "$root_modpath/cmd/volcago@$candidate"
+	cp "$tmp/current/mockgen$exe" "$tmp/installed/"
+	generate HEAD-all HEAD installed
+	for m in "${modules[@]}"; do
+		# go.mod and go.sum are inputs, which the compilation above can have updated.
+		if ! diff -r -x go.mod -x go.sum "$tmp/HEAD-all/current/$m" "$tmp/HEAD-all/installed/$m"; then
+			echo "volcago $candidate installed with go install generates the fixtures of HEAD in $m differently" >&2
+			exit 1
+		fi
+	done
+else
+	echo "go install is not checked for another platform than that of the host"
+fi
 
 if [ "$status" -eq 0 ] && [ "${#releases[@]}" -gt 0 ]; then
 	echo "The generated API is compatible with ${releases[*]}"
