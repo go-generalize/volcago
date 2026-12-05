@@ -109,6 +109,59 @@ go build -o "$tmp/current/volcago$exe" ./cmd/volcago
 install_mockgen "$tmp/current" "$(cat Makefile)"
 mkdir "$tmp/tools"
 build_tool "$tmp/tools/apidiff$exe" golang.org/x/exp "$apidiff_version" golang.org/x/exp/cmd/apidiff
+# typelist prints, for the packages given, each exported type with "alias" or "defined", and the
+# exported fields of the struct under each, in order. It uses go/packages from the x/tools that the
+# pinned x/exp requires, so it needs no other module.
+mkdir "$tmp/typelist"
+(
+	cd "$tmp/typelist"
+	printf 'module typelist\n' >go.mod
+	cat >main.go <<'GO'
+package main
+
+import (
+	"fmt"
+	"go/types"
+	"os"
+
+	"golang.org/x/tools/go/packages"
+)
+
+func main() {
+	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedTypes}, os.Args[1:]...)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if packages.PrintErrors(pkgs) > 0 {
+		os.Exit(1)
+	}
+	for _, pkg := range pkgs {
+		scope := pkg.Types.Scope()
+		for _, name := range scope.Names() {
+			obj, ok := scope.Lookup(name).(*types.TypeName)
+			if !ok || !obj.Exported() {
+				continue
+			}
+			kind := "defined"
+			if obj.IsAlias() {
+				kind = "alias"
+			}
+			fmt.Println("type", name, kind)
+			if st, ok := types.Unalias(obj.Type()).Underlying().(*types.Struct); ok {
+				for i := range st.NumFields() {
+					if f := st.Field(i); f.Exported() {
+						fmt.Println("field", name, f.Name())
+					}
+				}
+			}
+		}
+	}
+}
+GO
+	GOFLAGS=-mod=mod go get "golang.org/x/exp@$apidiff_version"
+	GOFLAGS=-mod=mod go build -o "$tmp/tools/typelist$exe" .
+)
 
 # apidiff_breaking runs apidiff with the arguments and prints the incompatible changes, and also the
 # changes it calls compatible other than additions: a named type changed from int to int64 breaks a
@@ -120,48 +173,19 @@ apidiff_breaking() {
 		section == 1 || (section == 2 && !/: added$/) { print }'
 }
 
-# doc_listing PKG prints, from go doc, "type NAME KIND" for each exported type of PKG, KIND being alias
-# or defined, and "field TYPE NAME" for each exported field of its structs, in declaration order.
-doc_listing() {
-	go doc -all "$1" | awk '
-		/^type / {
-			n = $2
-			sub(/\[.*/, "", n)
-			print "type", n, (index($0, " = ") ? "alias" : "defined")
-			instruct = ($0 ~ / struct \{$/)
-			next
-		}
-		instruct && /^}/ { instruct = 0; next }
-		instruct && /^\t\*?[A-Za-z_]/ {
-			line = substr($0, 2)
-			if (match(line, /^[A-Za-z_][A-Za-z0-9_]*(, [A-Za-z_][A-Za-z0-9_]*)*/) &&
-				substr(line, RLENGTH + 1, 1) == " " && substr(line, RLENGTH + 2, 1) != "`") {
-				k = split(substr(line, 1, RLENGTH), names, ", ")
-				for (i = 1; i <= k; i++) print "field", n, names[i]
-			} else {
-				# An embedded field, named after its type.
-				e = line
-				sub(/[ \t].*/, "", e)
-				sub(/^\*/, "", e)
-				sub(/\[.*/, "", e)
-				sub(/.*\./, "", e)
-				print "field", n, e
-			}
-		}'
-}
-
 # doc_changes OLD NEW PKG compares PKG in the directory OLD with PKG in the directory NEW for what
 # apidiff does not report: a defined type that became an alias, which breaks a type switch with a
 # case for the alias and one for its target, and exported struct fields in another order, which
-# breaks an assignment to or from a struct type literal.
+# breaks an assignment to or from a struct type literal. The fields are those of the struct under
+# each type, however it is declared.
 doc_changes() {
 	local old new
-	if ! old="$(cd "$1" && doc_listing "$3")"; then
-		echo "go doc cannot show $3 in $1" >&2
+	if ! old="$(cd "$1" && "$tmp/tools/typelist$exe" "$3")"; then
+		echo "cannot list the types of $3 in $1" >&2
 		return 1
 	fi
-	if ! new="$(cd "$2" && doc_listing "$3")"; then
-		echo "go doc cannot show $3 in $2" >&2
+	if ! new="$(cd "$2" && "$tmp/tools/typelist$exe" "$3")"; then
+		echo "cannot list the types of $3 in $2" >&2
 		return 1
 	fi
 	awk -v p="$3" '
