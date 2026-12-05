@@ -40,6 +40,25 @@ cd "$root"
 export GOWORK=off GOFLAGS=-mod=readonly GOPACKAGESDRIVER=off
 # The release builds volcago with cgo off, so the generators here are built the same way.
 export CGO_ENABLED=0
+# GOOS and GOARCH from the environment select the platform of the generators, 386 for example; the
+# comparisons of the root module set their own and restore these.
+orig_goos="${GOOS-}" orig_goarch="${GOARCH-}"
+# The executables end with .exe on Windows.
+exe="$(go env GOEXE)"
+
+# build_tool OUT MODULE VERSION PACKAGE builds PACKAGE of MODULE at VERSION into the file OUT, for
+# the platform of the generators. go install refuses to put a binary for another architecture into
+# GOBIN, so a temporary module requires MODULE, which selects the same versions of the dependencies.
+build_tool() {
+	local dir
+	dir="$(mktemp -d "$tmp/build.XXXXXX")"
+	(
+		cd "$dir"
+		printf 'module build\n' >go.mod
+		GOFLAGS=-mod=mod go get "$2@$3"
+		GOFLAGS=-mod=mod go build -o "$1" "$4"
+	)
+}
 
 if [ "$#" -gt 0 ]; then
 	releases=("$@")
@@ -80,13 +99,15 @@ install_mockgen() {
 		echo "no MOCKGEN_VERSION in the Makefile" >&2
 		exit 1
 	fi
-	GOBIN="$1" go install "go.uber.org/mock/mockgen@$version"
+	build_tool "$1/mockgen$exe" go.uber.org/mock "$version" go.uber.org/mock/mockgen
 }
 
+echo "The generators run for $(go env GOOS)/$(go env GOARCH)"
 mkdir "$tmp/current"
-go build -o "$tmp/current/volcago" ./cmd/volcago
+go build -o "$tmp/current/volcago$exe" ./cmd/volcago
 install_mockgen "$tmp/current" "$(cat Makefile)"
-GOBIN="$tmp/tools" go install "golang.org/x/exp/cmd/apidiff@$apidiff_version"
+mkdir "$tmp/tools"
+build_tool "$tmp/tools/apidiff$exe" golang.org/x/exp "$apidiff_version" golang.org/x/exp/cmd/apidiff
 
 # requirements prints the requirements of the go.mod in the current directory, one "path version"
 # per line.
@@ -199,7 +220,7 @@ generate() {
 		git archive "refs/tags/$version" "${modules[@]}" | tar -x -C "$tmp/release-modules"
 	fi
 	mkdir "$dir/bin"
-	cp "$tmp/$side/volcago" "$tmp/$side/mockgen" "$dir/bin/"
+	cp "$tmp/$side/volcago$exe" "$tmp/$side/mockgen$exe" "$dir/bin/"
 	for m in "${modules[@]}"; do
 		(
 			cd "$dir/$m"
@@ -303,7 +324,8 @@ compare() {
 	local name="$1" ref="$2" version="$3" skip_from="${4:-}"
 	echo "Comparing the generated API with volcago $version, fixtures of $name"
 	mkdir "$tmp/released"
-	GOBIN="$tmp/released" go install "github.com/go-generalize/volcago/cmd/volcago@$version"
+	build_tool "$tmp/released/volcago$exe" github.com/go-generalize/volcago "$version" \
+		github.com/go-generalize/volcago/cmd/volcago
 	install_mockgen "$tmp/released" "$(git show "refs/tags/$version:Makefile")"
 	generate "$name" "$ref" released "$skip_from"
 	generate "$name" "$ref" current "$skip_from"
@@ -323,8 +345,8 @@ compare() {
 		elif [ -n "$released_pkgs" ]; then
 			modpath="$(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod go list -m)"
 			export_file="$tmp/$name/$(echo "$m" | tr / _).export"
-			(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff" -m -allow-internal -w "$export_file" "$modpath")
-			diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff" -m -allow-internal -incompatible "$export_file" "$modpath")"
+			(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff$exe" -m -allow-internal -w "$export_file" "$modpath")
+			diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff$exe" -m -allow-internal -incompatible "$export_file" "$modpath")"
 			report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d')"
 		fi
 		# ./... leaves out directories such as testdata, where a mock can still be generated and
@@ -347,8 +369,8 @@ compare() {
 				report="$(printf '%s\n%s' "$report" "- package $pkg: name changed from $old_name to $new_name" | sed '/^$/d')"
 			fi
 			export_file="$tmp/$name/$(printf '%s' "$m/$rel" | tr / _).export"
-			(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff" -allow-internal -w "$export_file" "$pkg")
-			diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff" -allow-internal -incompatible "$export_file" "$pkg" |
+			(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff$exe" -allow-internal -w "$export_file" "$pkg")
+			diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff$exe" -allow-internal -incompatible "$export_file" "$pkg" |
 				sed "s|^- |- $pkg.|")"
 			report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d')"
 		done < <(cd "$tmp/$name/released/$m" && generated_dirs)
@@ -397,11 +419,10 @@ compare_root() {
 				continue
 			fi
 			export_file="$tmp/root-$version-${platform//\//-}-$(printf '%s' "$pkg" | tr / _).export"
-			(cd "$dir" && "$tmp/tools/apidiff" -w "$export_file" "$pkg")
-			diff="$diff"$'\n'"$("$tmp/tools/apidiff" -incompatible "$export_file" "$pkg" | sed "s|^- |- $pkg.|")"
+			(cd "$dir" && "$tmp/tools/apidiff$exe" -w "$export_file" "$pkg")
+			diff="$diff"$'\n'"$("$tmp/tools/apidiff$exe" -incompatible "$export_file" "$pkg" | sed "s|^- |- $pkg.|")"
 		done < <(printf '%s\n' "$released_pkgs")
-		unset GOOS GOARCH
-		export CGO_ENABLED=0
+		restore_platform
 		report="$(printf '%s\n%s\n%s' "$report" "$names" "$diff" | sed '/^$/d')"
 		report="$(printf '%s\n' "$report" | sed "/^(/!s|^\(.\)|($target, cgo ${platform##*/}) \1|")"
 	done
@@ -412,9 +433,20 @@ compare_root() {
 	fi
 }
 
+# restore_platform sets GOOS, GOARCH and CGO_ENABLED back to those of the generators.
+restore_platform() {
+	if [ -n "$orig_goos" ]; then export GOOS="$orig_goos"; else unset GOOS; fi
+	if [ -n "$orig_goarch" ]; then export GOARCH="$orig_goarch"; else unset GOARCH; fi
+	export CGO_ENABLED=0
+}
+
 status=0
 for v in "${releases[@]}"; do
-	compare_root "$v"
+	# The root module is compared for every platform in each run; API_COMPAT_ROOT=0 leaves it out
+	# of a run for another platform of the generators.
+	if [ "${API_COMPAT_ROOT:-1}" != 0 ]; then
+		compare_root "$v"
+	fi
 	compare "$v" "refs/tags/$v" "$v"
 done
 # The fixtures of HEAD cover the cases added since the last release. They run with that release.

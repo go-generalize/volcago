@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Regenerates the samples in place with the volcago CLI, built for each GOARCH given (the host's by
 # default) with cgo off as the release builds it, and fails if the committed files do not come out
-# the same. TestGolden renders without the CLI; this runs the binary that users get.
+# the same. TestGolden renders without the CLI; this runs the binary that users get, and loads the
+# models for its architecture.
 #
 # It changes the working tree: run it in a disposable checkout, such as a CI job. The mocks of
 # examples are ignored by git, so check them separately, with TestGolden -require-mocks.
@@ -21,8 +22,10 @@ if [ "$#" -eq 0 ]; then
 	set -- "$(go env GOARCH)"
 fi
 for arch in "$@"; do
+	# The whole run is for the architecture: volcago loads the models for it, as it would there.
+	export GOARCH="$arch"
 	echo "Regenerating the samples with volcago for $(go env GOOS)/$arch"
-	GOARCH="$arch" go build -buildvcs=false -o "bin/volcago$(go env GOEXE)" ./cmd/volcago
+	go build -buildvcs=false -o "bin/volcago$(go env GOEXE)" ./cmd/volcago
 	for m in examples generator/testfiles; do
 		(
 			cd "$m"
