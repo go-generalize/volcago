@@ -262,3 +262,7 @@ jobs:
           scripts/api_compat.sh
           # The generators again for 386; the root module was compared for every platform above.
           API_COMPAT_ROOT=0 GOARCH=386 scripts/api_compat.sh
+
+  api-compat-release:
+    # The check that a release runs, on every platform of the release, so that it works when needed.
+    uses: ./.github/workflows/api-compat-release.yml

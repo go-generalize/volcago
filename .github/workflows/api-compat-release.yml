@@ -1,15 +1,17 @@
 name: api-compat-release
 
 # The CLI passes its version to the templates. This checks the generated API with the CLI built as
-# the given version, on each platform of the release whose CLI the runners can execute. Run it on the
-# commit to release, with the version, before pushing the tag: a pushed tag can be fetched as a Go
-# module at once. The release workflow runs it again before publishing the binaries.
+# the given version, on each platform that the release builds the CLI for. Run it on the commit to
+# release, with the version, before pushing the tag: a pushed tag can be fetched as a Go module at
+# once. The release workflow runs it again before publishing the binaries, and the Go workflow runs
+# it on every change without a version, which makes it the minor version after the last release.
 on:
   workflow_call:
     inputs:
       version:
-        required: true
+        required: false
         type: string
+        default: ""
   workflow_dispatch:
     inputs:
       version:
@@ -25,14 +27,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The runners cannot execute the arm64 builds for Linux and Windows or the amd64 build for
-        # macOS. The root module is compared for every platform in one run.
+        # Every platform that the release builds the CLI for, on a runner that executes it natively.
+        # The root module is compared for every platform in one run.
         include:
           - { os: ubuntu-latest, goarch: amd64, root: "1" }
           - { os: ubuntu-latest, goarch: "386", root: "0" }
+          - { os: ubuntu-24.04-arm, goarch: arm64, root: "0" }
           - { os: windows-latest, goarch: amd64, root: "0" }
           - { os: windows-latest, goarch: "386", root: "0" }
+          - { os: windows-11-arm, goarch: arm64, root: "0" }
           - { os: macos-latest, goarch: arm64, root: "0" }
+          - { os: macos-15-intel, goarch: amd64, root: "0" }
 
     runs-on: ${{ matrix.os }}
 
