@@ -24,7 +24,8 @@ bootstrap_golangci_lint:
 .PHONY: test
 test:
 	go test ./... -v $(TEST_OPT)
-	for m in $(SUB_MODULES); do (cd $$m && go test ./... -v $(TEST_OPT)) || exit 1; done
+	@# A fixture module can be left without packages.
+	for m in $(SUB_MODULES); do (cd $$m && pkgs="$$(go list ./...)" && { [ -z "$$pkgs" ] || go test ./... -v $(TEST_OPT); }) || exit 1; done
 
 .PHONY: code_clean
 code_clean:
