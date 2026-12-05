@@ -6,7 +6,31 @@ on:
     - "v[0-9]+.[0-9]+.[0-9]+"
 
 jobs:
+  api-compat:
+    # The CLI passes its version to the templates, so the generated API is checked with the version
+    # being released before anything is published.
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          # scripts/api_compat.sh generates the fixtures of the release tags.
+          fetch-depth: 0
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - name: Check the generated API against the releases
+        env:
+          API_COMPAT_VERSION: ${{ github.ref_name }}
+        run: scripts/api_compat.sh
+
   goreleaser:
+    needs: api-compat
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
