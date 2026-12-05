@@ -21,6 +21,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      # For scripts/publish_release.sh, of the commit of the tag.
+      - uses: actions/checkout@v7
+
       - uses: actions/download-artifact@v8
         with:
           artifact-ids: ${{ needs.api-compat.outputs.artifact }}
@@ -82,6 +85,7 @@ jobs:
             echo "$TAG points to ${tagged:-nothing}, not to $COMMIT, which was built and checked" >&2
             exit 1
           fi
+          # gh release create deletes a release whose publication it takes for failed, even when
+          # GitHub published it; this script can be run again instead.
           read -ra files <<<"$FILES"
-          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file dist/CHANGELOG.md \
-            "${files[@]/#/dist/}"
+          scripts/publish_release.sh "$TAG" dist "${files[@]}"
