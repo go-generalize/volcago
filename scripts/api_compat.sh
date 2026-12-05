@@ -295,7 +295,7 @@ compare() {
 # internal cannot be imported by other modules.
 compare_root() {
 	local version="$1" dir="$tmp/root-$1" released_pkgs current_pkgs report names diff platform pkg \
-		pkgname export_file
+		pkgname export_file target
 	mkdir "$dir"
 	git archive "refs/tags/$version" | tar -x -C "$dir"
 	if [ "$(cd "$dir" && go list -m)" != "$(go list -m)" ]; then
@@ -304,11 +304,12 @@ compare_root() {
 		return
 	fi
 	report=""
-	# The API can differ by platform, through build constraints. These are the platforms that the
-	# release builds the CLI for, the defaults of GoReleaser, with cgo off as in the release.
-	for platform in linux/386 linux/amd64 linux/arm64 windows/386 windows/amd64 windows/arm64 \
-		darwin/amd64 darwin/arm64; do
-		export GOOS="${platform%/*}" GOARCH="${platform#*/}"
+	# The API can differ by platform and by cgo, through build constraints. These are the platforms
+	# that the release builds the CLI for, the defaults of GoReleaser. Library users can build with
+	# cgo on or off; the root module has no cgo code, so no C compiler is needed to load it.
+	for platform in {linux/386,linux/amd64,linux/arm64,windows/386,windows/amd64,windows/arm64,darwin/amd64,darwin/arm64}/{0,1}; do
+		target="${platform%/*}"
+		export GOOS="${target%/*}" GOARCH="${target#*/}" CGO_ENABLED="${platform##*/}"
 		released_pkgs="$(cd "$dir" && go list -f '{{.ImportPath}} {{.Name}}' ./...)"
 		current_pkgs="$(go list -f '{{.ImportPath}} {{.Name}}' ./...)"
 		names="$(awk 'NR == FNR { name[$1] = $2; next }
@@ -325,13 +326,14 @@ compare_root() {
 				diff="$diff"$'\n'"- package $pkg: removed"
 				continue
 			fi
-			export_file="$tmp/root-$version-${platform/\//-}-$(printf '%s' "$pkg" | tr / _).export"
+			export_file="$tmp/root-$version-${platform//\//-}-$(printf '%s' "$pkg" | tr / _).export"
 			(cd "$dir" && "$tmp/tools/apidiff" -w "$export_file" "$pkg")
 			diff="$diff"$'\n'"$("$tmp/tools/apidiff" -incompatible "$export_file" "$pkg" | sed "s|^- |- $pkg.|")"
 		done < <(printf '%s\n' "$released_pkgs")
 		unset GOOS GOARCH
+		export CGO_ENABLED=0
 		report="$(printf '%s\n%s\n%s' "$report" "$names" "$diff" | sed '/^$/d')"
-		report="$(printf '%s\n' "$report" | sed "/^(/!s|^\(.\)|($platform) \1|")"
+		report="$(printf '%s\n' "$report" | sed "/^(/!s|^\(.\)|($target, cgo ${platform##*/}) \1|")"
 	done
 	if [ -n "$report" ]; then
 		echo "Incompatible changes to the API of the root module since $version:"
