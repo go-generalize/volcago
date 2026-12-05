@@ -928,10 +928,8 @@ compare() {
 	generate "$name" "$ref" released "$skip_from"
 	generate "$name" "$ref" current "$skip_from"
 	rm -r "$tmp/released"
-	if [ -x "$tmp/installed/volcago$exe" ]; then
-		generate "$name" "$ref" installed "$skip_from"
-		compare_installed "$name"
-	fi
+	generate "$name" "$ref" installed "$skip_from"
+	compare_installed "$name"
 
 	for m in "${modules[@]}"; do
 		# apidiff matches the packages by import path and does not compare their names, and it
@@ -1073,27 +1071,42 @@ skipped_release() {
 # information. The module of the checkout is served at the candidate version by a temporary proxy and
 # installed so, with a module cache of its own, which must not keep this copy as the release. It
 # generates every set of fixtures below too, and must write what the release build writes. go install
-# cannot write a binary for another platform into GOBIN, so a run for another platform leaves this out.
-if [ "$(go env GOOS)/$(go env GOARCH)" = "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" ]; then
-	echo "Installing volcago $candidate with go install from a temporary module proxy"
-	mkdir "$tmp/src" "$tmp/installed"
-	git archive HEAD | tar -x -C "$tmp/src"
-	"$tmp/tools/modproxy$exe" "$tmp/proxy" "$root_modpath" "$candidate" "$tmp/src"
-	proxy="file://$tmp/proxy" gobin="$tmp/installed" modcache="$tmp/modcache"
-	if command -v cygpath >/dev/null; then
-		proxy="file:///$(cygpath -m "$tmp/proxy")" gobin="$(cygpath -w "$gobin")" modcache="$(cygpath -w "$modcache")"
-	fi
-	(
-		# With the cgo default of the host, as users install it; the release is built without cgo.
-		unset CGO_ENABLED
-		echo "go install runs with CGO_ENABLED=$(go env CGO_ENABLED)"
-		GOBIN="$gobin" GOMODCACHE="$modcache" GOFLAGS=-modcacherw GONOSUMDB="$root_modpath" \
-			GOPROXY="$proxy,$(go env GOPROXY)" go install "$root_modpath/cmd/volcago@$candidate"
-	)
-	cp "$tmp/current/mockgen$exe" "$tmp/installed/"
-else
-	echo "go install is not checked for another platform than that of the host"
+# refuses to write a binary for another platform into GOBIN; for one, it is installed into
+# GOPATH/bin/GOOS_GOARCH of a temporary GOPATH, as with an empty GOBIN.
+echo "Installing volcago $candidate with go install from a temporary module proxy"
+mkdir "$tmp/src" "$tmp/installed" "$tmp/gopath"
+git archive HEAD | tar -x -C "$tmp/src"
+"$tmp/tools/modproxy$exe" "$tmp/proxy" "$root_modpath" "$candidate" "$tmp/src"
+proxy="file://$tmp/proxy" gobin="$tmp/installed" gopath="$tmp/gopath" modcache="$tmp/modcache"
+if command -v cygpath >/dev/null; then
+	proxy="file:///$(cygpath -m "$tmp/proxy")" gobin="$(cygpath -w "$gobin")"
+	gopath="$(cygpath -w "$gopath")" modcache="$(cygpath -w "$modcache")"
 fi
+# The go command of the toolchain, not a wrapper, which may set GOPATH.
+gocmd="$(go env GOROOT)/bin/go$exe"
+if command -v cygpath >/dev/null; then
+	gocmd="$(cygpath -u "$(go env GOROOT)")/bin/go$exe"
+fi
+cross=
+if [ "$(go env GOOS)/$(go env GOARCH)" != "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" ]; then
+	cross="$tmp/gopath/bin/$(go env GOOS)_$(go env GOARCH)"
+	gobin=
+fi
+(
+	# With the cgo default of the host, as users install it; the release is built without cgo.
+	unset CGO_ENABLED
+	echo "go install runs with CGO_ENABLED=$(go env CGO_ENABLED)"
+	GOBIN="$gobin" GOPATH="$gopath" GOMODCACHE="$modcache" GOFLAGS=-modcacherw GONOSUMDB="$root_modpath" \
+		GOPROXY="$proxy,$(go env GOPROXY)" "$gocmd" install "$root_modpath/cmd/volcago@$candidate"
+)
+if [ -n "$cross" ]; then
+	cp "$cross/volcago$exe" "$tmp/installed/"
+fi
+if [ ! -x "$tmp/installed/volcago$exe" ]; then
+	echo "go install did not install volcago $candidate" >&2
+	exit 1
+fi
+cp "$tmp/current/mockgen$exe" "$tmp/installed/"
 
 # compare_installed NAME fails unless the CLI installed with go install generated the fixtures of NAME
 # as the release build did.
@@ -1160,10 +1173,8 @@ for m in "${modules[@]}"; do
 	)
 done
 
-if [ -x "$tmp/installed/volcago$exe" ]; then
-	generate HEAD-all HEAD installed
-	compare_installed HEAD-all
-fi
+generate HEAD-all HEAD installed
+compare_installed HEAD-all
 
 if [ "$status" -eq 0 ] && [ "${#releases[@]}" -gt 0 ]; then
 	echo "The generated API is compatible with ${releases[*]}"
