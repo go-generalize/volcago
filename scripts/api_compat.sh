@@ -19,6 +19,11 @@
 # Usage: scripts/api_compat.sh [version...]
 #   Without arguments, every earlier release of that major version is compared, for v1 from v1.13.1
 #   on.
+# Environment:
+#   API_COMPAT_VERSION        the version to be released; else the minor version after the last release
+#   API_COMPAT_CLI            the release build of the CLI for this platform; else a stand-in is built
+#   API_COMPAT_PRINT_VERSION  1 prints the version to be released and stops
+#   API_COMPAT_ROOT           0 leaves out the comparison of the root module
 set -euo pipefail
 unset CDPATH TAR_OPTIONS
 # awk compares the strings as bytes.
@@ -148,7 +153,7 @@ else
 			echo "no v1 release from $first_release on to compare with" >&2
 			exit 1
 		fi
-		echo "No earlier $major release: the fixtures of HEAD are only generated"
+		echo "No earlier $major release: the fixtures of HEAD are only generated" >&2
 	fi
 fi
 if [ -z "$candidate" ]; then
@@ -157,6 +162,11 @@ if [ -z "$candidate" ]; then
 	else
 		candidate="$major.0.0"
 	fi
+fi
+# The release workflow builds the release with this version.
+if [ "${API_COMPAT_PRINT_VERSION:-}" = 1 ]; then
+	printf '%s\n' "$candidate"
+	exit 0
 fi
 for v in ${releases[@]+"${releases[@]}"}; do
 	if ! git rev-parse -q --verify "refs/tags/$v^{commit}" >/dev/null; then
@@ -188,8 +198,25 @@ mkdir "$tmp/current"
 release_ldflags() {
 	printf '%s' "-s -w -X main.AppVersion=$1"
 }
-echo "The CLI of the checkout is built as $candidate"
-go build -buildvcs=false -ldflags "$(release_ldflags "$candidate")" -o "$tmp/current/volcago$exe" ./cmd/volcago
+if [ -n "${API_COMPAT_CLI:-}" ]; then
+	# The release workflow checks the CLI that GoReleaser built for this platform, which it publishes.
+	echo "The CLI of the checkout is $API_COMPAT_CLI"
+	cp -- "$API_COMPAT_CLI" "$tmp/current/volcago$exe"
+	got="$("$tmp/current/volcago$exe" -v)"
+	if [ "$got" != "Firestore Model Generator: $candidate" ]; then
+		echo "$API_COMPAT_CLI is not volcago $candidate: $got" >&2
+		exit 1
+	fi
+	got="$(go version -m "$tmp/current/volcago$exe" | awk '$1 == "build" && ($2 ~ /^GOOS=/ || $2 ~ /^GOARCH=/) { print $2 }' | sort | tr '\n' ' ')"
+	if [ "$got" != "GOARCH=$(go env GOARCH) GOOS=$(go env GOOS) " ]; then
+		echo "$API_COMPAT_CLI is not built for $(go env GOOS)/$(go env GOARCH): $got" >&2
+		exit 1
+	fi
+else
+	# A stand-in for the release build.
+	echo "The CLI of the checkout is built as $candidate"
+	go build -buildvcs=false -ldflags "$(release_ldflags "$candidate")" -o "$tmp/current/volcago$exe" ./cmd/volcago
+fi
 install_mockgen "$tmp/current" "$(cat Makefile)"
 mkdir "$tmp/tools"
 build_tool "$tmp/tools/apidiff$exe" golang.org/x/exp "$apidiff_version" golang.org/x/exp/cmd/apidiff
