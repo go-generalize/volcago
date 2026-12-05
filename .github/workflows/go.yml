@@ -147,7 +147,8 @@ jobs:
 
       - name: Compare the committed samples with the generator output
         run: |
-          go test ./generator -run '^TestGolden$' -count=1 -v -require-mocks | tee "$RUNNER_TEMP/golden.log"
+          go test ./generator -run '^TestGolden$' -count=1 -v -require-mocks -mocks-file "$RUNNER_TEMP/mocks.txt" |
+            tee "$RUNNER_TEMP/golden.log"
           grep -q '^--- PASS: TestGolden ' "$RUNNER_TEMP/golden.log"
 
       - name: Run the tests without the emulator
@@ -181,6 +182,14 @@ jobs:
           done
           git status --porcelain
           test -z "$(git status --porcelain)"
+          # The mocks in examples are ignored by git, so each mock that TestGolden listed must exist.
+          test -s "$RUNNER_TEMP/mocks.txt"
+          while IFS= read -r f; do
+            if [ ! -f "$(cygpath -u "$f")" ]; then
+              echo "missing mock: $f"
+              exit 1
+            fi
+          done <"$RUNNER_TEMP/mocks.txt"
 
   api-compat:
     # The Go API of the root module (generator, pkg) and the generated API must stay compatible
