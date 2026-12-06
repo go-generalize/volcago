@@ -801,7 +801,13 @@ func satisfies(v, iface types.Type, g bool) bool {
 	if err != nil {
 		return false
 	}
-	return generic(v) || types.Implements(v, inst.Underlying().(*types.Interface))
+	// Of a generic type, or a pointer to one, the methods were matched above; types.Implements
+	// would compare them with those of the uninstantiated type.
+	base := v
+	if p, ok := v.(*types.Pointer); ok {
+		base = p.Elem()
+	}
+	return generic(base) || types.Implements(v, inst.Underlying().(*types.Interface))
 }
 
 // tvar is a type variable of a unification: a type parameter of the interface, or one of the type by
