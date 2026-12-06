@@ -221,10 +221,15 @@ else
 	# No lower release may have been tagged, moved or published since the files were checked. A
 	# draft that is not marked below is never published by another run.
 	if [ -n "${RELEASE_REPO:-}" ]; then
-		got="$("$(dirname "$0")/release_tags.sh" "$RELEASE_REPO" "$tag" lower | paste -sd ' ' -)"
+		# The draft was created by this run and not marked for publication: when the tags cannot be
+		# read or changed, it is retired before the run stops, so that it holds back no other release.
+		if ! got="$("$(dirname "$0")/release_tags.sh" "$RELEASE_REPO" "$tag" lower | paste -sd ' ' -)"; then
+			gh api --method PATCH "repos/$GH_REPO/releases/$id" -f name="$retired" >/dev/null
+			gh api --method DELETE "repos/$GH_REPO/releases/$id"
+			echo "The release tags could not be read; rerun the failed jobs of this run" >&2
+			exit 1
+		fi
 		if [ "$got" != "$TAGS" ]; then
-			# The draft was created by this run and not marked for publication: it is retired, so that
-			# it stops no other release.
 			gh api --method PATCH "repos/$GH_REPO/releases/$id" -f name="$retired" >/dev/null
 			gh api --method DELETE "repos/$GH_REPO/releases/$id"
 			echo "The release tags changed since the checks; run the release workflow again" >&2
