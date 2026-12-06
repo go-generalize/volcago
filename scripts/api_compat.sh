@@ -260,8 +260,9 @@ release_published() {
 }
 
 # unreleased VERSION prints what scripts/api_compat_unreleased.txt lists for VERSION, build or skip,
-# or nothing, and fails when the line names another commit than that of the tag or another action,
-# or when VERSION has a release.
+# or nothing, and fails when the line names another commit than that of the tag or another action.
+# A release published after a later tag was pushed keeps the action listed at that tag, which cannot
+# change: its CLI is built from the commit that the release was built from.
 unreleased() {
 	local line
 	line="$(tr -d '\r' <"$root/scripts/api_compat_unreleased.txt" | awk -v v="$1" '$1 == v { print $2, $3 }')"
@@ -277,8 +278,7 @@ unreleased() {
 		exit 1
 	fi
 	if release_published "$1"; then
-		echo "scripts/api_compat_unreleased.txt lists $1, which has a release" >&2
-		exit 1
+		echo "scripts/api_compat_unreleased.txt lists $1, which has a release since; its listed action applies" >&2
 	fi
 	echo "${line#* }"
 }

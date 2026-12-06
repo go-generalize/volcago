@@ -6,4 +6,5 @@
 #          example because it does not build; the API of the root module is still compared
 # For example:
 #   v1.14.0 0123456789abcdef0123456789abcdef01234567 build
-# A tag with a release cannot be listed.
+# A release published later keeps the action listed here, since a tag pushed meanwhile cannot change
+# this file.
