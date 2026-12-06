@@ -93,23 +93,24 @@ jobs:
             echo "$TAG points to ${tagged:-nothing}, not to $COMMIT, which was built and checked" >&2
             exit 1
           fi
-          # No earlier release may have been tagged, moved or published since the checks chose their
-          # baselines.
-          list="$(scripts/release_tags.sh "https://github.com/$GH_REPO" "$VERSION")"
-          got="$(paste -sd ' ' - <<<"$list")"
-          if [ "$got" != "$TAGS" ]; then
-            echo "The release tags changed since the checks; run the release workflow again" >&2
-            exit 1
-          fi
           # A draft of another release of the major can still be published by a request whose
           # outcome its run did not learn, after this release was checked without it: it has to be
-          # published by a rerun of its run, or deleted, first.
+          # published by a rerun of its run, or deleted, first. The drafts are read before the release
+          # tags: a draft published between the two reads then shows in the tags.
           major="${VERSION%%.*}"
           drafts="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft) | .tag_name')"
           others="$(awk -v m="$major" -v t="$TAG" '$0 ~ ("^" m "\\.[0-9]+\\.[0-9]+$") && $0 != t' <<<"$drafts")"
           if [ -n "$others" ]; then
             echo "Draft releases of the major version are pending: $(paste -sd ' ' - <<<"$others")" >&2
             echo "Publish them by rerunning the failed jobs of their runs, or delete them, first" >&2
+            exit 1
+          fi
+          # No earlier release may have been tagged, moved or published since the checks chose their
+          # baselines.
+          list="$(scripts/release_tags.sh "https://github.com/$GH_REPO" "$VERSION")"
+          got="$(paste -sd ' ' - <<<"$list")"
+          if [ "$got" != "$TAGS" ]; then
+            echo "The release tags changed since the checks; run the release workflow again" >&2
             exit 1
           fi
           # gh release create deletes a release whose publication it takes for failed, even when
