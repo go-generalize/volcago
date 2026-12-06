@@ -18,9 +18,10 @@ jobs:
     # Publishes the archives that api-compat built with GoReleaser and checked, not a new build.
     needs: api-compat
     runs-on: ubuntu-latest
-    # One publisher per tag at a time; scripts/publish_release.sh can be run again after one.
+    # One publisher at a time, for any version: a release published meanwhile would change the
+    # baselines of another. scripts/publish_release.sh can be run again after one.
     concurrency:
-      group: publish-${{ github.ref }}
+      group: publish-release
       cancel-in-progress: false
     permissions:
       contents: write
@@ -90,8 +91,10 @@ jobs:
             echo "$TAG points to ${tagged:-nothing}, not to $COMMIT, which was built and checked" >&2
             exit 1
           fi
-          # No earlier release may have been tagged since the checks chose their baselines.
-          got="$(scripts/release_tags.sh "https://github.com/$GH_REPO" "$VERSION" | paste -sd ' ' -)"
+          # No earlier release may have been tagged, moved or published since the checks chose their
+          # baselines.
+          list="$(scripts/release_tags.sh "https://github.com/$GH_REPO" "$VERSION")"
+          got="$(paste -sd ' ' - <<<"$list")"
           if [ "$got" != "$TAGS" ]; then
             echo "The release tags changed since the checks; run the release workflow again" >&2
             exit 1

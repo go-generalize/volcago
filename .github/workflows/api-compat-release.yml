@@ -64,14 +64,17 @@ jobs:
         id: version
         env:
           API_COMPAT_VERSION: ${{ inputs.version }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           version="$(API_COMPAT_PRINT_VERSION=1 scripts/api_compat.sh)"
-          # tags: the earlier releases this run checks with; the checks and the publication require
-          # the same, so a release tagged meanwhile is not left unchecked.
+          # tags: the earlier releases this run checks with, and whether they are published; the
+          # checks and the publication require the same, so none changes unchecked meanwhile.
+          tags="$(scripts/release_tags.sh . "$version")"
           {
             echo "version=$version"
             echo "commit=$(git rev-parse HEAD)"
-            echo "tags=$(scripts/release_tags.sh . "$version" | paste -sd ' ' -)"
+            echo "tags=$(paste -sd ' ' - <<<"$tags")"
           } >>"$GITHUB_OUTPUT"
 
       - name: Build the release
@@ -147,8 +150,11 @@ jobs:
         env:
           VERSION: ${{ needs.build.outputs.version }}
           TAGS: ${{ needs.build.outputs.tags }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          got="$(scripts/release_tags.sh . "$VERSION" | paste -sd ' ' -)"
+          list="$(scripts/release_tags.sh . "$VERSION")"
+          got="$(paste -sd ' ' - <<<"$list")"
           if [ "$got" != "$TAGS" ]; then
             echo "The release tags changed since the build; run the workflow again" >&2
             diff <(tr ' ' '\n' <<<"$TAGS") <(tr ' ' '\n' <<<"$got") >&2 || true
@@ -192,8 +198,11 @@ jobs:
         env:
           VERSION: ${{ needs.build.outputs.version }}
           TAGS: ${{ needs.build.outputs.tags }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          got="$(scripts/release_tags.sh . "$VERSION" | paste -sd ' ' -)"
+          list="$(scripts/release_tags.sh . "$VERSION")"
+          got="$(paste -sd ' ' - <<<"$list")"
           if [ "$got" != "$TAGS" ]; then
             echo "The release tags changed since the build; run the workflow again" >&2
             diff <(tr ' ' '\n' <<<"$TAGS") <(tr ' ' '\n' <<<"$got") >&2 || true
