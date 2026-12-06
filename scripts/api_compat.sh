@@ -664,7 +664,8 @@ func main() {
 		// reaches: callers use their methods and fields on the values they get, while apidiff and the
 		// records above name them only.
 		r := reach{pkg: pkg.Types, seen: map[string]bool{}, found: map[string]*types.TypeName{},
-			instances: map[string]*types.Named{}, local: map[string]*types.TypeName{}}
+			instances: map[string]*types.Named{}, local: map[string]*types.TypeName{},
+			anon: map[string]*types.Interface{}}
 		for _, name := range scope.Names() {
 			if obj := scope.Lookup(name); obj.Exported() {
 				r.visit(obj.Type())
@@ -674,7 +675,8 @@ func main() {
 		// exported function, satisfy each interface of the package with an unexported method that
 		// callers can name or reach, which no other package can implement: the unexported methods
 		// themselves are not listed, so their loss shows here.
-		var concrete, sealed []*types.TypeName
+		var concrete []*types.TypeName
+		var sealed []sealedIface
 		for _, name := range scope.Names() {
 			obj, ok := scope.Lookup(name).(*types.TypeName)
 			if !ok || !obj.Exported() {
@@ -687,7 +689,7 @@ func main() {
 			}
 			for i := range it.NumMethods() {
 				if !it.Method(i).Exported() {
-					sealed = append(sealed, obj)
+					sealed = append(sealed, sealedIface{obj.Name(), obj.Type()})
 					break
 				}
 			}
@@ -708,17 +710,29 @@ func main() {
 			// function, which callers assign other values to.
 			for i := range it.NumMethods() {
 				if !it.Method(i).Exported() {
-					sealed = append(sealed, r.local[name])
+					sealed = append(sealed, sealedIface{name, r.local[name].Type()})
 					break
 				}
 			}
 		}
+		// The interface literals with an unexported method of the package that the API reaches, named
+		// by their encoded text.
+		anons := make([]string, 0, len(r.anon))
+		for key := range r.anon {
+			anons = append(anons, key)
+		}
+		sort.Strings(anons)
+		for _, key := range anons {
+			name := fmt.Sprintf("@%x", key)
+			fmt.Printf("local %s\n", name)
+			sealed = append(sealed, sealedIface{name, r.anon[key]})
+		}
 		for _, t := range concrete {
 			for _, i := range sealed {
-				it := i.Type().Underlying().(*types.Interface)
-				g := generic(t.Type()) || generic(i.Type())
-				if satisfies(types.NewPointer(t.Type()), i.Type(), g) {
-					fmt.Printf("implements %s %s\n", t.Name(), i.Name())
+				it := i.typ.Underlying().(*types.Interface)
+				g := generic(t.Type()) || generic(i.typ)
+				if satisfies(types.NewPointer(t.Type()), i.typ, g) {
+					fmt.Printf("implements %s %s\n", t.Name(), i.name)
 					// Of a generic type or interface, the signatures of the methods that the
 					// interface requires, which the check above leaves out.
 					if g {
@@ -728,11 +742,11 @@ func main() {
 							m := it.Method(k)
 							fmt.Fprintf(&sigs, "%s %s;", m.Id(), canon(ms.Lookup(m.Pkg(), m.Name()).Type()))
 						}
-						fmt.Printf("sealsig %s %s %x\n", t.Name(), i.Name(), sigs.String())
+						fmt.Printf("sealsig %s %s %x\n", t.Name(), i.name, sigs.String())
 					}
 				}
-				if satisfies(t.Type(), i.Type(), g) {
-					fmt.Printf("valueimplements %s %s\n", t.Name(), i.Name())
+				if satisfies(t.Type(), i.typ, g) {
+					fmt.Printf("valueimplements %s %s\n", t.Name(), i.name)
 				}
 			}
 		}
@@ -760,6 +774,12 @@ func main() {
 			}
 		}
 	}
+}
+
+// sealedIface is an interface with an unexported method, and the name it is recorded under.
+type sealedIface struct {
+	name string
+	typ  types.Type
 }
 
 // generic tells whether t is a generic type that is not instantiated, or a generic alias.
@@ -1135,6 +1155,8 @@ type reach struct {
 	instances map[string]*types.Named
 	// The unexported types of pkg, by name.
 	local map[string]*types.TypeName
+	// The interface literals with an unexported method of pkg, by their text.
+	anon map[string]*types.Interface
 }
 
 func internalPath(path string) bool {
@@ -1180,7 +1202,12 @@ func (r *reach) visit(t types.Type) {
 			r.local[obj.Name()] = obj
 			r.found[obj.Pkg().Path()+"."+obj.Name()] = obj
 		}
-		r.visit(u.Underlying())
+		if it, ok := u.Underlying().(*types.Interface); ok {
+			// Named, so not a literal.
+			r.visitMethods(it)
+		} else {
+			r.visit(u.Underlying())
+		}
 		ms := types.NewMethodSet(types.NewPointer(u))
 		for i := range ms.Len() {
 			if ms.At(i).Obj().Exported() {
@@ -1213,9 +1240,21 @@ func (r *reach) visit(t types.Type) {
 		}
 	case *types.Interface:
 		for i := range u.NumMethods() {
-			if m := u.Method(i); m.Exported() {
-				r.visit(m.Type())
+			// Without type parameters, which callers fill in.
+			if m := u.Method(i); !m.Exported() && m.Pkg() == r.pkg && !strings.Contains(expand(u), "$") {
+				r.anon[expand(u)] = u
+				break
 			}
+		}
+		r.visitMethods(u)
+	}
+}
+
+// visitMethods visits the exported methods of an interface.
+func (r *reach) visitMethods(it *types.Interface) {
+	for i := range it.NumMethods() {
+		if m := it.Method(i); m.Exported() {
+			r.visit(m.Type())
 		}
 	}
 }
