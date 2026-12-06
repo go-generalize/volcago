@@ -890,9 +890,9 @@ generate() {
 	if [ -n "$version" ]; then
 		skip_newer_fixtures "$dir" "$version"
 	fi
-	if [ -n "$version" ] && [ ! -d "$tmp/release-modules" ]; then
-		mkdir "$tmp/release-modules"
-		git archive "refs/tags/$version" "${modules[@]}" | tar -x -C "$tmp/release-modules"
+	if [ -n "$version" ] && [ ! -d "$tmp/release-modules/$version" ]; then
+		mkdir -p "$tmp/release-modules/$version"
+		git archive "refs/tags/$version" "${modules[@]}" | tar -x -C "$tmp/release-modules/$version"
 	fi
 	mkdir "$dir/bin"
 	cp "$tmp/$side/volcago$exe" "$tmp/$side/mockgen$exe" "$dir/bin/"
@@ -907,7 +907,7 @@ generate() {
 			if [ "$side" = current ] || [ "$side" = devel ] || [ "$side" = installed ]; then
 				raise_requirements "$root/$m"
 			elif [ -n "$version" ]; then
-				raise_requirements "$tmp/release-modules/$m"
+				raise_requirements "$tmp/release-modules/$version/$m"
 			fi
 			# go generate looks for a command in $GOROOT/bin before PATH, so a tool there would run
 			# instead of the one of this side. Each module can select its own toolchain.
@@ -943,7 +943,7 @@ generate() {
 			fi
 			if ! PATH="$dir/bin:$PATH" go generate -run "$directive" ./...; then
 				echo "the $side volcago cannot generate the fixtures of $name in $m" >&2
-				if [ "$name" = HEAD ] && [ "$side" = released ]; then
+				if [[ "$name" == HEAD* ]] && [ "$side" = released ]; then
 					echo "a fixture for a feature of the next release declares it: //api-compat:since vX.Y.Z" >&2
 				fi
 				exit 1
@@ -1226,13 +1226,21 @@ for v in ${releases[@]+"${releases[@]}"}; do
 		continue
 	fi
 	usable+=("$v")
+	action="$(unreleased "$v")" || exit 1
+	if [ -z "$action" ]; then
+		published="$v"
+	fi
 	compare "$v" "refs/tags/$v" "$v"
 done
-# The fixtures of HEAD cover the cases added since the last release. They run with that release, the
-# last one that is not skipped.
+# The fixtures of HEAD cover the cases added since the last release. They run with the last release
+# that is not skipped and, when that one has no release on GitHub, also with the last published one:
+# a tag built from source can share a change of the candidate that breaks what users received.
 if [ "${#usable[@]}" -gt 0 ]; then
 	last="${usable[${#usable[@]}-1]}"
 	compare HEAD HEAD "$last" "$last"
+	if [ -n "${published:-}" ] && [ "$published" != "$last" ]; then
+		compare "HEAD-$published" HEAD "$published" "$published"
+	fi
 fi
 # That comparison leaves out the fixtures of features of the next release, and TestGolden renders with
 # a development version. Every fixture of HEAD is generated with the CLI of the checkout built as the
