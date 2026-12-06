@@ -199,16 +199,17 @@ tmp="$(mktemp -d)"
 # go install can download a toolchain into the module cache of its own there, which is read-only.
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 
-# module_source REV DIR extracts the commit REV into DIR as the go command fetches a module from Git:
-# with the export-ignore and export-subst attributes off, which it turns off in its own repository,
-# and with LF line endings. The release is built from a checkout, where they do not apply either.
+# module_source REV DIR [PATH...] extracts the commit REV, or the PATHs of it, into DIR as the go
+# command fetches a module from Git: with the export-ignore and export-subst attributes off, which it
+# turns off in its own repository, and with LF line endings. The release is built from a checkout,
+# where they do not apply either, and the fixtures are taken whole.
 module_source() {
 	if [ ! -d "$tmp/modrepo" ]; then
 		git clone -q --bare --shared "$root" "$tmp/modrepo"
 		printf '\n* -export-subst -export-ignore\n' >"$tmp/modrepo/info/attributes"
 	fi
-	git -C "$tmp/modrepo" -c core.autocrlf=input -c core.eol=lf archive "$(git -C "$root" rev-parse "$1^{commit}")" |
-		tar -x -C "$2"
+	git -C "$tmp/modrepo" -c core.autocrlf=input -c core.eol=lf archive "$(git -C "$root" rev-parse "$1^{commit}")" \
+		"${@:3}" | tar -x -C "$2"
 }
 
 # install_mockgen DIR MAKEFILE installs the mockgen that MAKEFILE pins into DIR. Each side generates
@@ -1606,13 +1607,13 @@ raise_requirements() {
 generate() {
 	local name="$1" ref="$2" side="$3" version="${4:-}" dir="$tmp/$1/$3"
 	mkdir -p "$dir"
-	git archive "$ref" "${modules[@]}" | tar -x -C "$dir"
+	module_source "$ref" "$dir" "${modules[@]}"
 	if [ -n "$version" ]; then
 		skip_newer_fixtures "$dir" "$version"
 	fi
 	if [ -n "$version" ] && [ ! -d "$tmp/release-modules/$version" ]; then
 		mkdir -p "$tmp/release-modules/$version"
-		git archive "refs/tags/$version" "${modules[@]}" | tar -x -C "$tmp/release-modules/$version"
+		module_source "refs/tags/$version" "$tmp/release-modules/$version" "${modules[@]}"
 	fi
 	mkdir "$dir/bin"
 	cp "$tmp/$side/volcago$exe" "$tmp/$side/mockgen$exe" "$dir/bin/"
