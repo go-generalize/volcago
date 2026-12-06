@@ -199,6 +199,18 @@ tmp="$(mktemp -d)"
 # go install can download a toolchain into the module cache of its own there, which is read-only.
 trap 'chmod -R u+w "$tmp"; rm -rf "$tmp"' EXIT
 
+# module_source REV DIR extracts the commit REV into DIR as the go command fetches a module from Git:
+# with the export-ignore and export-subst attributes off, which it turns off in its own repository,
+# and with LF line endings. The release is built from a checkout, where they do not apply either.
+module_source() {
+	if [ ! -d "$tmp/modrepo" ]; then
+		git clone -q --bare --shared "$root" "$tmp/modrepo"
+		printf '\n* -export-subst -export-ignore\n' >"$tmp/modrepo/info/attributes"
+	fi
+	git -C "$tmp/modrepo" -c core.autocrlf=input -c core.eol=lf archive "$(git -C "$root" rev-parse "$1^{commit}")" |
+		tar -x -C "$2"
+}
+
 # install_mockgen DIR MAKEFILE installs the mockgen that MAKEFILE pins into DIR. Each side generates
 # its mocks with its own mockgen, so a change of the pin is compared too.
 install_mockgen() {
@@ -1672,7 +1684,7 @@ compare() {
 		# and exclude directives of its go.mod apply.
 		echo "$version has no release on GitHub, as scripts/api_compat_unreleased.txt lists; its CLI is built from the tag"
 		mkdir "$tmp/released/src"
-		git archive "refs/tags/$version" | tar -x -C "$tmp/released/src"
+		module_source "refs/tags/$version" "$tmp/released/src"
 		(cd "$tmp/released/src" && go build -buildvcs=false -ldflags "$(release_ldflags "$version")" -o "$tmp/released/volcago$exe" ./cmd/volcago)
 		rm -r "$tmp/released/src"
 	fi
@@ -1683,7 +1695,7 @@ compare() {
 		# The build from the tag is a baseline only when that CLI generates the same files.
 		echo "Installing volcago $version with go install, as its users could"
 		mkdir "$tmp/released_installed" "$tmp/released_installed/src"
-		git archive "refs/tags/$version" | tar -x -C "$tmp/released_installed/src"
+		module_source "refs/tags/$version" "$tmp/released_installed/src"
 		if ! install_cli "$version" "$tmp/released_installed/src" "$tmp/released_installed"; then
 			echo "volcago $version cannot be installed with go install; list it in scripts/api_compat_unreleased.txt to skip" >&2
 			exit 1
@@ -1767,7 +1779,7 @@ compare_root() {
 	local version="$1" dir="$tmp/root-$1" released_pkgs current_pkgs report names diff platform pkg \
 		pkgname export_file target
 	mkdir "$dir"
-	git archive "refs/tags/$version" | tar -x -C "$dir"
+	module_source "refs/tags/$version" "$dir"
 	if [ "$(cd "$dir" && go list -m)" != "$(go list -m)" ]; then
 		echo "The path of the root module changed since $version: $(cd "$dir" && go list -m) to $(go list -m)"
 		status=1
@@ -1873,7 +1885,7 @@ install_cli() {
 
 echo "Installing volcago $candidate with go install from a temporary module proxy"
 mkdir "$tmp/src" "$tmp/installed"
-git archive HEAD | tar -x -C "$tmp/src"
+module_source HEAD "$tmp/src"
 install_cli "$candidate" "$tmp/src" "$tmp/installed"
 cp "$tmp/current/mockgen$exe" "$tmp/installed/"
 
