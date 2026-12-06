@@ -671,9 +671,9 @@ func main() {
 			}
 		}
 		// Which exported types, and unexported ones that the API reaches, such as the result of an
-		// exported function, satisfy each exported interface of the package with an unexported
-		// method, which no other package can implement: the unexported methods themselves are not
-		// listed, so their loss shows here.
+		// exported function, satisfy each interface of the package with an unexported method that
+		// callers can name or reach, which no other package can implement: the unexported methods
+		// themselves are not listed, so their loss shows here.
 		var concrete, sealed []*types.TypeName
 		for _, name := range scope.Names() {
 			obj, ok := scope.Lookup(name).(*types.TypeName)
@@ -699,8 +699,18 @@ func main() {
 		sort.Strings(locals)
 		for _, name := range locals {
 			fmt.Printf("local %s\n", name)
-			if !types.IsInterface(r.local[name].Type()) {
+			it, ok := r.local[name].Type().Underlying().(*types.Interface)
+			if !ok {
 				concrete = append(concrete, r.local[name])
+				continue
+			}
+			// An unexported interface that the API reaches, such as the result of an exported
+			// function, which callers assign other values to.
+			for i := range it.NumMethods() {
+				if !it.Method(i).Exported() {
+					sealed = append(sealed, r.local[name])
+					break
+				}
 			}
 		}
 		for _, t := range concrete {
