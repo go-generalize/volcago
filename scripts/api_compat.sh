@@ -560,9 +560,13 @@ func main() {
 			}
 			// The method set of a pointer to the type holds every method that callers can reach,
 			// promoted ones included; through an alias, those of the type it stands for, which can be
-			// unexported.
-			if named, ok := types.Unalias(obj.Type()).(*types.Named); ok && !types.IsInterface(named) {
-				ms := types.NewMethodSet(types.NewPointer(named))
+			// unexported, or of the pointer it stands for.
+			if base := types.Unalias(obj.Type()); !types.IsInterface(base) {
+				ptr := base
+				if _, ok := base.(*types.Pointer); !ok {
+					ptr = types.NewPointer(base)
+				}
+				ms := types.NewMethodSet(ptr)
 				for i := range ms.Len() {
 					if m := ms.At(i).Obj(); m.Exported() {
 						fmt.Printf("func %s.%s %x\n", name, m.Name(), canon(ms.At(i).Type()))
@@ -570,7 +574,7 @@ func main() {
 				}
 				// The method set of a value of the type, which loses a method whose receiver
 				// becomes a pointer.
-				ms = types.NewMethodSet(named)
+				ms = types.NewMethodSet(base)
 				for i := range ms.Len() {
 					if m := ms.At(i).Obj(); m.Exported() {
 						fmt.Printf("valuemethod %s.%s\n", name, m.Name())
