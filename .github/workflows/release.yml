@@ -113,6 +113,10 @@ jobs:
           if [ -n "$others" ]; then
             echo "Draft releases of the major version are pending: $(paste -sd ' ' - <<<"$others")" >&2
             echo "Rerun the failed jobs of their release runs first, which publish or remove them" >&2
+            # The drafts of this release that no publication can have been requested for are
+            # retired, so that the rerun of another release is not stopped by them in turn.
+            read -ra files <<<"$FILES"
+            scripts/publish_release.sh --retire "$TAG" dist "${files[@]}"
             exit 1
           fi
           # No earlier release may have been tagged, moved or published since the checks chose their
