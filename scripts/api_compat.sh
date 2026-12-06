@@ -697,6 +697,17 @@ func main() {
 				it := i.Type().Underlying().(*types.Interface)
 				if satisfies(types.NewPointer(t.Type()), it, generic(t.Type())) {
 					fmt.Printf("implements %s %s\n", t.Name(), i.Name())
+					// Of a generic type, the signatures of the methods that the interface
+					// requires, which the check above leaves out.
+					if generic(t.Type()) {
+						ms := types.NewMethodSet(types.NewPointer(t.Type()))
+						var sigs strings.Builder
+						for k := range it.NumMethods() {
+							m := it.Method(k)
+							fmt.Fprintf(&sigs, "%s %s;", m.Id(), canon(ms.Lookup(m.Pkg(), m.Name()).Type()))
+						}
+						fmt.Printf("sealsig %s %s %x\n", t.Name(), i.Name(), sigs.String())
+					}
 				}
 				if satisfies(t.Type(), it, generic(t.Type())) {
 					fmt.Printf("valueimplements %s %s\n", t.Name(), i.Name())
@@ -1049,6 +1060,8 @@ doc_changes() {
 				comparable[$2] = 1
 			} else if ($1 == "implements" || $1 == "valueimplements") {
 				impl[$1 " " $2 " " $3] = 1
+			} else if ($1 == "sealsig") {
+				sealsig[$2, $3] = $4
 			} else if ($1 == "local") {
 				# An unexported type that the API reaches; only its records of implements count.
 			} else {
@@ -1075,6 +1088,9 @@ doc_changes() {
 		}
 		$1 == "type" && ($2 in iface) && iface[$2] != $5 {
 			print "- " p "." $2 ": interface or type set changed"
+		}
+		$1 == "sealsig" && (($2, $3) in sealsig) && sealsig[$2, $3] != $4 {
+			print "- " p "." $2 ": the methods by which it implements " p "." $3 " changed"
 		}
 		$1 == "func" && ($2 in sig) && sig[$2] != $3 {
 			print "- " p "." $2 ": signature changed"
