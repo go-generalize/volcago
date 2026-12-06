@@ -751,10 +751,24 @@ func main() {
 	}
 }
 
-// generic tells whether t is a generic type that is not instantiated.
+// generic tells whether t is a generic type that is not instantiated, or a generic alias.
 func generic(t types.Type) bool {
+	if a, ok := t.(*types.Alias); ok && a.TypeParams().Len() > 0 && a.TypeArgs().Len() == 0 {
+		return true
+	}
 	n, ok := types.Unalias(t).(*types.Named)
 	return ok && n.TypeParams().Len() > 0 && n.TypeArgs().Len() == 0
+}
+
+// tparamsOf returns the type parameters of a generic named type or alias, and its origin.
+func tparamsOf(t types.Type) (*types.TypeParamList, types.Type) {
+	if a, ok := t.(*types.Alias); ok && a.TypeParams().Len() > 0 {
+		return a.TypeParams(), a.Origin()
+	}
+	if n, ok := types.Unalias(t).(*types.Named); ok {
+		return n.TypeParams(), n.Origin()
+	}
+	return nil, nil
 }
 
 // satisfies tells whether v implements the interface iface. With g, v or iface is generic, and
@@ -766,11 +780,7 @@ func satisfies(v, iface types.Type, g bool) bool {
 	if !g {
 		return types.Implements(v, it)
 	}
-	var tparams *types.TypeParamList
-	named, _ := types.Unalias(iface).(*types.Named)
-	if named != nil {
-		tparams = named.TypeParams()
-	}
+	tparams, origin := tparamsOf(iface)
 	u := unifier{ip: map[*types.TypeParam]bool{}, bind: map[tvar]types.Type{}, vparams: map[int]*types.TypeParam{}}
 	for i := range tparams.Len() {
 		u.ip[tparams.At(i)] = true
@@ -809,7 +819,7 @@ func satisfies(v, iface types.Type, g bool) bool {
 		}
 		args[i] = t
 	}
-	inst, err := types.Instantiate(nil, named.Origin(), args, true)
+	inst, err := types.Instantiate(nil, origin, args, true)
 	if err != nil {
 		return false
 	}
