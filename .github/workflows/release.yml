@@ -98,7 +98,8 @@ jobs:
           # published by a rerun of its run, or deleted, first. The drafts are read before the release
           # tags: a draft published between the two reads then shows in the tags.
           major="${VERSION%%.*}"
-          drafts="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft) | .tag_name')"
+          # A draft without assets was never sent for publication (scripts/publish_release.sh).
+          drafts="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft and (.assets | length) > 0) | .tag_name')"
           others="$(awk -v m="$major" -v t="$TAG" '$0 ~ ("^" m "\\.[0-9]+\\.[0-9]+$") && $0 != t' <<<"$drafts")"
           if [ -n "$others" ]; then
             echo "Draft releases of the major version are pending: $(paste -sd ' ' - <<<"$others")" >&2
