@@ -148,12 +148,23 @@ retire=()
 while read -r d _ state; do
 	if [ "$state" = deleting ]; then
 		retire+=("$d")
-	elif [ -n "$retire_only" ] && { [ "$state" = releasing ] || [ "$state" = sent ] ||
-		if [ ${#files[@]} -eq 0 ]; then [ -n "$(assets "$d")" ]; else complete "$d"; fi; }; then
-		echo "Draft $d of $tag can have been sent for publication; it is kept"
 	elif [ -n "$retire_only" ]; then
-		gh api --method PATCH "repos/$GH_REPO/releases/$d" -f name="$retired" >/dev/null
-		retire+=("$d")
+		keep="$state"
+		if [ "$state" != releasing ] && [ "$state" != sent ]; then
+			if [ ${#files[@]} -eq 0 ]; then
+				# Read in its own assignment: a failed request stops the script.
+				got="$(assets "$d")"
+				[ -z "$got" ] && keep=
+			elif ! complete "$d"; then
+				keep=
+			fi
+		fi
+		if [ -n "$keep" ]; then
+			echo "Draft $d of $tag can have been sent for publication; it is kept"
+		else
+			gh api --method PATCH "repos/$GH_REPO/releases/$d" -f name="$retired" >/dev/null
+			retire+=("$d")
+		fi
 	elif [ "$state" = releasing ] || [ "$state" = sent ]; then
 		if ! complete "$d"; then
 			echo "Draft $d of $tag was sent for publication, but it does not have the files of a build" >&2
@@ -212,6 +223,10 @@ else
 	if [ -n "${RELEASE_REPO:-}" ]; then
 		got="$("$(dirname "$0")/release_tags.sh" "$RELEASE_REPO" "$tag" lower | paste -sd ' ' -)"
 		if [ "$got" != "$TAGS" ]; then
+			# The draft was created by this run and not marked for publication: it is retired, so that
+			# it stops no other release.
+			gh api --method PATCH "repos/$GH_REPO/releases/$id" -f name="$retired" >/dev/null
+			gh api --method DELETE "repos/$GH_REPO/releases/$id"
 			echo "The release tags changed since the checks; run the release workflow again" >&2
 			exit 1
 		fi
