@@ -18,13 +18,13 @@ shift 2
 # The name of a new draft, to which nothing has been sent yet: a creation whose response was lost can
 # leave one, which the release workflow does not wait for.
 staging="$tag (staging)"
-# The name of a draft that this script may have sent files to. The release workflow stops a release
-# of the same major version while another has such a draft, even one whose uploads are not visible yet.
-marked="$tag (publishing)"
-# The name of a complete draft whose publication may have been requested, which is never deleted. It
-# names the lower release tags that its files were checked against.
+# The names below carry a digest of the lower release tags that the files were checked against.
 : "${TAGS?}"
 snapshot="$(printf '%s' "$TAGS" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-16)"
+# The name of a draft that this script may have sent files to. The release workflow stops a release
+# of the same major version while another has such a draft, even one whose uploads are not visible yet.
+marked="$tag (publishing $snapshot)"
+# The name of a complete draft whose publication may have been requested.
 releasing="$tag (releasing $snapshot)"
 # The name of a draft that is being deleted, which is never published.
 retired="$tag (deleting)"
@@ -91,8 +91,8 @@ complete() {
 # The releases of the tag, published or drafts, from one listing: a failed request stops the script
 # before it writes anything.
 releases="$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.tag_name == \"$tag\") |
-	\"\\(.id) \\(.draft) \\(if .name == \"$retired\" then \"deleting\" elif .name == \"$releasing\" then \"releasing\"
-	elif (.name // \"\" | startswith(\"$tag (releasing \")) then \"elsewhere\" else \"other\" end)\"")"
+	\"\\(.id) \\(.draft) \\(if .name == \"$retired\" then \"deleting\" elif .name == \"$marked\" then \"publishing\"
+	elif .name == \"$releasing\" then \"releasing\" elif (.name // \"\" | startswith(\"$tag (releasing \")) then \"sent\" else \"other\" end)\"")"
 published="$(awk '$2 == "false" { print $1 }' <<<"$releases")"
 if [ "$(printf '%s' "$published" | grep -c .)" -gt 1 ]; then
 	echo "There are several published releases of $tag" >&2
@@ -116,43 +116,38 @@ if [ -n "$published" ]; then
 	exit 1
 fi
 
-# A draft that was sent for publication, which can still take effect, is never deleted: it is
-# published, as a complete build of the commit, when it was checked against the same lower release
-# tags or holds the files checked by this run, and stops the script otherwise. Every other draft is
-# retired: renamed, which keeps any later run from publishing it, then deleted, and the release is
-# staged on a new draft. Requests to an earlier draft whose responses were lost, such as uploads,
-# can still take effect, but not on another release; no asset is ever deleted from a draft.
+# A draft that has the files of a build is not deleted, whatever its name: its publication can have
+# been requested, by a rename that takes effect late. It is published when its files were checked
+# against the same lower release tags, or are the files checked by this run, and stops the script
+# otherwise. Every other draft is retired: renamed, which keeps any later run from publishing it, then
+# deleted, and the release is staged on a new draft. A retired draft stays retired even when uploads
+# that take effect late complete it: it was renamed by a run that started after the run that uploaded
+# to it ended, and that run had seen it incomplete, so no publication of it was requested. Requests to an earlier draft whose responses were
+# lost, such as uploads, can still take effect, but not on another release; no asset is ever deleted
+# from a draft.
 id=
 retire=()
 while read -r d _ state; do
-	case "$state" in
-	releasing)
-		if [ -n "$id" ]; then
-			echo "Several drafts of $tag were sent for publication: $id and $d" >&2
-			exit 1
-		fi
-		id="$d"
-		;;
-	elsewhere)
-		if [ "$(assets "$d")" != "$want" ]; then
-			echo "Draft $d of $tag was sent for publication with files checked against other release tags than $TAGS;" >&2
+	if [ "$state" = deleting ]; then
+		retire+=("$d")
+	elif complete "$d"; then
+		if [ "$state" != publishing ] && [ "$state" != releasing ] && [ "$(assets "$d")" != "$want" ]; then
+			echo "Draft $d of $tag has the files of another build or of a check against other release tags;" >&2
 			echo "it is neither published nor deleted by this run" >&2
 			exit 1
 		fi
 		if [ -n "$id" ]; then
-			echo "Several drafts of $tag were sent for publication: $id and $d" >&2
+			echo "Several drafts of $tag have the files of a build: $id and $d" >&2
 			exit 1
 		fi
 		id="$d"
-		;;
-	deleting)
-		retire+=("$d")
-		;;
-	*)
+	elif [ "$state" = releasing ] || [ "$state" = sent ]; then
+		echo "Draft $d of $tag was sent for publication, but it does not have the files of a build" >&2
+		exit 1
+	else
 		gh api --method PATCH "repos/$GH_REPO/releases/$d" -f name="$retired" >/dev/null
 		retire+=("$d")
-		;;
-	esac
+	fi
 done < <(awk '$2 == "true"' <<<"$releases")
 for d in ${retire[@]+"${retire[@]}"}; do
 	echo "Deleting the draft $d of $tag"
@@ -169,12 +164,7 @@ if [ "${#retire[@]}" -gt 0 ]; then
 fi
 
 if [ -n "$id" ]; then
-	# Renamed only after its files were checked, so it has them all.
-	if ! complete "$id"; then
-		echo "Draft $id of $tag was sent for publication, but it does not have the files of a build" >&2
-		exit 1
-	fi
-	echo "Draft $id of $tag was sent for publication; publishing it"
+	echo "Draft $id of $tag has the files of a build; publishing it"
 else
 	id="$(jq -n --arg tag "$tag" --arg name "$staging" --rawfile body "$dir/CHANGELOG.md" \
 		'{tag_name: $tag, name: $name, body: $body, draft: true}' |
