@@ -487,7 +487,7 @@ func canon(t types.Type) string {
 // selectable returns the exported fields that x.F selects for a value x of type t, in the order of
 // their names: those of its struct and of the structs embedded in it, at any depth, unless another
 // field or a method of the same name hides them or makes the selector ambiguous.
-func selectable(t types.Type, pkg *types.Package) []*types.Var {
+func selectable(t types.Type, pkg *types.Package) []selected {
 	names := map[string]bool{}
 	seen := map[*types.Named]bool{}
 	var walk func(t types.Type)
@@ -529,14 +529,21 @@ func selectable(t types.Type, pkg *types.Package) []*types.Var {
 		sorted = append(sorted, name)
 	}
 	sort.Strings(sorted)
-	var fields []*types.Var
+	var fields []selected
 	for _, name := range sorted {
-		obj, _, _ := types.LookupFieldOrMethod(t, true, pkg, name)
+		obj, _, indirect := types.LookupFieldOrMethod(t, true, pkg, name)
 		if v, ok := obj.(*types.Var); ok && v.IsField() {
-			fields = append(fields, v)
+			fields = append(fields, selected{v, indirect})
 		}
 	}
 	return fields
+}
+
+// selected is a field that a selector reaches, and whether the path to it goes through a pointer,
+// which makes it assignable on a value that is not addressable, such as a result.
+type selected struct {
+	*types.Var
+	indirect bool
 }
 
 func main() {
@@ -749,7 +756,7 @@ func emitType(name string, obj *types.TypeName, pkg *types.Package) {
 	// The type of each field that a selector reaches on a value of the type, declared in
 	// its struct or promoted from an embedded one.
 	for _, f := range selectable(obj.Type(), pkg) {
-		fmt.Printf("selector %s %s type:%x\n", name, f.Name(), canon(f.Type()))
+		fmt.Printf("selector %s %s type:%x indirect:%t\n", name, f.Name(), canon(f.Type()), f.indirect)
 	}
 }
 GO
@@ -864,6 +871,8 @@ doc_changes() {
 				vmethod[$2] = 1
 			} else if ($1 == "selector") {
 				ftype[$2, $3] = $4
+				indirect[$2, $3] = $5
+
 			} else {
 				fields[$2] = fields[$2] " " $3
 				tag[$2, $3] = $4
@@ -876,6 +885,9 @@ doc_changes() {
 		}
 		$1 == "selector" && (($2, $3) in ftype) && ftype[$2, $3] != $4 {
 			print "- " p "." $2 "." $3 ": type changed"
+		}
+		$1 == "selector" && indirect[$2, $3] == "indirect:true" && $5 == "indirect:false" {
+			print "- " p "." $2 "." $3 ": no longer reached through a pointer, so not assignable on a result"
 		}
 		$1 == "field" && (($2, $3) in embedded) && embedded[$2, $3] != $5 {
 			print "- " p "." $2 "." $3 ": " ($5 == "embedded:true" ? "now embedded" : "no longer embedded")
