@@ -730,7 +730,7 @@ func main() {
 		for _, t := range concrete {
 			for _, i := range sealed {
 				it := i.typ.Underlying().(*types.Interface)
-				g := generic(t.Type()) || generic(i.typ)
+				g := generic(t.Type()) || generic(i.typ) || len(typeParamsIn(i.typ)) > 0
 				if satisfies(types.NewPointer(t.Type()), i.typ, g) {
 					fmt.Printf("implements %s %s\n", t.Name(), i.name)
 					// Of a generic type or interface, the signatures of the methods that the
@@ -776,6 +776,57 @@ func main() {
 	}
 }
 
+// typeParamsIn lists the type parameters that t holds, each once.
+func typeParamsIn(t types.Type) []*types.TypeParam {
+	var list []*types.TypeParam
+	seen := map[*types.TypeParam]bool{}
+	var walk func(t types.Type, depth int)
+	walk = func(t types.Type, depth int) {
+		if depth > 100 {
+			return
+		}
+		switch a := types.Unalias(t).(type) {
+		case *types.TypeParam:
+			if !seen[a] {
+				seen[a] = true
+				list = append(list, a)
+			}
+		case *types.Pointer:
+			walk(a.Elem(), depth+1)
+		case *types.Slice:
+			walk(a.Elem(), depth+1)
+		case *types.Array:
+			walk(a.Elem(), depth+1)
+		case *types.Map:
+			walk(a.Key(), depth+1)
+			walk(a.Elem(), depth+1)
+		case *types.Chan:
+			walk(a.Elem(), depth+1)
+		case *types.Signature:
+			for i := range a.Params().Len() {
+				walk(a.Params().At(i).Type(), depth+1)
+			}
+			for i := range a.Results().Len() {
+				walk(a.Results().At(i).Type(), depth+1)
+			}
+		case *types.Named:
+			for i := range a.TypeArgs().Len() {
+				walk(a.TypeArgs().At(i), depth+1)
+			}
+		case *types.Struct:
+			for i := range a.NumFields() {
+				walk(a.Field(i).Type(), depth+1)
+			}
+		case *types.Interface:
+			for i := range a.NumMethods() {
+				walk(a.Method(i).Type(), depth+1)
+			}
+		}
+	}
+	walk(t, 0)
+	return list
+}
+
 // sealedIface is an interface with an unexported method, and the name it is recorded under.
 type sealedIface struct {
 	name string
@@ -816,6 +867,14 @@ func satisfies(v, iface types.Type, g bool) bool {
 	for i := range tparams.Len() {
 		u.ip[tparams.At(i)] = true
 	}
+	// An interface literal in a generic function holds type parameters of the function.
+	free := typeParamsIn(iface)
+	if tparams.Len() > 0 {
+		free = nil
+	}
+	for _, p := range free {
+		u.ip[p] = true
+	}
 	ms := types.NewMethodSet(v)
 	for i := range it.NumMethods() {
 		m := it.Method(i)
@@ -839,6 +898,14 @@ func satisfies(v, iface types.Type, g bool) bool {
 			p = u.vparams[k.pos]
 		}
 		if q, ok := u.resolve(p).(*types.TypeParam); ok && q != p && !overlap(p.Constraint(), q.Constraint()) {
+			return false
+		}
+	}
+	// A type parameter of the function bound to a type must accept it.
+	for _, p := range free {
+		t := u.resolve(p)
+		if _, ok := t.(*types.TypeParam); !ok && !strings.Contains(canon(t), "$") &&
+			!strings.Contains(canon(p.Constraint()), "$") && !types.Satisfies(t, p.Constraint().Underlying().(*types.Interface)) {
 			return false
 		}
 	}
@@ -1240,9 +1307,14 @@ func (r *reach) visit(t types.Type) {
 		}
 	case *types.Interface:
 		for i := range u.NumMethods() {
-			// Without type parameters, which callers fill in.
-			if m := u.Method(i); !m.Exported() && m.Pkg() == r.pkg && !strings.Contains(expand(u), "$") {
-				r.anon[expand(u)] = u
+			// With the constraints of the type parameters of a generic function in it, which
+			// callers fill in.
+			if m := u.Method(i); !m.Exported() && m.Pkg() == r.pkg {
+				key := expand(u)
+				for _, p := range typeParamsIn(u) {
+					key += fmt.Sprintf(" $%d %s", p.Index(), expand(p.Constraint()))
+				}
+				r.anon[key] = u
 				break
 			}
 		}
