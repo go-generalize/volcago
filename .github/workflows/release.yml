@@ -41,6 +41,7 @@ jobs:
           VERSION: ${{ needs.api-compat.outputs.version }}
           COMMIT: ${{ needs.api-compat.outputs.commit }}
           FILES: ${{ needs.api-compat.outputs.files }}
+          TAGS: ${{ needs.api-compat.outputs.tags }}
         run: |
           if [ "$VERSION" != "$TAG" ]; then
             echo "api-compat built $VERSION, not $TAG" >&2
@@ -87,6 +88,12 @@ jobs:
           fi
           if [ "$tagged" != "$COMMIT" ]; then
             echo "$TAG points to ${tagged:-nothing}, not to $COMMIT, which was built and checked" >&2
+            exit 1
+          fi
+          # No earlier release may have been tagged since the checks chose their baselines.
+          got="$(scripts/release_tags.sh "https://github.com/$GH_REPO" "$VERSION" | paste -sd ' ' -)"
+          if [ "$got" != "$TAGS" ]; then
+            echo "The release tags changed since the checks; run the release workflow again" >&2
             exit 1
           fi
           # gh release create deletes a release whose publication it takes for failed, even when

@@ -23,6 +23,9 @@ on:
       artifact:
         description: The ID of the artifact with the files that were checked
         value: ${{ jobs.build.outputs.artifact }}
+      tags:
+        description: The release tags of the major version that were checked with, and their commits
+        value: ${{ jobs.build.outputs.tags }}
       files:
         description: The release assets in the artifact, separated by spaces; it holds CHANGELOG.md too
         value: ${{ jobs.build.outputs.files }}
@@ -43,6 +46,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       commit: ${{ steps.version.outputs.commit }}
       artifact: ${{ steps.upload.outputs.artifact-id }}
+      tags: ${{ steps.version.outputs.tags }}
       matrix: ${{ steps.targets.outputs.matrix }}
       files: ${{ steps.targets.outputs.files }}
     steps:
@@ -62,8 +66,13 @@ jobs:
           API_COMPAT_VERSION: ${{ inputs.version }}
         run: |
           version="$(API_COMPAT_PRINT_VERSION=1 scripts/api_compat.sh)"
-          echo "version=$version" >>"$GITHUB_OUTPUT"
-          echo "commit=$(git rev-parse HEAD)" >>"$GITHUB_OUTPUT"
+          # tags: the earlier releases this run checks with; the checks and the publication require
+          # the same, so a release tagged meanwhile is not left unchecked.
+          {
+            echo "version=$version"
+            echo "commit=$(git rev-parse HEAD)"
+            echo "tags=$(scripts/release_tags.sh . "$version" | paste -sd ' ' -)"
+          } >>"$GITHUB_OUTPUT"
 
       - name: Build the release
         # validate requires the tag on HEAD, which comes after this check.
@@ -105,7 +114,7 @@ jobs:
           # Only the checked files are uploaded and published, not anything else left in dist.
           stage="$RUNNER_TEMP/release"
           mkdir "$stage"
-          files="$(grep -v '^#' scripts/release_targets.txt | awk '{ print $3 }' | tr '\n' ' ')${sums##*/}"
+          files="$(grep -v '^#' scripts/release_targets.txt | awk '{ print $3 }' | paste -sd ' ' -) ${sums##*/}"
           for f in $files CHANGELOG.md; do
             cp "cmd/volcago/dist/$f" "$stage/"
           done
@@ -133,6 +142,18 @@ jobs:
         with:
           # scripts/api_compat.sh generates the fixtures of the release tags.
           fetch-depth: 0
+
+      - name: Require the release tags of the build
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          TAGS: ${{ needs.build.outputs.tags }}
+        run: |
+          got="$(scripts/release_tags.sh . "$VERSION" | paste -sd ' ' -)"
+          if [ "$got" != "$TAGS" ]; then
+            echo "The release tags changed since the build; run the workflow again" >&2
+            diff <(tr ' ' '\n' <<<"$TAGS") <(tr ' ' '\n' <<<"$got") >&2 || true
+            exit 1
+          fi
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -166,6 +187,18 @@ jobs:
         with:
           # scripts/api_compat.sh generates the fixtures of the release tags.
           fetch-depth: 0
+
+      - name: Require the release tags of the build
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          TAGS: ${{ needs.build.outputs.tags }}
+        run: |
+          got="$(scripts/release_tags.sh . "$VERSION" | paste -sd ' ' -)"
+          if [ "$got" != "$TAGS" ]; then
+            echo "The release tags changed since the build; run the workflow again" >&2
+            diff <(tr ' ' '\n' <<<"$TAGS") <(tr ' ' '\n' <<<"$got") >&2 || true
+            exit 1
+          fi
 
       - name: Set up Go
         uses: actions/setup-go@v7
