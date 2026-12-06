@@ -14,6 +14,9 @@ set -euo pipefail
 
 tag="$1" dir="$2"
 shift 2
+# The name of a draft that this script may have sent files to. The release workflow stops a release
+# of the same major version while another has such a draft, even one whose uploads are not visible yet.
+marked="$tag (publishing)"
 files=("$@")
 : "${GH_REPO:?}" "${GH_TOKEN:?}"
 
@@ -76,14 +79,14 @@ complete() {
 }
 
 # The releases of the tag, published or drafts, from one listing: a failed request stops the script
-# before it writes anything.
-releases="$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.tag_name == \"$tag\") | \"\\(.id) \\(.draft) \\(.assets | length)\"")"
+# before it writes anything. A draft is marked, by its name, before anything is uploaded to it.
+releases="$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.tag_name == \"$tag\") | \"\\(.id) \\(.draft) \\(.assets | length) \\(.name == \"$marked\")\"")"
 published="$(awk '$2 == "false" { print $1 }' <<<"$releases")"
-# A draft without assets was never sent for publication, which this script requests only for a
-# complete draft. A creation whose response was lost can leave one beside the draft of a rerun, so
-# the empty drafts other than the one to use are deleted.
-drafts="$(awk '$2 == "true" && $3 > 0 { print $1 }' <<<"$releases")"
-empty="$(awk '$2 == "true" && $3 == 0 { print $1 }' <<<"$releases" | sort -n)"
+# A draft without assets and without the mark was never sent anything, nor for publication, which
+# this script requests only for a complete draft. A creation whose response was lost can leave one
+# beside the draft of a rerun, so those other than the one to use are deleted.
+drafts="$(awk '$2 == "true" && ($3 > 0 || $4 == "true") { print $1 }' <<<"$releases")"
+empty="$(awk '$2 == "true" && $3 == 0 && $4 != "true" { print $1 }' <<<"$releases" | sort -n)"
 if [ -z "$published" ] && [ -z "$drafts" ] && [ -n "$empty" ]; then
 	drafts="$(head -n 1 <<<"$empty")"
 	empty="$(tail -n +2 <<<"$empty")"
@@ -143,6 +146,8 @@ if complete "$id"; then
 else
 	# The whole listing is read before anything is deleted.
 	listing="$(gh api --paginate "repos/$GH_REPO/releases/$id/assets" --jq '.[] | "\(.id)/\(.name)/\(.digest)"')"
+	# Marked before any upload, whose response can be lost while it still lands later.
+	gh api --method PATCH "repos/$GH_REPO/releases/$id" -f name="$marked" >/dev/null
 	for asset in $listing; do
 		IFS=/ read -r asset_id name digest <<<"$asset"
 		if ! grep -qxF "$name $digest" <<<"$want"; then
@@ -161,7 +166,7 @@ else
 	check "$id"
 fi
 
-if ! gh api --method PATCH "repos/$GH_REPO/releases/$id" -F draft=false >/dev/null; then
+if ! gh api --method PATCH "repos/$GH_REPO/releases/$id" -F draft=false -f name="$tag" >/dev/null; then
 	# The release can have been published although the response was lost.
 	if [ "$(gh api "repos/$GH_REPO/releases/$id" --jq .draft)" != false ]; then
 		echo "$tag could not be published; rerun the failed jobs of this run" >&2
