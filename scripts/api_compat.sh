@@ -979,15 +979,14 @@ func emitType(name string, obj *types.TypeName, pkg *types.Package) {
 	if a, ok := obj.Type().(*types.Alias); ok {
 		target = canon(a.Rhs())
 	}
-	// The underlying type of a defined type, with its type arguments; the fields of a struct and
-	// the methods of an interface are compared on their own.
+	// The underlying type of a defined type, or of the type that an alias stands for, which can be
+	// of another package whose underlying type changes under the same name; with its type
+	// arguments. The fields of a struct and the methods of an interface are compared on their own.
 	under := ""
-	if !obj.IsAlias() {
-		switch u := obj.Type().Underlying().(type) {
-		case *types.Struct, *types.Interface:
-		default:
-			under = canon(u)
-		}
+	switch u := types.Unalias(obj.Type()).Underlying().(type) {
+	case *types.Struct, *types.Interface:
+	default:
+		under = canon(u)
 	}
 	fmt.Printf("type %s %s tparams:%x iface:%x target:%x under:%x\n", name, kind, list, iface, target, under)
 	// Values of a comparable type can be compared and used as map keys.
@@ -1164,6 +1163,9 @@ doc_changes() {
 		}
 		$1 == "type" && kind[$2] == "alias" && $3 == "alias" && target[$2] != $6 {
 			print "- " p "." $2 ": changed the type it stands for"
+		}
+		$1 == "type" && kind[$2] == "alias" && $3 == "alias" && target[$2] == $6 && under[$2] != $7 {
+			print "- " p "." $2 ": the underlying type of the type it stands for changed"
 		}
 		$1 == "type" && kind[$2] == "defined" && $3 == "defined" && under[$2] != $7 {
 			print "- " p "." $2 ": underlying type changed"
