@@ -581,7 +581,8 @@ func main() {
 		}
 		// The types of internal packages that the API reaches: callers use their methods and fields
 		// on the values they get, while apidiff and the records above name them only.
-		r := reach{pkg: pkg.Types, seen: map[*types.Named]bool{}, found: map[string]*types.TypeName{}}
+		r := reach{pkg: pkg.Types, seen: map[*types.Named]bool{}, found: map[string]*types.TypeName{},
+			instances: map[string]*types.Named{}}
 		for _, name := range scope.Names() {
 			if obj := scope.Lookup(name); obj.Exported() {
 				r.visit(obj.Type())
@@ -596,6 +597,20 @@ func main() {
 			// The name is encoded: the records separate a type from its members with a dot.
 			emitType(fmt.Sprintf("@%x", key), r.found[key], pkg.Types)
 		}
+		// Whether an instance of a generic type is comparable depends on its type arguments, so each
+		// instance that the API reaches is listed too.
+		names = names[:0]
+		for key := range r.instances {
+			names = append(names, key)
+		}
+		sort.Strings(names)
+		for _, key := range names {
+			name := fmt.Sprintf("@%x", key)
+			fmt.Printf("type %s instance tparams: iface: target: under:\n", name)
+			if types.Comparable(r.instances[key]) {
+				fmt.Printf("comparable %s\n", name)
+			}
+		}
 	}
 }
 
@@ -603,9 +618,10 @@ func main() {
 // the parts that callers can use: signatures, exported and embedded fields, exported methods and
 // type arguments. It goes through the named types of pkg and of internal packages.
 type reach struct {
-	pkg   *types.Package
-	seen  map[*types.Named]bool
-	found map[string]*types.TypeName
+	pkg       *types.Package
+	seen      map[*types.Named]bool
+	found     map[string]*types.TypeName
+	instances map[string]*types.Named
 }
 
 func internalPath(path string) bool {
@@ -633,6 +649,9 @@ func (r *reach) visit(t types.Type) {
 		inside := obj.Pkg() == r.pkg
 		if !inside && !internalPath(obj.Pkg().Path()) {
 			return
+		}
+		if args.Len() > 0 {
+			r.instances[types.TypeString(u, (*types.Package).Path)] = u
 		}
 		if r.seen[u.Origin()] {
 			return
