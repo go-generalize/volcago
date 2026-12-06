@@ -101,6 +101,17 @@ jobs:
             echo "The release tags changed since the checks; run the release workflow again" >&2
             exit 1
           fi
+          # A draft of another release of the major can still be published by a request whose
+          # outcome its run did not learn, after this release was checked without it: it has to be
+          # published by a rerun of its run, or deleted, first.
+          major="${VERSION%%.*}"
+          drafts="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft) | .tag_name')"
+          others="$(awk -v m="$major" -v t="$TAG" '$0 ~ ("^" m "\\.[0-9]+\\.[0-9]+$") && $0 != t' <<<"$drafts")"
+          if [ -n "$others" ]; then
+            echo "Draft releases of the major version are pending: $(paste -sd ' ' - <<<"$others")" >&2
+            echo "Publish them by rerunning the failed jobs of their runs, or delete them, first" >&2
+            exit 1
+          fi
           # gh release create deletes a release whose publication it takes for failed, even when
           # GitHub published it; this script can be run again instead.
           read -ra files <<<"$FILES"
