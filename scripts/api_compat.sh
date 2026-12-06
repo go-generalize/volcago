@@ -746,9 +746,9 @@ func generic(t types.Type) bool {
 }
 
 // satisfies tells whether v implements the interface iface. With g, v or iface is generic, and
-// callers create the instances with their own type arguments: the type parameters of iface are
-// inferred from the signatures of the methods of v, those of v match any type, and the constraints
-// of iface are checked when the inferred arguments do not depend on those of v.
+// callers create the instances with their own type arguments: the method signatures of v and iface
+// are unified, with the type parameters of both as variables, and the constraints are checked for
+// the arguments that come out as types without type parameters.
 func satisfies(v, iface types.Type, g bool) bool {
 	it := iface.Underlying().(*types.Interface)
 	if !g {
@@ -759,7 +759,7 @@ func satisfies(v, iface types.Type, g bool) bool {
 	if named != nil {
 		tparams = named.TypeParams()
 	}
-	u := unifier{ip: map[*types.TypeParam]bool{}, bind: map[*types.TypeParam]types.Type{}, vbind: map[int]types.Type{}}
+	u := unifier{ip: map[*types.TypeParam]bool{}, bind: map[tvar]types.Type{}, vparams: map[int]*types.TypeParam{}}
 	for i := range tparams.Len() {
 		u.ip[tparams.At(i)] = true
 	}
@@ -771,23 +771,31 @@ func satisfies(v, iface types.Type, g bool) bool {
 			return false
 		}
 	}
+	// A type parameter of v bound to a type must accept it.
+	for _, p := range u.vparams {
+		t := u.resolve(p)
+		if _, ok := t.(*types.TypeParam); !ok && !strings.Contains(canon(t), "$") &&
+			!strings.Contains(canon(p.Constraint()), "$") && !types.Satisfies(t, p.Constraint().Underlying().(*types.Interface)) {
+			return false
+		}
+	}
 	if tparams.Len() == 0 {
 		return true
 	}
 	args := make([]types.Type, tparams.Len())
 	for i := range tparams.Len() {
 		p := tparams.At(i)
-		b, ok := u.bind[p]
-		if !ok {
+		t := u.resolve(p)
+		if t == types.Type(p) {
 			// Not in any method: any argument that satisfies the constraint.
 			args[i] = p
 			continue
 		}
-		if strings.Contains(canon(b), "$") {
-			// It depends on the type parameters of v.
+		if strings.Contains(canon(t), "$") {
+			// It depends on type parameters, which callers choose.
 			return true
 		}
-		args[i] = b
+		args[i] = t
 	}
 	inst, err := types.Instantiate(nil, named.Origin(), args, true)
 	if err != nil {
@@ -796,29 +804,130 @@ func satisfies(v, iface types.Type, g bool) bool {
 	return generic(v) || types.Implements(v, inst.Underlying().(*types.Interface))
 }
 
-// unifier matches the signature of a method of an interface with that of a method of a type. The
-// type parameters of the interface (ip) are bound to the types they stand for, and those of the
-// type, by position, to the types they are matched with.
+// tvar is a type variable of a unification: a type parameter of the interface, or one of the type by
+// its position, since each method of a generic type declares its own receiver type parameters.
+type tvar struct {
+	iface *types.TypeParam
+	pos   int
+}
+
+// unifier matches the signatures of the methods of an interface with those of a type, binding the
+// type parameters of both (ip are those of the interface) to the types they meet, which can be other
+// type parameters, so that a parameter met twice requires the same type both times.
 type unifier struct {
-	ip    map[*types.TypeParam]bool
-	bind  map[*types.TypeParam]types.Type
-	vbind map[int]types.Type
+	ip      map[*types.TypeParam]bool
+	bind    map[tvar]types.Type
+	vparams map[int]*types.TypeParam
+	depth   int
+}
+
+func (u *unifier) key(t types.Type) (tvar, bool) {
+	p, ok := t.(*types.TypeParam)
+	if !ok {
+		return tvar{}, false
+	}
+	if u.ip[p] {
+		return tvar{iface: p}, true
+	}
+	if _, ok := u.vparams[p.Index()]; !ok {
+		u.vparams[p.Index()] = p
+	}
+	return tvar{pos: p.Index()}, true
+}
+
+// resolve follows the bindings of a type variable.
+func (u *unifier) resolve(t types.Type) types.Type {
+	t = types.Unalias(t)
+	for range 1000 {
+		k, ok := u.key(t)
+		if !ok {
+			return t
+		}
+		b, ok := u.bind[k]
+		if !ok {
+			return t
+		}
+		t = types.Unalias(b)
+	}
+	return t
+}
+
+// occurs tells whether the variable k is in t, which it then cannot stand for.
+func (u *unifier) occurs(k tvar, t types.Type, depth int) bool {
+	if depth > 1000 {
+		return true
+	}
+	t = u.resolve(t)
+	if j, ok := u.key(t); ok {
+		return j == k
+	}
+	switch a := t.(type) {
+	case *types.Pointer:
+		return u.occurs(k, a.Elem(), depth+1)
+	case *types.Slice:
+		return u.occurs(k, a.Elem(), depth+1)
+	case *types.Array:
+		return u.occurs(k, a.Elem(), depth+1)
+	case *types.Map:
+		return u.occurs(k, a.Key(), depth+1) || u.occurs(k, a.Elem(), depth+1)
+	case *types.Chan:
+		return u.occurs(k, a.Elem(), depth+1)
+	case *types.Signature:
+		for i := range a.Params().Len() {
+			if u.occurs(k, a.Params().At(i).Type(), depth+1) {
+				return true
+			}
+		}
+		for i := range a.Results().Len() {
+			if u.occurs(k, a.Results().At(i).Type(), depth+1) {
+				return true
+			}
+		}
+	case *types.Named:
+		for i := range a.TypeArgs().Len() {
+			if u.occurs(k, a.TypeArgs().At(i), depth+1) {
+				return true
+			}
+		}
+	case *types.Struct:
+		for i := range a.NumFields() {
+			if u.occurs(k, a.Field(i).Type(), depth+1) {
+				return true
+			}
+		}
+	case *types.Interface:
+		for i := range a.NumMethods() {
+			if u.occurs(k, a.Method(i).Type(), depth+1) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (u *unifier) unify(x, y types.Type) bool {
-	x, y = types.Unalias(x), types.Unalias(y)
-	if p, ok := x.(*types.TypeParam); ok && u.ip[p] {
-		if b, ok := u.bind[p]; ok {
-			return canon(b) == canon(y)
-		}
-		u.bind[p] = y
-		return true
+	// A binding of a variable to a type that holds it would not end.
+	if u.depth++; u.depth > 10000 {
+		return false
 	}
-	if p, ok := y.(*types.TypeParam); ok {
-		if b, ok := u.vbind[p.Index()]; ok {
-			return canon(b) == canon(x)
+	defer func() { u.depth-- }()
+	x, y = u.resolve(x), u.resolve(y)
+	kx, okx := u.key(x)
+	ky, oky := u.key(y)
+	switch {
+	case okx && oky && kx == ky:
+		return true
+	case okx:
+		if u.occurs(kx, y, 0) {
+			return false
 		}
-		u.vbind[p.Index()] = x
+		u.bind[kx] = y
+		return true
+	case oky:
+		if u.occurs(ky, x, 0) {
+			return false
+		}
+		u.bind[ky] = x
 		return true
 	}
 	switch a := x.(type) {
