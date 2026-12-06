@@ -14,6 +14,9 @@ set -euo pipefail
 
 tag="$1" dir="$2"
 shift 2
+# The name of a new draft, to which nothing has been sent yet: a creation whose response was lost can
+# leave one, which the release workflow does not wait for.
+staging="$tag (staging)"
 # The name of a draft that this script may have sent files to. The release workflow stops a release
 # of the same major version while another has such a draft, even one whose uploads are not visible yet.
 marked="$tag (publishing)"
@@ -148,11 +151,12 @@ if [ -n "$id" ]; then
 	fi
 	echo "Draft $id of $tag is complete"
 else
-	# Created with the mark: files are sent to it next.
-	id="$(jq -n --arg tag "$tag" --arg name "$marked" --rawfile body "$dir/CHANGELOG.md" \
+	id="$(jq -n --arg tag "$tag" --arg name "$staging" --rawfile body "$dir/CHANGELOG.md" \
 		'{tag_name: $tag, name: $name, body: $body, draft: true}' |
 		gh api --method POST "repos/$GH_REPO/releases" --input - --jq .id)"
 	echo "Draft $id of $tag"
+	# Marked before the first upload, whose response can be lost while it still lands later.
+	gh api --method PATCH "repos/$GH_REPO/releases/$id" -f name="$marked" >/dev/null
 	for f in "${files[@]}"; do
 		curl -fsS --retry 3 -o /dev/null -X POST -H "Authorization: Bearer $GH_TOKEN" \
 			-H "Content-Type: application/octet-stream" --data-binary "@$dir/$f" \
