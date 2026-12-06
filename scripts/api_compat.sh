@@ -782,7 +782,16 @@ doc_changes() {
 		$1 == "field" { pos[$2, $3] = ++count[$2] }
 		$1 == "type" { newtype[$2] = 1 }
 		$1 == "valuemethod" { newvmethod[$2] = 1 }
+		$1 == "selector" { newselector[$2, $3] = 1 }
 		END {
+			# A field that a selector no longer reaches, such as one hidden by a method added
+			# to an embedded type, which apidiff takes for an addition.
+			for (k in ftype) {
+				split(k, f, SUBSEP)
+				if ((f[1] in newtype) && !(k in newselector)) {
+					print "- " p "." f[1] "." f[2] ": no longer a field"
+				}
+			}
 			for (m in vmethod) {
 				t = substr(m, 1, index(m, ".") - 1)
 				if ((t in newtype) && !(m in newvmethod)) {
