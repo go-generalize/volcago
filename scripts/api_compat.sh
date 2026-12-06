@@ -1774,8 +1774,16 @@ for m in "${modules[@]}"; do
 			while IFS= read -r rel; do
 				pkgs+=("./$rel")
 			done < <(generated_dirs)
-			for tags in "" internal; do
-				GOFLAGS=-mod=mod go test -tags="$tags" -count=1 -run '^$' "${pkgs[@]}"
+			# With cgo off and, for the architecture of the host, which has a C compiler, on: the
+			# models or their dependencies can differ by cgo.
+			cgo_settings=(0)
+			if [ "$(go env GOARCH)" = "$(go env GOHOSTARCH)" ] && [ "$(go env GOOS)" = "$(go env GOHOSTOS)" ]; then
+				cgo_settings+=(1)
+			fi
+			for cgo in "${cgo_settings[@]}"; do
+				for tags in "" internal; do
+					CGO_ENABLED="$cgo" GOFLAGS=-mod=mod go test -tags="$tags" -count=1 -run '^$' "${pkgs[@]}"
+				done
 			done
 		fi
 	)
