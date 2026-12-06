@@ -103,11 +103,17 @@ case "$(printf '%s' "$drafts" | grep -c .)" in
 esac
 echo "Draft $id of $tag"
 
-# A draft that is complete, possibly from an earlier build, is published as it is: a publication of
-# it may have been requested already, which could still take effect. Otherwise the draft keeps the
-# assets that are among the files with their digests, the others are deleted and the missing files
-# are uploaded.
+# A complete draft is left as it is: a publication of it may have been requested already, which could
+# still take effect. It is published only when it has the files of this build, which were checked
+# against the current release tags; one from another build stops the script, for its own run to be
+# rerun or for the draft to be deleted. Otherwise the draft keeps the assets that are among the files
+# with their digests, the others are deleted and the missing files are uploaded.
 if complete "$id"; then
+	if [ "$(assets "$id")" != "$want" ]; then
+		echo "Draft $id has the files of another build of $tag. Rerun the failed jobs of the run that" >&2
+		echo "built it, or delete the draft and run the release workflow again." >&2
+		exit 1
+	fi
 	echo "Draft $id is complete"
 else
 	for asset in $(gh api --paginate "repos/$GH_REPO/releases/$id/assets" --jq '.[] | "\(.id)/\(.name)/\(.digest)"'); do
@@ -131,7 +137,7 @@ fi
 if ! gh api --method PATCH "repos/$GH_REPO/releases/$id" -F draft=false >/dev/null; then
 	# The release can have been published although the response was lost.
 	if [ "$(gh api "repos/$GH_REPO/releases/$id" --jq .draft)" != false ]; then
-		echo "$tag could not be published; run the workflow again" >&2
+		echo "$tag could not be published; rerun the failed jobs of this run" >&2
 		exit 1
 	fi
 fi
