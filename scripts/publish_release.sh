@@ -47,16 +47,18 @@ check() {
 # complete ID tells whether the release ID has the same files, with a checksums file that lists the
 # digests of its archives: those of another build of the tag. A rerun after a publication whose end
 # was lost builds the archives again, and their digests can differ; that build passed the same checks.
+# It is called in conditions, where set -e does not apply, so a failed request exits explicitly
+# instead of passing for an incomplete release.
 complete() {
 	local got sums sums_id listed
-	got="$(assets "$1")"
+	got="$(assets "$1")" || exit 1
 	if [ "$(awk '{ print $1 }' <<<"$got")" != "$(awk '{ print $1 }' <<<"$want")" ]; then
 		return 1
 	fi
 	sums="$(printf '%s\n' "${files[@]}" | grep '_checksums\.txt$')"
-	sums_id="$(gh api --paginate "repos/$GH_REPO/releases/$1/assets" --jq ".[] | select(.name == \"$sums\") | .id")"
+	sums_id="$(gh api --paginate "repos/$GH_REPO/releases/$1/assets" --jq ".[] | select(.name == \"$sums\") | .id")" || exit 1
 	listed="$(gh api -H 'Accept: application/octet-stream' "repos/$GH_REPO/releases/assets/$sums_id" |
-		tr -d '\r' | awk '{ print $2, "sha256:" $1 }' | sort)"
+		tr -d '\r' | awk '{ print $2, "sha256:" $1 }' | sort)" || exit 1
 	[ "$listed" = "$(grep -v "^$sums " <<<"$got")" ]
 }
 
