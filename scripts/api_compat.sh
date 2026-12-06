@@ -1402,8 +1402,8 @@ generate() {
 			exit 1
 		fi
 	done
-	# The comparisons load the output with cgo off, as the generators are built. A generated file with
-	# a build constraint could hold an API that only another setting, or another platform, has: a
+	# The comparisons load the output for one platform, with cgo off and on. A generated file with a
+	# build constraint could hold an API that only another setting, or another platform, has: a
 	# build tag, an import of "C", which needs cgo, or a name that ends with a GOOS or GOARCH.
 	local f first base cgo
 	while IFS= read -r -d '' f; do
@@ -1519,61 +1519,68 @@ compare() {
 	generate "$name" "$ref" installed "$skip_from"
 	compare_installed "$name"
 
-	for m in "${modules[@]}"; do
-		# apidiff matches the packages by import path and does not compare their names, and it
-		# cannot load a module without packages. Packages under internal are part of the API too:
-		# code in the module of the model can import them.
-		released_pkgs="$(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod go list -f '{{.ImportPath}} {{.Name}}' ./...)"
-		current_pkgs="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod go list -f '{{.ImportPath}} {{.Name}}' ./...)"
-		report="$(awk 'NR == FNR { name[$1] = $2; next }
-			($1 in name) && name[$1] != $2 { print "- package " $1 ": name changed from " name[$1] " to " $2 }' \
-			<(printf '%s\n' "$released_pkgs") <(printf '%s\n' "$current_pkgs"))"
-		if [ -n "$released_pkgs" ] && [ -z "$current_pkgs" ]; then
-			report="- every package removed"
-		elif [ -n "$released_pkgs" ]; then
-			modpath="$(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod go list -m)"
-			export_file="$tmp/$name/$(echo "$m" | tr / _).export"
-			(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff$exe" -m -allow-internal -w "$export_file" "$modpath")
-			diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod apidiff_breaking -m -allow-internal "$export_file" "$modpath")"
-			while read -r pkg _; do
-				if printf '%s\n' "$current_pkgs" | awk -v p="$pkg" '$1 == p { found = 1 } END { exit !found }'; then
-					diff="$diff"$'\n'"$(GOFLAGS=-mod=mod doc_changes "$tmp/$name/released/$m" "$tmp/$name/current/$m" "$pkg")"
+	# The output is loaded with cgo off and on, as users build it: the types that it names can come
+	# from files of the models or of their dependencies that build constraints select by cgo. Loading
+	# a package that imports "C" with cgo on needs a C compiler.
+	for cgo in 0 1; do
+		export CGO_ENABLED="$cgo"
+		for m in "${modules[@]}"; do
+			# apidiff matches the packages by import path and does not compare their names, and it
+			# cannot load a module without packages. Packages under internal are part of the API too:
+			# code in the module of the model can import them.
+			released_pkgs="$(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod go list -f '{{.ImportPath}} {{.Name}}' ./...)"
+			current_pkgs="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod go list -f '{{.ImportPath}} {{.Name}}' ./...)"
+			report="$(awk 'NR == FNR { name[$1] = $2; next }
+				($1 in name) && name[$1] != $2 { print "- package " $1 ": name changed from " name[$1] " to " $2 }' \
+				<(printf '%s\n' "$released_pkgs") <(printf '%s\n' "$current_pkgs"))"
+			if [ -n "$released_pkgs" ] && [ -z "$current_pkgs" ]; then
+				report="- every package removed"
+			elif [ -n "$released_pkgs" ]; then
+				modpath="$(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod go list -m)"
+				export_file="$tmp/$name/$(echo "$m" | tr / _)-cgo$cgo.export"
+				(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff$exe" -m -allow-internal -w "$export_file" "$modpath")
+				diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod apidiff_breaking -m -allow-internal "$export_file" "$modpath")"
+				while read -r pkg _; do
+					if printf '%s\n' "$current_pkgs" | awk -v p="$pkg" '$1 == p { found = 1 } END { exit !found }'; then
+						diff="$diff"$'\n'"$(GOFLAGS=-mod=mod doc_changes "$tmp/$name/released/$m" "$tmp/$name/current/$m" "$pkg")"
+					fi
+				done < <(printf '%s\n' "$released_pkgs")
+				report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d')"
+			fi
+			# ./... leaves out directories such as testdata, where a mock can still be generated and
+			# imported by its path. Those packages are compared one by one.
+			while IFS= read -r rel; do
+				pkg="$(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod go list -m)"
+				if [ "$rel" != . ]; then
+					pkg="$pkg/$rel"
 				fi
-			done < <(printf '%s\n' "$released_pkgs")
-			report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d')"
-		fi
-		# ./... leaves out directories such as testdata, where a mock can still be generated and
-		# imported by its path. Those packages are compared one by one.
-		while IFS= read -r rel; do
-			pkg="$(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod go list -m)"
-			if [ "$rel" != . ]; then
-				pkg="$pkg/$rel"
+				if printf '%s\n' "$released_pkgs" | awk -v p="$pkg" '$1 == p { found = 1 } END { exit !found }'; then
+					continue
+				fi
+				if ! (cd "$tmp/$name/current/$m" && generated_dirs) | grep -qxF -- "$rel"; then
+					report="$(printf '%s\n%s' "$report" "- package $pkg: removed" | sed '/^$/d')"
+					continue
+				fi
+				old_name="$(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod go list -f '{{.Name}}' "$pkg")"
+				new_name="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod go list -f '{{.Name}}' "$pkg")"
+				if [ "$old_name" != "$new_name" ]; then
+					report="$(printf '%s\n%s' "$report" "- package $pkg: name changed from $old_name to $new_name" | sed '/^$/d')"
+				fi
+				export_file="$tmp/$name/$(printf '%s' "$m/$rel" | tr / _)-cgo$cgo.export"
+				(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff$exe" -allow-internal -w "$export_file" "$pkg")
+				diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod apidiff_breaking -allow-internal "$export_file" "$pkg" |
+					sed "s|^- |- $pkg.|")"
+				diff="$diff"$'\n'"$(GOFLAGS=-mod=mod doc_changes "$tmp/$name/released/$m" "$tmp/$name/current/$m" "$pkg")"
+				report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d')"
+			done < <(cd "$tmp/$name/released/$m" && generated_dirs)
+			if [ -n "$report" ]; then
+				echo "Incompatible changes to the generated API in $m with cgo $cgo, fixtures of $name, since $version:"
+				echo "$report"
+				status=1
 			fi
-			if printf '%s\n' "$released_pkgs" | awk -v p="$pkg" '$1 == p { found = 1 } END { exit !found }'; then
-				continue
-			fi
-			if ! (cd "$tmp/$name/current/$m" && generated_dirs) | grep -qxF -- "$rel"; then
-				report="$(printf '%s\n%s' "$report" "- package $pkg: removed" | sed '/^$/d')"
-				continue
-			fi
-			old_name="$(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod go list -f '{{.Name}}' "$pkg")"
-			new_name="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod go list -f '{{.Name}}' "$pkg")"
-			if [ "$old_name" != "$new_name" ]; then
-				report="$(printf '%s\n%s' "$report" "- package $pkg: name changed from $old_name to $new_name" | sed '/^$/d')"
-			fi
-			export_file="$tmp/$name/$(printf '%s' "$m/$rel" | tr / _).export"
-			(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=mod "$tmp/tools/apidiff$exe" -allow-internal -w "$export_file" "$pkg")
-			diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod apidiff_breaking -allow-internal "$export_file" "$pkg" |
-				sed "s|^- |- $pkg.|")"
-			diff="$diff"$'\n'"$(GOFLAGS=-mod=mod doc_changes "$tmp/$name/released/$m" "$tmp/$name/current/$m" "$pkg")"
-			report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d')"
-		done < <(cd "$tmp/$name/released/$m" && generated_dirs)
-		if [ -n "$report" ]; then
-			echo "Incompatible changes to the generated API in $m, fixtures of $name, since $version:"
-			echo "$report"
-			status=1
-		fi
+		done
 	done
+	export CGO_ENABLED=0
 }
 
 # compare_root VERSION compares the API of the root module with that of the tag VERSION: its path,
