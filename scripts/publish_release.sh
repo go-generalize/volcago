@@ -4,8 +4,8 @@
 #
 # Each step can be run again: the release is created as a draft, the files are uploaded to it, their
 # digests are checked, and only then is it published. A release that is already published is only
-# checked: it passes only when it has exactly these files. A publication whose response is lost is
-# checked by reading the release again. The release workflow runs one publisher per tag at a time.
+# checked: it passes only when it has these files or those of another build of the commit. A
+# publication whose response is lost is checked by reading the release again. The release workflow runs one publisher per tag at a time.
 #
 # The repository must have immutable releases enabled: GitHub then refuses to change the assets of a
 # published release, so the changes this script makes to a draft cannot reach a release that was
@@ -20,6 +20,8 @@ staging="$tag (staging)"
 # The name of a draft that this script may have sent files to. The release workflow stops a release
 # of the same major version while another has such a draft, even one whose uploads are not visible yet.
 marked="$tag (publishing)"
+# The name of a complete draft whose publication may have been requested, which is never deleted.
+releasing="$tag (releasing)"
 # The name of a draft that is being deleted, which is never published.
 retired="$tag (deleting)"
 files=("$@")
@@ -84,7 +86,8 @@ complete() {
 
 # The releases of the tag, published or drafts, from one listing: a failed request stops the script
 # before it writes anything.
-releases="$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.tag_name == \"$tag\") | \"\\(.id) \\(.draft) \\(.name == \"$retired\")\"")"
+releases="$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.tag_name == \"$tag\") |
+	\"\\(.id) \\(.draft) \\(if .name == \"$retired\" then \"deleting\" elif .name == \"$releasing\" then \"releasing\" else \"other\" end)\"")"
 published="$(awk '$2 == "false" { print $1 }' <<<"$releases")"
 if [ "$(printf '%s' "$published" | grep -c .)" -gt 1 ]; then
 	echo "There are several published releases of $tag" >&2
@@ -108,29 +111,33 @@ if [ -n "$published" ]; then
 	exit 1
 fi
 
-# A complete draft may have been sent for publication already, which could still take effect: it is
-# published only when it has the files of this build. Every other draft is retired: renamed, which
-# keeps any later run from publishing it, then deleted, and the release is staged on a new draft.
-# Requests to an earlier draft whose responses were lost, such as uploads, can still take effect, but
-# not on another release; no asset is ever deleted from a draft that can be published.
+# A draft that was sent for publication, which can still take effect, is never deleted: it is
+# published, as a complete build of the commit, whichever build it holds. Every other draft is
+# retired: renamed, which keeps any later run from publishing it, then deleted, and the release is
+# staged on a new draft. Requests to an earlier draft whose responses were lost, such as uploads,
+# can still take effect, but not on another release; no asset is ever deleted from a draft.
 id=
 retire=()
-while read -r d _ condemned; do
-	if [ "$condemned" = true ]; then
-		retire+=("$d")
-	elif complete "$d"; then
+while read -r d _ state; do
+	case "$state" in
+	releasing)
 		if [ -n "$id" ]; then
-			echo "There are several complete drafts of $tag; delete all but one" >&2
+			echo "Several drafts of $tag were sent for publication: $id and $d" >&2
 			exit 1
 		fi
 		id="$d"
-	else
+		;;
+	deleting)
+		retire+=("$d")
+		;;
+	*)
 		gh api --method PATCH "repos/$GH_REPO/releases/$d" -f name="$retired" >/dev/null
 		retire+=("$d")
-	fi
+		;;
+	esac
 done < <(awk '$2 == "true"' <<<"$releases")
 for d in ${retire[@]+"${retire[@]}"}; do
-	echo "Deleting the incomplete draft $d of $tag"
+	echo "Deleting the draft $d of $tag"
 	gh api --method DELETE "repos/$GH_REPO/releases/$d"
 done
 if [ "${#retire[@]}" -gt 0 ]; then
@@ -144,12 +151,12 @@ if [ "${#retire[@]}" -gt 0 ]; then
 fi
 
 if [ -n "$id" ]; then
-	if [ "$(assets "$id")" != "$want" ]; then
-		echo "Draft $id has the files of another build of $tag. Rerun the failed jobs of the run that" >&2
-		echo "built it, or delete the draft and run the release workflow again." >&2
+	# Renamed only after its files were checked, so it has them all.
+	if ! complete "$id"; then
+		echo "Draft $id of $tag was sent for publication, but it does not have the files of a build" >&2
 		exit 1
 	fi
-	echo "Draft $id of $tag is complete"
+	echo "Draft $id of $tag was sent for publication; publishing it"
 else
 	id="$(jq -n --arg tag "$tag" --arg name "$staging" --rawfile body "$dir/CHANGELOG.md" \
 		'{tag_name: $tag, name: $name, body: $body, draft: true}' |
@@ -163,6 +170,8 @@ else
 			"https://uploads.github.com/repos/$GH_REPO/releases/$id/assets?name=$f"
 	done
 	check "$id"
+	# Marked before the publication is requested: from then on, the draft is not deleted.
+	gh api --method PATCH "repos/$GH_REPO/releases/$id" -f name="$releasing" >/dev/null
 fi
 
 if ! gh api --method PATCH "repos/$GH_REPO/releases/$id" -F draft=false -f name="$tag" >/dev/null; then
