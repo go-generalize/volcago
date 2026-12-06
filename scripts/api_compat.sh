@@ -581,7 +581,7 @@ func main() {
 		}
 		// The types of internal packages that the API reaches: callers use their methods and fields
 		// on the values they get, while apidiff and the records above name them only.
-		r := reach{pkg: pkg.Types, seen: map[*types.Named]bool{}, found: map[string]*types.TypeName{},
+		r := reach{pkg: pkg.Types, seen: map[string]bool{}, found: map[string]*types.TypeName{},
 			instances: map[string]*types.Named{}}
 		for _, name := range scope.Names() {
 			if obj := scope.Lookup(name); obj.Exported() {
@@ -619,7 +619,7 @@ func main() {
 // type arguments. It goes through the named types of pkg and of internal packages.
 type reach struct {
 	pkg       *types.Package
-	seen      map[*types.Named]bool
+	seen      map[string]bool
 	found     map[string]*types.TypeName
 	instances map[string]*types.Named
 }
@@ -650,18 +650,21 @@ func (r *reach) visit(t types.Type) {
 		if !inside && !internalPath(obj.Pkg().Path()) {
 			return
 		}
+		key := types.TypeString(u, (*types.Package).Path)
 		if args.Len() > 0 {
-			r.instances[types.TypeString(u, (*types.Package).Path)] = u
+			r.instances[key] = u
 		}
-		if r.seen[u.Origin()] {
+		// Each instance is walked with its type arguments substituted, so that the instances it
+		// reaches in turn are seen; a bound keeps a type that grows its arguments finite.
+		if r.seen[key] || len(r.seen) > 10000 {
 			return
 		}
-		r.seen[u.Origin()] = true
+		r.seen[key] = true
 		if !inside {
 			r.found[obj.Pkg().Path()+"."+obj.Name()] = obj
 		}
-		r.visit(u.Origin().Underlying())
-		ms := types.NewMethodSet(types.NewPointer(u.Origin()))
+		r.visit(u.Underlying())
+		ms := types.NewMethodSet(types.NewPointer(u))
 		for i := range ms.Len() {
 			if ms.At(i).Obj().Exported() {
 				r.visit(ms.At(i).Type())
