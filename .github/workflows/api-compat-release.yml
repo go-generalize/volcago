@@ -71,6 +71,15 @@ jobs:
           # tags: the earlier releases this run checks with, and whether they are published; the
           # checks and the publication require the same, so none changes unchecked meanwhile.
           tags="$(scripts/release_tags.sh . "$version")"
+          # Releases of a major version are published in ascending order: the checks compare with
+          # earlier versions only, so a release below a published one could add an API that the
+          # published one lacks. The publication requires the same list, so none is published later.
+          while read -r tag _ state; do
+            if [ "$state" = published ] && [ "$(printf '%s\n' "$version" "$tag" | sort -V | tail -n 1)" = "$tag" ]; then
+              echo "$tag is published already; $version cannot be released after it" >&2
+              exit 1
+            fi
+          done <<<"$tags"
           {
             echo "version=$version"
             echo "commit=$(git rev-parse HEAD)"
