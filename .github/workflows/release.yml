@@ -103,7 +103,11 @@ jobs:
           # lost can still land.
           drafts="$(gh api --paginate "repos/$GH_REPO/releases" \
             --jq '.[] | select(.draft and ((.assets | length) > 0 or .name != .tag_name)) | .tag_name')"
-          others="$(awk -v m="$major" -v t="$TAG" '$0 ~ ("^" m "\\.[0-9]+\\.[0-9]+$") && $0 != t' <<<"$drafts")"
+          # A draft left beside an immutable published release of its tag, such as one whose creation
+          # took effect after a rerun, cannot be published any more.
+          done="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select((.draft | not) and .immutable) | .tag_name')"
+          others="$(awk -v m="$major" -v t="$TAG" 'NR == FNR { done[$0] = 1; next }
+            $0 ~ ("^" m "\\.[0-9]+\\.[0-9]+$") && $0 != t && !($0 in done)' <(printf '%s\n' "$done") - <<<"$drafts")"
           if [ -n "$others" ]; then
             echo "Draft releases of the major version are pending: $(paste -sd ' ' - <<<"$others")" >&2
             echo "Publish them by rerunning the failed jobs of their runs, or delete them, first" >&2
