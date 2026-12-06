@@ -671,9 +671,6 @@ func main() {
 				concrete = append(concrete, obj)
 				continue
 			}
-			if generic(obj.Type()) {
-				continue
-			}
 			for i := range it.NumMethods() {
 				if !it.Method(i).Exported() {
 					sealed = append(sealed, obj)
@@ -695,11 +692,12 @@ func main() {
 		for _, t := range concrete {
 			for _, i := range sealed {
 				it := i.Type().Underlying().(*types.Interface)
-				if satisfies(types.NewPointer(t.Type()), it, generic(t.Type())) {
+				g := generic(t.Type()) || generic(i.Type())
+				if satisfies(types.NewPointer(t.Type()), it, g) {
 					fmt.Printf("implements %s %s\n", t.Name(), i.Name())
-					// Of a generic type, the signatures of the methods that the interface
-					// requires, which the check above leaves out.
-					if generic(t.Type()) {
+					// Of a generic type or interface, the signatures of the methods that the
+					// interface requires, which the check above leaves out.
+					if g {
 						ms := types.NewMethodSet(types.NewPointer(t.Type()))
 						var sigs strings.Builder
 						for k := range it.NumMethods() {
@@ -709,7 +707,7 @@ func main() {
 						fmt.Printf("sealsig %s %s %x\n", t.Name(), i.Name(), sigs.String())
 					}
 				}
-				if satisfies(t.Type(), it, generic(t.Type())) {
+				if satisfies(t.Type(), it, g) {
 					fmt.Printf("valueimplements %s %s\n", t.Name(), i.Name())
 				}
 			}
@@ -746,9 +744,9 @@ func generic(t types.Type) bool {
 	return ok && n.TypeParams().Len() > 0 && n.TypeArgs().Len() == 0
 }
 
-// satisfies tells whether v implements it. The instances of a generic type, which callers create
-// with their own type arguments, are taken to implement it when v has a method of each name of it:
-// the signatures of the methods of the type can depend on its type parameters.
+// satisfies tells whether v implements it. The instances of a generic type or interface, which
+// callers create with their own type arguments, are taken to implement it when v has a method of
+// each name of it: the signatures of the methods can depend on the type parameters.
 func satisfies(v types.Type, it *types.Interface, generic bool) bool {
 	if !generic {
 		return types.Implements(v, it)
