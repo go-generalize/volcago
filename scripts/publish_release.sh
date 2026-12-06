@@ -3,10 +3,13 @@
 #   scripts/publish_release.sh TAG DIR FILE...
 #
 # Each step can be run again: the release is created as a draft, the files are uploaded to it, their
-# digests are checked, and only then is it published. Nothing is deleted or replaced, and a release
-# that is already published is only checked: it passes only when it has exactly these files. A
-# publication whose response is lost is checked by reading the release again. The release workflow
-# runs one publisher per tag at a time.
+# digests are checked, and only then is it published. A release that is already published is only
+# checked: it passes only when it has exactly these files. A publication whose response is lost is
+# checked by reading the release again. The release workflow runs one publisher per tag at a time.
+#
+# The repository must have immutable releases enabled: GitHub then refuses to change the assets of a
+# published release, so the changes this script makes to a draft cannot reach a release that was
+# published meanwhile, and the published release must be immutable for the script to pass.
 set -euo pipefail
 
 tag="$1" dir="$2"
@@ -45,6 +48,10 @@ check() {
 published="$(gh api "repos/$GH_REPO/releases/tags/$tag" --jq .id 2>/dev/null || true)"
 if [ -n "$published" ]; then
 	check "$published"
+	if [ "$(gh api "repos/$GH_REPO/releases/$published" --jq .immutable)" != true ]; then
+		echo "$tag is published, but it is not immutable" >&2
+		exit 1
+	fi
 	echo "$tag is already published with the checked files"
 	exit 0
 fi
@@ -64,26 +71,18 @@ case "$(printf '%s' "$drafts" | grep -c .)" in
 esac
 echo "Draft $id of $tag"
 
-# Uploads what is missing. Nothing is ever deleted: a draft with other files fails, for a person to
-# delete it, since it could be published meanwhile. Before each upload, the release must still be a
-# draft.
-have="$(assets "$id")"
-while read -r name digest; do
-	if [ -z "$name" ]; then
-		continue
-	fi
+# The draft keeps the assets that are among the files with their digests. Others, such as those of
+# an earlier build of the tag, are deleted, and the missing files are uploaded.
+for asset in $(gh api --paginate "repos/$GH_REPO/releases/$id/assets" --jq '.[] | "\(.id)/\(.name)/\(.digest)"'); do
+	IFS=/ read -r asset_id name digest <<<"$asset"
 	if ! grep -qxF "$name $digest" <<<"$want"; then
-		echo "Draft $id of $tag has $name ($digest), which is not one of the files to publish; delete the draft" >&2
-		exit 1
+		gh api --method DELETE "repos/$GH_REPO/releases/assets/$asset_id"
 	fi
-done <<<"$have"
+done
+have="$(assets "$id")"
 for f in "${files[@]}"; do
 	if awk -v f="$f" '$1 == f { found = 1 } END { exit !found }' <<<"$have"; then
 		continue
-	fi
-	if [ "$(gh api "repos/$GH_REPO/releases/$id" --jq .draft)" != true ]; then
-		echo "Release $id of $tag is no longer a draft; run the workflow again to check it" >&2
-		exit 1
 	fi
 	curl -fsS --retry 3 -o /dev/null -X POST -H "Authorization: Bearer $GH_TOKEN" \
 		-H "Content-Type: application/octet-stream" --data-binary "@$dir/$f" \
@@ -99,4 +98,8 @@ if ! gh api --method PATCH "repos/$GH_REPO/releases/$id" -F draft=false >/dev/nu
 	fi
 fi
 check "$id"
+if [ "$(gh api "repos/$GH_REPO/releases/$id" --jq .immutable)" != true ]; then
+	echo "$tag was published, but it is not immutable; enable immutable releases for $GH_REPO" >&2
+	exit 1
+fi
 echo "Published $tag"
