@@ -105,8 +105,25 @@ version_less() {
 # before it, and otherwise those before HEAD. The first release of a major version is only generated.
 root_modpath="$(go list -m)"
 major=v1
-if [[ "$root_modpath" =~ /(v[0-9]+)$ ]]; then
-	major="${BASH_REMATCH[1]}"
+base_modpath="$root_modpath"
+if [[ "$root_modpath" =~ ^(.*)/(v[0-9]+)$ ]]; then
+	base_modpath="${BASH_REMATCH[1]}"
+	major="${BASH_REMATCH[2]}"
+	if ! [[ "$major" =~ ^v([2-9]|[1-9][0-9]+)$ ]]; then
+		echo "the module path $root_modpath ends with $major, which only v2 and later have" >&2
+		exit 1
+	fi
+fi
+# Every major version keeps the path of the first compared release, with its suffix: a mistyped path
+# would still install from the module proxy of this check, while users could not fetch it.
+if ! git rev-parse -q --verify "refs/tags/$first_release^{commit}" >/dev/null; then
+	echo "tag $first_release is not in the repository; run git fetch --tags" >&2
+	exit 1
+fi
+first_modpath="$(git show "refs/tags/$first_release:go.mod" | awk '$1 == "module" { print $2; exit }')"
+if [ -z "$first_modpath" ] || [ "$base_modpath" != "$first_modpath" ]; then
+	echo "the module path $root_modpath is not ${first_modpath:-that of $first_release} or a major version of it" >&2
+	exit 1
 fi
 candidate="${API_COMPAT_VERSION:-}"
 if [ -n "$candidate" ]; then
