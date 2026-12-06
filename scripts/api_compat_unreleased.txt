@@ -6,5 +6,5 @@
 #          example because it does not build; the API of the root module is still compared
 # For example:
 #   v1.14.0 0123456789abcdef0123456789abcdef01234567 build
-# A release published later keeps the action listed here, since a tag pushed meanwhile cannot change
-# this file.
+# A line applies only while the tag has no release; once published, the release is compared, with
+# the digests GitHub records for its immutable archives when scripts/release_digests.txt has none.

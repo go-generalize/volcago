@@ -261,8 +261,9 @@ release_published() {
 
 # unreleased VERSION prints what scripts/api_compat_unreleased.txt lists for VERSION, build or skip,
 # or nothing, and fails when the line names another commit than that of the tag or another action.
-# A release published after a later tag was pushed keeps the action listed at that tag, which cannot
-# change: its CLI is built from the commit that the release was built from.
+# The list applies only while VERSION has no release: a release published after a later tag listed it
+# is compared as published, with its archive (released_cli), although the list at that tag cannot
+# change.
 unreleased() {
 	local line
 	line="$(tr -d '\r' <"$root/scripts/api_compat_unreleased.txt" | awk -v v="$1" '$1 == v { print $2, $3 }')"
@@ -278,14 +279,36 @@ unreleased() {
 		exit 1
 	fi
 	if release_published "$1"; then
-		echo "scripts/api_compat_unreleased.txt lists $1, which has a release since; its listed action applies" >&2
+		echo "scripts/api_compat_unreleased.txt lists $1, which has a release since; its release is compared" >&2
+		return 0
 	fi
 	echo "${line#* }"
 }
 
+# release_digest VERSION ARCHIVE prints the SHA-256 that GitHub records for ARCHIVE of the release
+# VERSION, and fails unless the release is immutable.
+release_digest() {
+	local repo json auth=() digest
+	repo="${root_modpath%/"$major"}"
+	if [ -n "${GITHUB_TOKEN:-}" ]; then
+		auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
+	fi
+	json="$(curl -fsS --retry 3 ${auth[@]+"${auth[@]}"} "https://api.github.com/repos/${repo#github.com/}/releases/tags/$1")" || exit 1
+	if [ "$(jq -r '.immutable' <<<"$json")" != true ]; then
+		echo "scripts/release_digests.txt has no digest of $2 of $1, and the release is not immutable; add them" >&2
+		exit 1
+	fi
+	digest="$(jq -r --arg name "$2" '.assets[] | select(.name == $name and .state == "uploaded") | .digest' <<<"$json")"
+	if ! [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+		echo "the release $1 has no SHA-256 digest of $2" >&2
+		exit 1
+	fi
+	echo "${digest#sha256:}"
+}
+
 # released_cli VERSION DIR puts the CLI that the release VERSION published for the platform of this
-# run into DIR, checked against its digest in scripts/release_digests.txt before it is extracted: the
-# API to keep is the one its users received. scripts/release_targets.txt names the archives.
+# run into DIR, checked against its digest in scripts/release_digests.txt, or the one GitHub records
+# for an immutable release, before it is extracted: the API to keep is the one its users received. scripts/release_targets.txt names the archives.
 released_cli() {
 	local version="$1" dir="$2" archive url want got
 	archive="$(tr -d '\r' <"$root/scripts/release_targets.txt" |
@@ -297,8 +320,9 @@ released_cli() {
 	want="$(tr -d '\r' <"$root/scripts/release_digests.txt" |
 		awk -v v="$version" -v f="$archive" '$1 == v && $2 == f { print $3 }')"
 	if [ -z "$want" ]; then
-		echo "scripts/release_digests.txt has no digest of $archive of $version; add those of the release" >&2
-		exit 1
+		# A release published after this commit was tagged has no digests here. An immutable release
+		# cannot change its assets, so the digest that GitHub records for the archive is taken.
+		want="$(release_digest "$version" "$archive")" || exit 1
 	fi
 	url="https://${root_modpath%/"$major"}/releases/download/$version"
 	mkdir "$dir/archive"
@@ -309,7 +333,7 @@ released_cli() {
 		got="$(shasum -a 256 "$dir/archive/$archive" | awk '{ print $1 }')"
 	fi
 	if [ "$got" != "$want" ]; then
-		echo "$archive of $version does not match its digest in scripts/release_digests.txt" >&2
+		echo "$archive of $version does not match its digest" >&2
 		exit 1
 	fi
 	mkdir "$dir/archive/x"
