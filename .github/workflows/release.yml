@@ -132,6 +132,10 @@ jobs:
             released="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft | not) | .tag_name')"
             if ! grep -qxF "$TAG" <<<"$released"; then
               echo "Higher releases of the major are published already: $(paste -sd ' ' - <<<"$higher")" >&2
+              # This release cannot be published any more. Its drafts that no publication can have
+              # been requested for, such as one renamed late, would stop the later releases.
+              read -ra files <<<"$FILES"
+              scripts/publish_release.sh --retire "$TAG" dist "${files[@]}"
               exit 1
             fi
           fi
