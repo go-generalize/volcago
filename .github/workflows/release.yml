@@ -113,6 +113,18 @@ jobs:
             echo "The release tags changed since the checks; run the release workflow again" >&2
             exit 1
           fi
+          # Releases of the major are published in ascending order: none below a published one,
+          # unless this one is published already and is only checked again. A higher tag that is not
+          # published does not stop it.
+          all="$(scripts/release_tags.sh "https://github.com/$GH_REPO" "$VERSION")"
+          higher="$(comm -13 <(printf '%s\n' "$list") <(printf '%s\n' "$all") | awk '$3 == "published" { print $1 }')"
+          if [ -n "$higher" ]; then
+            released="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft | not) | .tag_name')"
+            if ! grep -qxF "$TAG" <<<"$released"; then
+              echo "Higher releases of the major are published already: $(paste -sd ' ' - <<<"$higher")" >&2
+              exit 1
+            fi
+          fi
           # gh release create deletes a release whose publication it takes for failed, even when
           # GitHub published it; this script can be run again instead.
           read -ra files <<<"$FILES"
