@@ -77,9 +77,21 @@ complete() {
 
 # The releases of the tag, published or drafts, from one listing: a failed request stops the script
 # before it writes anything.
-releases="$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.tag_name == \"$tag\") | \"\\(.id) \\(.draft)\"")"
+releases="$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.tag_name == \"$tag\") | \"\\(.id) \\(.draft) \\(.assets | length)\"")"
 published="$(awk '$2 == "false" { print $1 }' <<<"$releases")"
-drafts="$(awk '$2 == "true" { print $1 }' <<<"$releases")"
+# A draft without assets was never sent for publication, which this script requests only for a
+# complete draft. A creation whose response was lost can leave one beside the draft of a rerun, so
+# the empty drafts other than the one to use are deleted.
+drafts="$(awk '$2 == "true" && $3 > 0 { print $1 }' <<<"$releases")"
+empty="$(awk '$2 == "true" && $3 == 0 { print $1 }' <<<"$releases" | sort -n)"
+if [ -z "$published" ] && [ -z "$drafts" ] && [ -n "$empty" ]; then
+	drafts="$(head -n 1 <<<"$empty")"
+	empty="$(tail -n +2 <<<"$empty")"
+fi
+for d in $empty; do
+	echo "Deleting the empty draft $d of $tag"
+	gh api --method DELETE "repos/$GH_REPO/releases/$d"
+done
 if [ "$(printf '%s' "$published" | grep -c .)" -gt 1 ]; then
 	echo "There are several published releases of $tag" >&2
 	exit 1
@@ -110,7 +122,7 @@ case "$(printf '%s' "$drafts" | grep -c .)" in
 	;;
 1) id="$drafts" ;;
 *)
-	echo "There are several drafts of $tag; delete all but one" >&2
+	echo "There are several drafts of $tag with assets; delete all but one" >&2
 	exit 1
 	;;
 esac
