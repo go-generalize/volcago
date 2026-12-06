@@ -674,7 +674,9 @@ func main() {
 		// Which exported types, and unexported ones that the API reaches, such as the result of an
 		// exported function, satisfy each interface of the package with an unexported method that
 		// callers can name or reach, which no other package can implement: the unexported methods
-		// themselves are not listed, so their loss shows here.
+		// themselves are not listed, so their loss shows here. Only types and interfaces without type
+		// parameters are checked: deciding which instances of generic ones satisfy which would take
+		// the inference of the compiler, and the generated code declares no generic sealed interface.
 		var concrete []*types.TypeName
 		var sealed []sealedIface
 		for _, name := range scope.Names() {
@@ -728,24 +730,17 @@ func main() {
 			sealed = append(sealed, sealedIface{name, r.anon[key]})
 		}
 		for _, t := range concrete {
+			if generic(t.Type()) {
+				continue
+			}
 			for _, i := range sealed {
-				it := i.typ.Underlying().(*types.Interface)
-				g := generic(t.Type()) || generic(i.typ) || len(typeParamsIn(i.typ)) > 0
-				if satisfies(types.NewPointer(t.Type()), i.typ, g) {
-					fmt.Printf("implements %s %s\n", t.Name(), i.name)
-					// Of a generic type or interface, the signatures of the methods that the
-					// interface requires, which the check above leaves out.
-					if g {
-						ms := types.NewMethodSet(types.NewPointer(t.Type()))
-						var sigs strings.Builder
-						for k := range it.NumMethods() {
-							m := it.Method(k)
-							fmt.Fprintf(&sigs, "%s %s;", m.Id(), canon(ms.Lookup(m.Pkg(), m.Name()).Type()))
-						}
-						fmt.Printf("sealsig %s %s %x\n", t.Name(), i.name, sigs.String())
-					}
+				if generic(i.typ) || strings.Contains(expand(i.typ), "$") {
+					continue
 				}
-				if satisfies(t.Type(), i.typ, g) {
+				if satisfies(types.NewPointer(t.Type()), i.typ) {
+					fmt.Printf("implements %s %s\n", t.Name(), i.name)
+				}
+				if satisfies(t.Type(), i.typ) {
 					fmt.Printf("valueimplements %s %s\n", t.Name(), i.name)
 				}
 			}
@@ -776,57 +771,6 @@ func main() {
 	}
 }
 
-// typeParamsIn lists the type parameters that t holds, each once.
-func typeParamsIn(t types.Type) []*types.TypeParam {
-	var list []*types.TypeParam
-	seen := map[*types.TypeParam]bool{}
-	var walk func(t types.Type, depth int)
-	walk = func(t types.Type, depth int) {
-		if depth > 100 {
-			return
-		}
-		switch a := types.Unalias(t).(type) {
-		case *types.TypeParam:
-			if !seen[a] {
-				seen[a] = true
-				list = append(list, a)
-			}
-		case *types.Pointer:
-			walk(a.Elem(), depth+1)
-		case *types.Slice:
-			walk(a.Elem(), depth+1)
-		case *types.Array:
-			walk(a.Elem(), depth+1)
-		case *types.Map:
-			walk(a.Key(), depth+1)
-			walk(a.Elem(), depth+1)
-		case *types.Chan:
-			walk(a.Elem(), depth+1)
-		case *types.Signature:
-			for i := range a.Params().Len() {
-				walk(a.Params().At(i).Type(), depth+1)
-			}
-			for i := range a.Results().Len() {
-				walk(a.Results().At(i).Type(), depth+1)
-			}
-		case *types.Named:
-			for i := range a.TypeArgs().Len() {
-				walk(a.TypeArgs().At(i), depth+1)
-			}
-		case *types.Struct:
-			for i := range a.NumFields() {
-				walk(a.Field(i).Type(), depth+1)
-			}
-		case *types.Interface:
-			for i := range a.NumMethods() {
-				walk(a.Method(i).Type(), depth+1)
-			}
-		}
-	}
-	walk(t, 0)
-	return list
-}
-
 // sealedIface is an interface with an unexported method, and the name it is recorded under.
 type sealedIface struct {
 	name string
@@ -842,377 +786,14 @@ func generic(t types.Type) bool {
 	return ok && n.TypeParams().Len() > 0 && n.TypeArgs().Len() == 0
 }
 
-// tparamsOf returns the type parameters of a generic named type or alias, and its origin.
-func tparamsOf(t types.Type) (*types.TypeParamList, types.Type) {
-	if a, ok := t.(*types.Alias); ok && a.TypeParams().Len() > 0 {
-		return a.TypeParams(), a.Origin()
-	}
-	if n, ok := types.Unalias(t).(*types.Named); ok {
-		return n.TypeParams(), n.Origin()
-	}
-	return nil, nil
-}
-
-// satisfies tells whether v implements the interface iface. With g, v or iface is generic, and
-// callers create the instances with their own type arguments: the method signatures of v and iface
-// are unified, with the type parameters of both as variables, and the constraints are checked for
-// the arguments that come out as types without type parameters.
-func satisfies(v, iface types.Type, g bool) bool {
+// satisfies tells whether v implements the interface iface, or satisfies it when it is a constraint
+// with type terms.
+func satisfies(v, iface types.Type) bool {
 	it := iface.Underlying().(*types.Interface)
-	if !g {
-		// A constraint with type terms is satisfied, not implemented.
-		if !it.IsMethodSet() {
-			return types.Satisfies(v, it)
-		}
-		return types.Implements(v, it)
+	if !it.IsMethodSet() {
+		return types.Satisfies(v, it)
 	}
-	tparams, origin := tparamsOf(iface)
-	u := unifier{ip: map[*types.TypeParam]bool{}, bind: map[tvar]types.Type{}, vparams: map[int]*types.TypeParam{}}
-	for i := range tparams.Len() {
-		u.ip[tparams.At(i)] = true
-	}
-	// An interface literal in a generic function holds type parameters of the function.
-	free := typeParamsIn(iface)
-	if tparams.Len() > 0 {
-		free = nil
-	}
-	for _, p := range free {
-		u.ip[p] = true
-	}
-	ms := types.NewMethodSet(v)
-	for i := range it.NumMethods() {
-		m := it.Method(i)
-		sel := ms.Lookup(m.Pkg(), m.Name())
-		if sel == nil || !u.unify(m.Type(), sel.Type()) {
-			return false
-		}
-	}
-	// A type parameter of v bound to a type must accept it.
-	for _, p := range u.vparams {
-		t := u.resolve(p)
-		if _, ok := t.(*types.TypeParam); !ok && !strings.Contains(canon(t), "$") &&
-			!strings.Contains(canon(p.Constraint()), "$") && !types.Satisfies(t, p.Constraint().Underlying().(*types.Interface)) {
-			return false
-		}
-	}
-	// Type parameters joined with one another must admit a common type.
-	for k := range u.bind {
-		p := k.iface
-		if p == nil {
-			p = u.vparams[k.pos]
-		}
-		if q, ok := u.resolve(p).(*types.TypeParam); ok && q != p && !overlap(p.Constraint(), q.Constraint()) {
-			return false
-		}
-	}
-	// A type parameter of the function bound to a type must accept it.
-	for _, p := range free {
-		t := u.resolve(p)
-		if _, ok := t.(*types.TypeParam); !ok && !strings.Contains(canon(t), "$") &&
-			!strings.Contains(canon(p.Constraint()), "$") && !types.Satisfies(t, p.Constraint().Underlying().(*types.Interface)) {
-			return false
-		}
-	}
-	if tparams.Len() == 0 {
-		return true
-	}
-	args := make([]types.Type, tparams.Len())
-	for i := range tparams.Len() {
-		p := tparams.At(i)
-		t := u.resolve(p)
-		if t == types.Type(p) {
-			// Not in any method: any argument that satisfies the constraint.
-			args[i] = p
-			continue
-		}
-		if strings.Contains(canon(t), "$") {
-			// It depends on type parameters, which callers choose.
-			return true
-		}
-		args[i] = t
-	}
-	inst, err := types.Instantiate(nil, origin, args, true)
-	if err != nil {
-		return false
-	}
-	// Of a generic type, or a pointer to one, the methods were matched above; types.Implements
-	// would compare them with those of the uninstantiated type.
-	base := v
-	if p, ok := v.(*types.Pointer); ok {
-		base = p.Elem()
-	}
-	return generic(base) || types.Implements(v, inst.Underlying().(*types.Interface))
-}
-
-// overlap tells whether some type can satisfy both constraints a and b. The candidates are the types
-// of their type terms: such a type itself, or, for a term ~X, a type defined with the underlying
-// type X, which can have any methods, when every list of terms of both admits it. Without terms,
-// or with a constraint that refers to type parameters, they are taken to overlap.
-func overlap(a, b types.Type) bool {
-	if strings.Contains(canon(a), "$") || strings.Contains(canon(b), "$") {
-		return true
-	}
-	ia, oka := a.Underlying().(*types.Interface)
-	ib, okb := b.Underlying().(*types.Interface)
-	if !oka || !okb {
-		return true
-	}
-	ra, rb := termLists(ia), termLists(ib)
-	if len(ra) == 0 && len(rb) == 0 {
-		return true
-	}
-	for _, list := range append(append([][]*types.Term{}, ra...), rb...) {
-		for _, t := range list {
-			if types.Satisfies(t.Type(), ia) && types.Satisfies(t.Type(), ib) {
-				return true
-			}
-			if t.Tilde() && admitsDefined(ra, t.Type()) && admitsDefined(rb, t.Type()) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-// admitsDefined tells whether every list of terms admits a defined type with the underlying type x.
-func admitsDefined(lists [][]*types.Term, x types.Type) bool {
-	for _, list := range lists {
-		found := false
-		for _, t := range list {
-			if t.Tilde() && types.Identical(t.Type().Underlying(), x.Underlying()) {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return false
-		}
-	}
-	return true
-}
-
-// termLists returns the lists of type terms that an interface embeds, those of the interfaces it
-// embeds included: a type of its type set matches a term of each list.
-func termLists(it *types.Interface) [][]*types.Term {
-	var lists [][]*types.Term
-	for i := range it.NumEmbeddeds() {
-		switch e := types.Unalias(it.EmbeddedType(i)).(type) {
-		case *types.Union:
-			list := make([]*types.Term, e.Len())
-			for j := range e.Len() {
-				list[j] = e.Term(j)
-			}
-			lists = append(lists, list)
-		case *types.Interface:
-			lists = append(lists, termLists(e)...)
-		default:
-			if inner, ok := e.Underlying().(*types.Interface); ok {
-				lists = append(lists, termLists(inner)...)
-			} else {
-				lists = append(lists, []*types.Term{types.NewTerm(false, e)})
-			}
-		}
-	}
-	return lists
-}
-
-// tvar is a type variable of a unification: a type parameter of the interface, or one of the type by
-// its position, since each method of a generic type declares its own receiver type parameters.
-type tvar struct {
-	iface *types.TypeParam
-	pos   int
-}
-
-// unifier matches the signatures of the methods of an interface with those of a type, binding the
-// type parameters of both (ip are those of the interface) to the types they meet, which can be other
-// type parameters, so that a parameter met twice requires the same type both times.
-type unifier struct {
-	ip      map[*types.TypeParam]bool
-	bind    map[tvar]types.Type
-	vparams map[int]*types.TypeParam
-	depth   int
-}
-
-func (u *unifier) key(t types.Type) (tvar, bool) {
-	p, ok := t.(*types.TypeParam)
-	if !ok {
-		return tvar{}, false
-	}
-	if u.ip[p] {
-		return tvar{iface: p}, true
-	}
-	if _, ok := u.vparams[p.Index()]; !ok {
-		u.vparams[p.Index()] = p
-	}
-	return tvar{pos: p.Index()}, true
-}
-
-// resolve follows the bindings of a type variable.
-func (u *unifier) resolve(t types.Type) types.Type {
-	t = types.Unalias(t)
-	for range 1000 {
-		k, ok := u.key(t)
-		if !ok {
-			return t
-		}
-		b, ok := u.bind[k]
-		if !ok {
-			return t
-		}
-		t = types.Unalias(b)
-	}
-	return t
-}
-
-// occurs tells whether the variable k is in t, which it then cannot stand for.
-func (u *unifier) occurs(k tvar, t types.Type, depth int) bool {
-	if depth > 1000 {
-		return true
-	}
-	t = u.resolve(t)
-	if j, ok := u.key(t); ok {
-		return j == k
-	}
-	switch a := t.(type) {
-	case *types.Pointer:
-		return u.occurs(k, a.Elem(), depth+1)
-	case *types.Slice:
-		return u.occurs(k, a.Elem(), depth+1)
-	case *types.Array:
-		return u.occurs(k, a.Elem(), depth+1)
-	case *types.Map:
-		return u.occurs(k, a.Key(), depth+1) || u.occurs(k, a.Elem(), depth+1)
-	case *types.Chan:
-		return u.occurs(k, a.Elem(), depth+1)
-	case *types.Signature:
-		for i := range a.Params().Len() {
-			if u.occurs(k, a.Params().At(i).Type(), depth+1) {
-				return true
-			}
-		}
-		for i := range a.Results().Len() {
-			if u.occurs(k, a.Results().At(i).Type(), depth+1) {
-				return true
-			}
-		}
-	case *types.Named:
-		for i := range a.TypeArgs().Len() {
-			if u.occurs(k, a.TypeArgs().At(i), depth+1) {
-				return true
-			}
-		}
-	case *types.Struct:
-		for i := range a.NumFields() {
-			if u.occurs(k, a.Field(i).Type(), depth+1) {
-				return true
-			}
-		}
-	case *types.Interface:
-		for i := range a.NumMethods() {
-			if u.occurs(k, a.Method(i).Type(), depth+1) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func (u *unifier) unify(x, y types.Type) bool {
-	// A binding of a variable to a type that holds it would not end.
-	if u.depth++; u.depth > 10000 {
-		return false
-	}
-	defer func() { u.depth-- }()
-	x, y = u.resolve(x), u.resolve(y)
-	kx, okx := u.key(x)
-	ky, oky := u.key(y)
-	switch {
-	case okx && oky && kx == ky:
-		return true
-	case okx:
-		if u.occurs(kx, y, 0) {
-			return false
-		}
-		u.bind[kx] = y
-		return true
-	case oky:
-		if u.occurs(ky, x, 0) {
-			return false
-		}
-		u.bind[ky] = x
-		return true
-	}
-	switch a := x.(type) {
-	case *types.Pointer:
-		b, ok := y.(*types.Pointer)
-		return ok && u.unify(a.Elem(), b.Elem())
-	case *types.Slice:
-		b, ok := y.(*types.Slice)
-		return ok && u.unify(a.Elem(), b.Elem())
-	case *types.Array:
-		b, ok := y.(*types.Array)
-		return ok && a.Len() == b.Len() && u.unify(a.Elem(), b.Elem())
-	case *types.Map:
-		b, ok := y.(*types.Map)
-		return ok && u.unify(a.Key(), b.Key()) && u.unify(a.Elem(), b.Elem())
-	case *types.Chan:
-		b, ok := y.(*types.Chan)
-		return ok && a.Dir() == b.Dir() && u.unify(a.Elem(), b.Elem())
-	case *types.Signature:
-		b, ok := y.(*types.Signature)
-		if !ok || a.Variadic() != b.Variadic() || a.TypeParams().Len() != b.TypeParams().Len() ||
-			a.Params().Len() != b.Params().Len() || a.Results().Len() != b.Results().Len() {
-			return false
-		}
-		for i := range a.Params().Len() {
-			if !u.unify(a.Params().At(i).Type(), b.Params().At(i).Type()) {
-				return false
-			}
-		}
-		for i := range a.Results().Len() {
-			if !u.unify(a.Results().At(i).Type(), b.Results().At(i).Type()) {
-				return false
-			}
-		}
-		return true
-	case *types.Named:
-		b, ok := y.(*types.Named)
-		if !ok || a.Origin().Obj() != b.Origin().Obj() || a.TypeArgs().Len() != b.TypeArgs().Len() {
-			return false
-		}
-		for i := range a.TypeArgs().Len() {
-			if !u.unify(a.TypeArgs().At(i), b.TypeArgs().At(i)) {
-				return false
-			}
-		}
-		return true
-	case *types.Struct:
-		b, ok := y.(*types.Struct)
-		if !ok || a.NumFields() != b.NumFields() {
-			return false
-		}
-		for i := range a.NumFields() {
-			f, g := a.Field(i), b.Field(i)
-			if f.Id() != g.Id() || f.Anonymous() != g.Anonymous() || a.Tag(i) != b.Tag(i) || !u.unify(f.Type(), g.Type()) {
-				return false
-			}
-		}
-		return true
-	case *types.Interface:
-		// The methods are ordered by their ids.
-		b, ok := y.(*types.Interface)
-		if !ok || a.NumMethods() != b.NumMethods() ||
-			strings.Join(restrictions(a), "; ") != strings.Join(restrictions(b), "; ") {
-			return false
-		}
-		for i := range a.NumMethods() {
-			if a.Method(i).Id() != b.Method(i).Id() || !u.unify(a.Method(i).Type(), b.Method(i).Type()) {
-				return false
-			}
-		}
-		return true
-	}
-	return canon(x) == canon(y)
+	return types.Implements(v, it)
 }
 
 // reach collects the named types of internal packages other than pkg, and the unexported ones of pkg,
@@ -1319,14 +900,9 @@ func (r *reach) visit(t types.Type) {
 		}
 	case *types.Interface:
 		for i := range u.NumMethods() {
-			// With the constraints of the type parameters of a generic function in it, which
-			// callers fill in.
-			if m := u.Method(i); !m.Exported() && m.Pkg() == r.pkg {
-				key := expand(u)
-				for _, p := range typeParamsIn(u) {
-					key += fmt.Sprintf(" $%d %s", p.Index(), expand(p.Constraint()))
-				}
-				r.anon[key] = u
+			// Not one that holds type parameters, which the check leaves out.
+			if m := u.Method(i); !m.Exported() && m.Pkg() == r.pkg && !strings.Contains(expand(u), "$") {
+				r.anon[expand(u)] = u
 				break
 			}
 		}
@@ -1548,8 +1124,6 @@ doc_changes() {
 				comparable[$2] = 1
 			} else if ($1 == "implements" || $1 == "valueimplements") {
 				impl[$1 " " $2 " " $3] = 1
-			} else if ($1 == "sealsig") {
-				sealsig[$2, $3] = $4
 			} else if ($1 == "local") {
 				# An unexported type that the API reaches; only its records of implements count.
 			} else {
@@ -1576,9 +1150,6 @@ doc_changes() {
 		}
 		$1 == "type" && ($2 in iface) && iface[$2] != $5 {
 			print "- " p "." $2 ": interface or type set changed"
-		}
-		$1 == "sealsig" && (($2, $3) in sealsig) && sealsig[$2, $3] != $4 {
-			print "- " p "." $2 ": the methods by which it implements " p "." $3 " changed"
 		}
 		$1 == "func" && ($2 in sig) && sig[$2] != $3 {
 			print "- " p "." $2 ": signature changed"
