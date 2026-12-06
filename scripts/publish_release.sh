@@ -47,12 +47,32 @@ check() {
 # The published release of the tag, if there is one.
 published="$(gh api "repos/$GH_REPO/releases/tags/$tag" --jq .id 2>/dev/null || true)"
 if [ -n "$published" ]; then
-	check "$published"
 	if [ "$(gh api "repos/$GH_REPO/releases/$published" --jq .immutable)" != true ]; then
 		echo "$tag is published, but it is not immutable" >&2
 		exit 1
 	fi
-	echo "$tag is already published with the checked files"
+	if [ "$(assets "$published")" = "$want" ]; then
+		echo "$tag is already published with the checked files"
+		exit 0
+	fi
+	# A rerun after a publication whose end was lost builds the archives again, and their digests can
+	# differ. The release, which cannot change, passes when it has the same files and its checksums
+	# file lists the digests of its archives; the build it came from passed the same checks.
+	got="$(assets "$published")"
+	if [ "$(awk '{ print $1 }' <<<"$got")" != "$(awk '{ print $1 }' <<<"$want")" ]; then
+		echo "The release $tag ($published) has other files than the checked ones:" >&2
+		diff <(awk '{ print $1 }' <<<"$want") <(awk '{ print $1 }' <<<"$got") >&2 || true
+		exit 1
+	fi
+	sums="$(printf '%s\n' "${files[@]}" | grep '_checksums\.txt$')"
+	sums_id="$(gh api --paginate "repos/$GH_REPO/releases/$published/assets" --jq ".[] | select(.name == \"$sums\") | .id")"
+	listed="$(gh api -H 'Accept: application/octet-stream' "repos/$GH_REPO/releases/assets/$sums_id" |
+		tr -d '\r' | awk '{ print $2, "sha256:" $1 }' | sort)"
+	if [ "$listed" != "$(grep -v "^$sums " <<<"$got")" ]; then
+		echo "The checksums of the release $tag ($published) do not match its archives" >&2
+		exit 1
+	fi
+	echo "$tag is already published, from another build of the same commit"
 	exit 0
 fi
 
