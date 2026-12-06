@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Prints the release tags of the major version of VERSION in REPO, a URL or a path, other than VERSION
 # itself, each with its commit and whether GH_REPO has published a release of it, sorted; with
-# lower, only those of lower versions, the baselines of VERSION:
-#   GH_REPO=owner/name scripts/release_tags.sh REPO VERSION [lower]
+# lower, only those of lower versions, the baselines of VERSION; with side, all of them, each followed
+# by lower or higher, from one reading:
+#   GH_REPO=owner/name scripts/release_tags.sh REPO VERSION [lower|side]
 #
 # The release workflow records them when it builds and requires the same wherever it checks and
 # before it publishes, so that no earlier release appears, moves or becomes published unchecked
@@ -50,6 +51,10 @@ PUBLISHED="$published" awk -v m="$major" -v v="$version" -v only="$only" '
 	}
 	END {
 		for (t in commit) {
-			print t, commit[t], (t in released ? "published" : "unpublished")
+			if (only == "side") {
+				print t, commit[t], (t in released ? "published" : "unpublished"), (lower(t, v) ? "lower" : "higher")
+			} else {
+				print t, commit[t], (t in released ? "published" : "unpublished")
+			}
 		}
 	}' <<<"$refs" | sort
