@@ -865,6 +865,31 @@ func (u *unifier) unify(x, y types.Type) bool {
 			}
 		}
 		return true
+	case *types.Struct:
+		b, ok := y.(*types.Struct)
+		if !ok || a.NumFields() != b.NumFields() {
+			return false
+		}
+		for i := range a.NumFields() {
+			f, g := a.Field(i), b.Field(i)
+			if f.Id() != g.Id() || f.Anonymous() != g.Anonymous() || a.Tag(i) != b.Tag(i) || !u.unify(f.Type(), g.Type()) {
+				return false
+			}
+		}
+		return true
+	case *types.Interface:
+		// The methods are ordered by their ids.
+		b, ok := y.(*types.Interface)
+		if !ok || a.NumMethods() != b.NumMethods() ||
+			strings.Join(restrictions(a), "; ") != strings.Join(restrictions(b), "; ") {
+			return false
+		}
+		for i := range a.NumMethods() {
+			if a.Method(i).Id() != b.Method(i).Id() || !u.unify(a.Method(i).Type(), b.Method(i).Type()) {
+				return false
+			}
+		}
+		return true
 	}
 	return canon(x) == canon(y)
 }
