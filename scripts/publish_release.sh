@@ -17,6 +17,8 @@ shift 2
 # The name of a draft that this script may have sent files to. The release workflow stops a release
 # of the same major version while another has such a draft, even one whose uploads are not visible yet.
 marked="$tag (publishing)"
+# The name of a draft that is being deleted, which is never published.
+retired="$tag (deleting)"
 files=("$@")
 : "${GH_REPO:?}" "${GH_TOKEN:?}"
 
@@ -43,8 +45,7 @@ done
 want="$(printf '%s' "$want" | sort)"
 
 # assets ID prints the names and digests of the uploaded assets of the release ID in the same form. An
-# asset whose upload failed can stay in the starter state; it counts as missing, and on a draft it is
-# deleted and uploaded again.
+# asset whose upload failed can stay in the starter state; it counts as missing.
 assets() {
 	gh api --paginate "repos/$GH_REPO/releases/$1/assets" --jq '.[] | select(.state == "uploaded") | "\(.name) \(.digest)"' | sort
 }
@@ -79,22 +80,9 @@ complete() {
 }
 
 # The releases of the tag, published or drafts, from one listing: a failed request stops the script
-# before it writes anything. A draft is marked, by its name, before anything is uploaded to it.
-releases="$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.tag_name == \"$tag\") | \"\\(.id) \\(.draft) \\(.assets | length) \\(.name == \"$marked\")\"")"
+# before it writes anything.
+releases="$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.tag_name == \"$tag\") | \"\\(.id) \\(.draft) \\(.name == \"$retired\")\"")"
 published="$(awk '$2 == "false" { print $1 }' <<<"$releases")"
-# A draft without assets and without the mark was never sent anything, nor for publication, which
-# this script requests only for a complete draft. A creation whose response was lost can leave one
-# beside the draft of a rerun, so those other than the one to use are deleted.
-drafts="$(awk '$2 == "true" && ($3 > 0 || $4 == "true") { print $1 }' <<<"$releases")"
-empty="$(awk '$2 == "true" && $3 == 0 && $4 != "true" { print $1 }' <<<"$releases" | sort -n)"
-if [ -z "$published" ] && [ -z "$drafts" ] && [ -n "$empty" ]; then
-	drafts="$(head -n 1 <<<"$empty")"
-	empty="$(tail -n +2 <<<"$empty")"
-fi
-for d in $empty; do
-	echo "Deleting the empty draft $d of $tag"
-	gh api --method DELETE "repos/$GH_REPO/releases/$d"
-done
 if [ "$(printf '%s' "$published" | grep -c .)" -gt 1 ]; then
 	echo "There are several published releases of $tag" >&2
 	exit 1
@@ -117,48 +105,55 @@ if [ -n "$published" ]; then
 	exit 1
 fi
 
-case "$(printf '%s' "$drafts" | grep -c .)" in
-0)
-	id="$(jq -n --arg tag "$tag" --rawfile body "$dir/CHANGELOG.md" \
-		'{tag_name: $tag, name: $tag, body: $body, draft: true}' |
-		gh api --method POST "repos/$GH_REPO/releases" --input - --jq .id)"
-	;;
-1) id="$drafts" ;;
-*)
-	echo "There are several drafts of $tag with assets; delete all but one" >&2
-	exit 1
-	;;
-esac
-echo "Draft $id of $tag"
+# A complete draft may have been sent for publication already, which could still take effect: it is
+# published only when it has the files of this build. Every other draft is retired: renamed, which
+# keeps any later run from publishing it, then deleted, and the release is staged on a new draft.
+# Requests to an earlier draft whose responses were lost, such as uploads, can still take effect, but
+# not on another release; no asset is ever deleted from a draft that can be published.
+id=
+retire=()
+while read -r d _ condemned; do
+	if [ "$condemned" = true ]; then
+		retire+=("$d")
+	elif complete "$d"; then
+		if [ -n "$id" ]; then
+			echo "There are several complete drafts of $tag; delete all but one" >&2
+			exit 1
+		fi
+		id="$d"
+	else
+		gh api --method PATCH "repos/$GH_REPO/releases/$d" -f name="$retired" >/dev/null
+		retire+=("$d")
+	fi
+done < <(awk '$2 == "true"' <<<"$releases")
+for d in ${retire[@]+"${retire[@]}"}; do
+	echo "Deleting the incomplete draft $d of $tag"
+	gh api --method DELETE "repos/$GH_REPO/releases/$d"
+done
+if [ "${#retire[@]}" -gt 0 ]; then
+	left="$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.tag_name == \"$tag\") | .id")"
+	for d in "${retire[@]}"; do
+		if grep -qxF "$d" <<<"$left"; then
+			echo "The draft $d of $tag is not deleted yet; rerun the failed jobs of this run" >&2
+			exit 1
+		fi
+	done
+fi
 
-# A complete draft is left as it is: a publication of it may have been requested already, which could
-# still take effect. It is published only when it has the files of this build, which were checked
-# against the current release tags; one from another build stops the script, for its own run to be
-# rerun or for the draft to be deleted. Otherwise the draft keeps the assets that are among the files
-# with their digests, the others are deleted and the missing files are uploaded.
-if complete "$id"; then
+if [ -n "$id" ]; then
 	if [ "$(assets "$id")" != "$want" ]; then
 		echo "Draft $id has the files of another build of $tag. Rerun the failed jobs of the run that" >&2
 		echo "built it, or delete the draft and run the release workflow again." >&2
 		exit 1
 	fi
-	echo "Draft $id is complete"
+	echo "Draft $id of $tag is complete"
 else
-	# The whole listing is read before anything is deleted.
-	listing="$(gh api --paginate "repos/$GH_REPO/releases/$id/assets" --jq '.[] | "\(.id)/\(.name)/\(.digest)"')"
-	# Marked before any upload, whose response can be lost while it still lands later.
-	gh api --method PATCH "repos/$GH_REPO/releases/$id" -f name="$marked" >/dev/null
-	for asset in $listing; do
-		IFS=/ read -r asset_id name digest <<<"$asset"
-		if ! grep -qxF "$name $digest" <<<"$want"; then
-			gh api --method DELETE "repos/$GH_REPO/releases/assets/$asset_id"
-		fi
-	done
-	have="$(assets "$id")"
+	# Created with the mark: files are sent to it next.
+	id="$(jq -n --arg tag "$tag" --arg name "$marked" --rawfile body "$dir/CHANGELOG.md" \
+		'{tag_name: $tag, name: $name, body: $body, draft: true}' |
+		gh api --method POST "repos/$GH_REPO/releases" --input - --jq .id)"
+	echo "Draft $id of $tag"
 	for f in "${files[@]}"; do
-		if awk -v f="$f" '$1 == f { found = 1 } END { exit !found }' <<<"$have"; then
-			continue
-		fi
 		curl -fsS --retry 3 -o /dev/null -X POST -H "Authorization: Bearer $GH_TOKEN" \
 			-H "Content-Type: application/octet-stream" --data-binary "@$dir/$f" \
 			"https://uploads.github.com/repos/$GH_REPO/releases/$id/assets?name=$f"
