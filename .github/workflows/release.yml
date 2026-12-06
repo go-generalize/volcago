@@ -103,7 +103,7 @@ jobs:
           # effect; a draft without assets and without those names, such as one whose creation took
           # effect late, was never sent anything.
           drafts="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft and
-            ((.assets | length) > 0 or (.name // "" | endswith(" (publishing)") or test(" \\(releasing [0-9a-f]+\\)$") or endswith(" (deleting)"))))
+            ((.assets | length) > 0 or (.name // "" | test(" \\(publishing [0-9a-f]+\\)$") or test(" \\(releasing [0-9a-f]+\\)$") or endswith(" (deleting)"))))
             | .tag_name')"
           # A draft left beside an immutable published release of its tag, such as one whose creation
           # took effect after a rerun, cannot be published any more.
