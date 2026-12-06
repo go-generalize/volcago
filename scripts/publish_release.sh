@@ -26,7 +26,18 @@ sha256() {
 }
 
 # The names and digests the release must have, one "name sha256:digest" per line, sorted.
-want="$(for f in "${files[@]}"; do echo "$f sha256:$(sha256 "$dir/$f")"; done | sort)"
+# Each digest is read in its own assignment, so that a file that cannot be read stops the script
+# before it writes anything.
+want=
+for f in "${files[@]}"; do
+	digest="$(sha256 "$dir/$f")"
+	if [ -z "$digest" ]; then
+		echo "Cannot read the digest of $dir/$f" >&2
+		exit 1
+	fi
+	want+="$f sha256:$digest"$'\n'
+done
+want="$(printf '%s' "$want" | sort)"
 
 # assets ID prints the names and digests of the uploaded assets of the release ID in the same form. An
 # asset whose upload failed can stay in the starter state; it counts as missing, and on a draft it is
@@ -118,7 +129,9 @@ if complete "$id"; then
 	fi
 	echo "Draft $id is complete"
 else
-	for asset in $(gh api --paginate "repos/$GH_REPO/releases/$id/assets" --jq '.[] | "\(.id)/\(.name)/\(.digest)"'); do
+	# The whole listing is read before anything is deleted.
+	listing="$(gh api --paginate "repos/$GH_REPO/releases/$id/assets" --jq '.[] | "\(.id)/\(.name)/\(.digest)"')"
+	for asset in $listing; do
 		IFS=/ read -r asset_id name digest <<<"$asset"
 		if ! grep -qxF "$name $digest" <<<"$want"; then
 			gh api --method DELETE "repos/$GH_REPO/releases/assets/$asset_id"
