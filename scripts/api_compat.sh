@@ -1246,7 +1246,7 @@ generate() {
 			# The CLI installed with go install generates with the cgo default of the host, as
 			# users run it, while the others generate with cgo off; compare_installed requires the
 			# same output.
-			if [ "$side" = installed ]; then
+			if [ "$side" = installed ] || [ "$side" = released_installed ]; then
 				unset CGO_ENABLED
 			fi
 			# go generate -n prints the commands to stderr, along with warnings such as one for a
@@ -1271,7 +1271,7 @@ generate() {
 	for m in "${modules[@]}"; do
 		if ! (
 			cd "$dir/$m"
-			if [ "$side" = installed ]; then
+			if [ "$side" = installed ] || [ "$side" = released_installed ]; then
 				unset CGO_ENABLED
 			fi
 			GOFLAGS=-mod=mod PATH="$dir/bin:$PATH" go generate -run "$mockgen_directive" ./...
@@ -1372,6 +1372,26 @@ compare() {
 	fi
 	install_mockgen "$tmp/released" "$(git show "refs/tags/$version:Makefile")"
 	generate "$name" "$ref" released "$skip_from"
+	if [ "$action" = build ]; then
+		# Users could install the tag with go install, which builds with the cgo default of the host.
+		# The build from the tag is a baseline only when that CLI generates the same files.
+		echo "Installing volcago $version with go install, as its users could"
+		mkdir "$tmp/released_installed" "$tmp/released_installed/src"
+		git archive "refs/tags/$version" | tar -x -C "$tmp/released_installed/src"
+		if ! install_cli "$version" "$tmp/released_installed/src" "$tmp/released_installed"; then
+			echo "volcago $version cannot be installed with go install; list it in scripts/api_compat_unreleased.txt to skip" >&2
+			exit 1
+		fi
+		cp "$tmp/released/mockgen$exe" "$tmp/released_installed/"
+		generate "$name" "$ref" released_installed "$skip_from"
+		for m in "${modules[@]}"; do
+			if ! diff -r -x go.mod -x go.sum "$tmp/$name/released/$m" "$tmp/$name/released_installed/$m"; then
+				echo "volcago $version installed with go install generates the fixtures of $name in $m differently from its build; list it in scripts/api_compat_unreleased.txt to skip" >&2
+				exit 1
+			fi
+		done
+		rm -r "$tmp/released_installed"
+	fi
 	generate "$name" "$ref" current "$skip_from"
 	rm -r "$tmp/released"
 	generate "$name" "$ref" installed "$skip_from"
@@ -1508,39 +1528,47 @@ skipped_release() {
 # generates every set of fixtures below too, and must write what the release build writes. go install
 # refuses to write a binary for another platform into GOBIN; for one, it is installed into
 # GOPATH/bin/GOOS_GOARCH of a temporary GOPATH, as with an empty GOBIN.
+# install_cli VERSION SRC DEST installs volcago VERSION, the module in SRC, into DEST with go install
+# from a temporary module proxy, with a module cache of its own and the cgo default of the host.
+install_cli() {
+	local version="$1" src="$2" dest="$3" work proxy gobin gopath modcache cross="" gocmd
+	work="$(mktemp -d "$tmp/install.XXXXXX")" || return 1
+	mkdir "$work/gopath" || return 1
+	"$tmp/tools/modproxy$exe" "$work/proxy" "$root_modpath" "$version" "$src" || return 1
+	proxy="file://$work/proxy" gobin="$dest" gopath="$work/gopath" modcache="$work/modcache"
+	if command -v cygpath >/dev/null; then
+		proxy="file:///$(cygpath -m "$work/proxy")" gobin="$(cygpath -w "$gobin")"
+		gopath="$(cygpath -w "$gopath")" modcache="$(cygpath -w "$modcache")"
+	fi
+	# The go command of the toolchain, not a wrapper, which may set GOPATH.
+	gocmd="$(go env GOROOT)/bin/go$exe"
+	if command -v cygpath >/dev/null; then
+		gocmd="$(cygpath -u "$(go env GOROOT)")/bin/go$exe"
+	fi
+	if [ "$(go env GOOS)/$(go env GOARCH)" != "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" ]; then
+		cross="$work/gopath/bin/$(go env GOOS)_$(go env GOARCH)"
+		gobin=
+	fi
+	(
+		# With the cgo default of the host, as users install it; the release is built without cgo.
+		unset CGO_ENABLED
+		echo "go install runs with CGO_ENABLED=$(go env CGO_ENABLED)"
+		GOBIN="$gobin" GOPATH="$gopath" GOMODCACHE="$modcache" GOFLAGS=-modcacherw GONOSUMDB="$root_modpath" \
+			GOPROXY="$proxy,$(go env GOPROXY)" "$gocmd" install "$root_modpath/cmd/volcago@$version"
+	) || return 1
+	if [ -n "$cross" ]; then
+		cp "$cross/volcago$exe" "$dest/" || return 1
+	fi
+	if [ ! -x "$dest/volcago$exe" ]; then
+		echo "go install did not install volcago $version" >&2
+		return 1
+	fi
+}
+
 echo "Installing volcago $candidate with go install from a temporary module proxy"
-mkdir "$tmp/src" "$tmp/installed" "$tmp/gopath"
+mkdir "$tmp/src" "$tmp/installed"
 git archive HEAD | tar -x -C "$tmp/src"
-"$tmp/tools/modproxy$exe" "$tmp/proxy" "$root_modpath" "$candidate" "$tmp/src"
-proxy="file://$tmp/proxy" gobin="$tmp/installed" gopath="$tmp/gopath" modcache="$tmp/modcache"
-if command -v cygpath >/dev/null; then
-	proxy="file:///$(cygpath -m "$tmp/proxy")" gobin="$(cygpath -w "$gobin")"
-	gopath="$(cygpath -w "$gopath")" modcache="$(cygpath -w "$modcache")"
-fi
-# The go command of the toolchain, not a wrapper, which may set GOPATH.
-gocmd="$(go env GOROOT)/bin/go$exe"
-if command -v cygpath >/dev/null; then
-	gocmd="$(cygpath -u "$(go env GOROOT)")/bin/go$exe"
-fi
-cross=
-if [ "$(go env GOOS)/$(go env GOARCH)" != "$(go env GOHOSTOS)/$(go env GOHOSTARCH)" ]; then
-	cross="$tmp/gopath/bin/$(go env GOOS)_$(go env GOARCH)"
-	gobin=
-fi
-(
-	# With the cgo default of the host, as users install it; the release is built without cgo.
-	unset CGO_ENABLED
-	echo "go install runs with CGO_ENABLED=$(go env CGO_ENABLED)"
-	GOBIN="$gobin" GOPATH="$gopath" GOMODCACHE="$modcache" GOFLAGS=-modcacherw GONOSUMDB="$root_modpath" \
-		GOPROXY="$proxy,$(go env GOPROXY)" "$gocmd" install "$root_modpath/cmd/volcago@$candidate"
-)
-if [ -n "$cross" ]; then
-	cp "$cross/volcago$exe" "$tmp/installed/"
-fi
-if [ ! -x "$tmp/installed/volcago$exe" ]; then
-	echo "go install did not install volcago $candidate" >&2
-	exit 1
-fi
+install_cli "$candidate" "$tmp/src" "$tmp/installed"
 cp "$tmp/current/mockgen$exe" "$tmp/installed/"
 
 # compare_installed NAME fails unless the CLI installed with go install generated the fixtures of NAME
