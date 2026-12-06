@@ -744,6 +744,10 @@ func emitType(name string, obj *types.TypeName, pkg *types.Package) {
 		}
 	}
 	fmt.Printf("type %s %s tparams:%x iface:%x target:%x under:%x\n", name, kind, list, iface, target, under)
+	// Values of a comparable type can be compared and used as map keys.
+	if types.Comparable(obj.Type()) {
+		fmt.Printf("comparable %s\n", name)
+	}
 	if st, ok := types.Unalias(obj.Type()).Underlying().(*types.Struct); ok {
 		for i := range st.NumFields() {
 			if f := st.Field(i); f.Exported() {
@@ -872,7 +876,8 @@ doc_changes() {
 			} else if ($1 == "selector") {
 				ftype[$2, $3] = $4
 				indirect[$2, $3] = $5
-
+			} else if ($1 == "comparable") {
+				comparable[$2] = 1
 			} else {
 				fields[$2] = fields[$2] " " $3
 				tag[$2, $3] = $4
@@ -921,7 +926,13 @@ doc_changes() {
 		$1 == "valuemethod" { newvmethod[$2] = 1 }
 		$1 == "selector" { newselector[$2, $3] = 1 }
 		$1 == "func" { newfunc[$2] = 1 }
+		$1 == "comparable" { newcomparable[$2] = 1 }
 		END {
+			for (t in comparable) {
+				if ((t in newtype) && !(t in newcomparable)) {
+					print "- " p "." t ": no longer comparable"
+				}
+			}
 			# A method that a pointer to a type no longer has, such as one of a type of another
 			# package that an alias stands for, which apidiff matches by name only.
 			for (m in sig) {
