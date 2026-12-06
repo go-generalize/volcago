@@ -364,7 +364,8 @@ func expand(t types.Type) string {
 		var parts []string
 		for i := range u.NumMethods() {
 			m := u.Method(i)
-			parts = append(parts, m.Name()+strings.TrimPrefix(canon(m.Type()), "func"))
+			// Id keeps the package of an unexported method: a.seal and b.seal are different methods.
+			parts = append(parts, m.Id()+strings.TrimPrefix(canon(m.Type()), "func"))
 		}
 		parts = append(parts, restrictions(u)...)
 		sort.Strings(parts)
