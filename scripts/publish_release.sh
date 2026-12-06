@@ -152,11 +152,10 @@ while read -r d _ state; do
 			echo "it is neither published nor deleted by this run" >&2
 			exit 1
 		fi
-		if [ -n "$id" ]; then
-			echo "Several drafts of $tag were sent for publication: $id and $d" >&2
-			exit 1
+		# Requests that take effect late can leave several; the first is published, the others kept.
+		if [ -z "$id" ] || [ "$d" -lt "$id" ]; then
+			id="$d"
 		fi
-		id="$d"
 	elif complete "$d"; then
 		echo "Draft $d of $tag has the files of a build but was not sent for publication; it is kept"
 	else
@@ -196,14 +195,14 @@ else
 			"https://uploads.github.com/repos/$GH_REPO/releases/$id/assets?name=$f"
 	done
 	check "$id"
-fi
-
-# Marked before the publication is requested, and read back: a run that later sees the draft
-# incomplete stops instead of deleting it while the request can still take effect.
-gh api --method PATCH "repos/$GH_REPO/releases/$id" -f name="$releasing" >/dev/null
-if [ "$(gh api "repos/$GH_REPO/releases/$id" --jq .name)" != "$releasing" ]; then
-	echo "Draft $id of $tag could not be marked for publication; rerun the failed jobs of this run" >&2
-	exit 1
+	# Marked before the publication is requested, and read back: a run that later sees the draft
+	# incomplete stops instead of deleting it while the request can still take effect. A draft that
+	# was marked already is not renamed again: its publication can have taken effect meanwhile.
+	gh api --method PATCH "repos/$GH_REPO/releases/$id" -f name="$releasing" >/dev/null
+	if [ "$(gh api "repos/$GH_REPO/releases/$id" --jq .name)" != "$releasing" ]; then
+		echo "Draft $id of $tag could not be marked for publication; rerun the failed jobs of this run" >&2
+		exit 1
+	fi
 fi
 
 if ! gh api --method PATCH "repos/$GH_REPO/releases/$id" -F draft=false -f name="$tag" >/dev/null; then
