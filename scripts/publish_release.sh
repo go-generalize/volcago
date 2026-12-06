@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Publishes the release TAG of GH_REPO with the files FILE... of DIR and the notes in DIR/CHANGELOG.md:
-#   scripts/publish_release.sh TAG DIR FILE...
+#   scripts/publish_release.sh [--retire] TAG DIR FILE...
+# With --retire, it only deletes the drafts of TAG that no publication can have been requested for,
+# and publishes nothing: a release that cannot be published any more leaves none in the way.
 # TAGS is the list of lower release tags that the files were checked against, which can be empty.
 #
 # Each step can be run again: the release is created as a draft, the files are uploaded to it, their
@@ -13,6 +15,11 @@
 # published meanwhile, and the published release must be immutable for the script to pass.
 set -euo pipefail
 
+retire_only=
+if [ "${1:-}" = --retire ]; then
+	retire_only=1
+	shift
+fi
 tag="$1" dir="$2"
 shift 2
 # The name of a new draft, to which nothing has been sent yet: a creation whose response was lost can
@@ -130,6 +137,8 @@ retire=()
 while read -r d _ state; do
 	if [ "$state" = deleting ]; then
 		retire+=("$d")
+	elif [ -n "$retire_only" ] && { [ "$state" = releasing ] || [ "$state" = sent ] || complete "$d"; }; then
+		echo "Draft $d of $tag can have been sent for publication; it is kept"
 	elif complete "$d"; then
 		if [ "$state" != publishing ] && [ "$state" != releasing ] && [ "$(assets "$d")" != "$want" ]; then
 			echo "Draft $d of $tag has the files of another build or of a check against other release tags;" >&2
@@ -163,6 +172,9 @@ if [ "${#retire[@]}" -gt 0 ]; then
 	done
 fi
 
+if [ -n "$retire_only" ]; then
+	exit 0
+fi
 if [ -n "$id" ]; then
 	echo "Draft $id of $tag has the files of a build; publishing it"
 else
