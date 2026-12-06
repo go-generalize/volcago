@@ -74,9 +74,17 @@ jobs:
           # earlier versions only, so a release below a later one could add an API that the later one
           # lacks. A pushed tag can be fetched as a Go module whether or not its release is published,
           # so a release refuses any higher tag; the checks of a change, without a version, refuse a
-          # published one. The publication requires the same list, so none appears later.
+          # published one. The publication requires the same list, so none appears later. A rebuild of
+          # a release whose tag is already on this commit, such as one whose publication failed,
+          # refuses only a published higher tag: the higher tags were checked with this tag, whose
+          # source cannot change, and the publication refuses a higher published release too.
+          rebuild=
+          if [ -n "$API_COMPAT_VERSION" ] &&
+            [ "$(git rev-parse -q --verify "refs/tags/$version^{commit}" || true)" = "$(git rev-parse HEAD)" ]; then
+            rebuild=1
+          fi
           while read -r tag _ state; do
-            if { [ -n "$API_COMPAT_VERSION" ] || [ "$state" = published ]; } &&
+            if { { [ -n "$API_COMPAT_VERSION" ] && [ -z "$rebuild" ]; } || [ "$state" = published ]; } &&
               [ "$(printf '%s\n' "$version" "$tag" | sort -V | tail -n 1)" = "$tag" ]; then
               echo "$tag is tagged already; $version cannot be released after it" >&2
               exit 1
