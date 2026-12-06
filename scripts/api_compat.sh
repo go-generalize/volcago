@@ -842,9 +842,10 @@ func satisfies(v, iface types.Type, g bool) bool {
 	return generic(base) || types.Implements(v, inst.Underlying().(*types.Interface))
 }
 
-// overlap tells whether some type can satisfy both constraints a and b: when either restricts the
-// types to a list, one of them must satisfy the other. A constraint that refers to type parameters
-// is taken to overlap.
+// overlap tells whether some type can satisfy both constraints a and b. The candidates are the types
+// of their type terms: such a type itself, or, for a term ~X, a type defined with the underlying
+// type X, which can have any methods, when every list of terms of both admits it. Without terms,
+// or with a constraint that refers to type parameters, they are taken to overlap.
 func overlap(a, b types.Type) bool {
 	if strings.Contains(canon(a), "$") || strings.Contains(canon(b), "$") {
 		return true
@@ -854,44 +855,63 @@ func overlap(a, b types.Type) bool {
 	if !oka || !okb {
 		return true
 	}
-	ta, tb := terms(ia), terms(ib)
-	if ta == nil && tb == nil {
+	ra, rb := termLists(ia), termLists(ib)
+	if len(ra) == 0 && len(rb) == 0 {
 		return true
 	}
-	for _, t := range ta {
-		if types.Satisfies(t, ib) {
-			return true
-		}
-	}
-	for _, t := range tb {
-		if types.Satisfies(t, ia) {
-			return true
+	for _, list := range append(append([][]*types.Term{}, ra...), rb...) {
+		for _, t := range list {
+			if types.Satisfies(t.Type(), ia) && types.Satisfies(t.Type(), ib) {
+				return true
+			}
+			if t.Tilde() && admitsDefined(ra, t.Type()) && admitsDefined(rb, t.Type()) {
+				return true
+			}
 		}
 	}
 	return false
 }
 
-// terms lists the types of the type terms of an interface, those it embeds included, or nil when it
-// has none.
-func terms(it *types.Interface) []types.Type {
-	var list []types.Type
+// admitsDefined tells whether every list of terms admits a defined type with the underlying type x.
+func admitsDefined(lists [][]*types.Term, x types.Type) bool {
+	for _, list := range lists {
+		found := false
+		for _, t := range list {
+			if t.Tilde() && types.Identical(t.Type().Underlying(), x.Underlying()) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+// termLists returns the lists of type terms that an interface embeds, those of the interfaces it
+// embeds included: a type of its type set matches a term of each list.
+func termLists(it *types.Interface) [][]*types.Term {
+	var lists [][]*types.Term
 	for i := range it.NumEmbeddeds() {
 		switch e := types.Unalias(it.EmbeddedType(i)).(type) {
 		case *types.Union:
+			list := make([]*types.Term, e.Len())
 			for j := range e.Len() {
-				list = append(list, e.Term(j).Type())
+				list[j] = e.Term(j)
 			}
+			lists = append(lists, list)
 		case *types.Interface:
-			list = append(list, terms(e)...)
+			lists = append(lists, termLists(e)...)
 		default:
 			if inner, ok := e.Underlying().(*types.Interface); ok {
-				list = append(list, terms(inner)...)
+				lists = append(lists, termLists(inner)...)
 			} else {
-				list = append(list, e)
+				lists = append(lists, []*types.Term{types.NewTerm(false, e)})
 			}
 		}
 	}
-	return list
+	return lists
 }
 
 // tvar is a type variable of a unification: a type parameter of the interface, or one of the type by
