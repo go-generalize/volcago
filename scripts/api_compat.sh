@@ -323,7 +323,7 @@ install_mockgen "$tmp/current" "$(cat Makefile)"
 mkdir "$tmp/tools"
 build_tool "$tmp/tools/apidiff$exe" golang.org/x/exp "$apidiff_version" golang.org/x/exp/cmd/apidiff
 # typelist prints, for the packages given, each exported function and method with its signature, each
-# exported variable with its type, each exported type with "alias" or "defined", what an alias stands
+# exported variable and constant with its type, each exported type with "alias" or "defined", what an alias stands
 # for or the underlying type of another than a struct or an interface, the constraints of its type parameters and, for an interface, its methods and type terms, and
 # the exported fields of the struct under each, in order, with their types, tags and whether they are
 # embedded.
@@ -515,7 +515,14 @@ func selectable(t types.Type, pkg *types.Package) []*types.Var {
 			}
 		}
 	}
-	walk(t)
+	// A selector reaches the fields of the type that a defined pointer type points to.
+	start := t
+	if _, ok := types.Unalias(t).(*types.Named); ok {
+		if p, ok := t.Underlying().(*types.Pointer); ok {
+			start = p
+		}
+	}
+	walk(start)
 	sorted := make([]string, 0, len(names))
 	for name := range names {
 		sorted = append(sorted, name)
@@ -549,9 +556,13 @@ func main() {
 				fmt.Printf("func %s %x\n", name, canon(fn.Type()))
 				continue
 			}
-			// The types of variables, with their type arguments.
+			// The types of variables and constants, with their type arguments.
 			if v, ok := scope.Lookup(name).(*types.Var); ok && v.Exported() {
 				fmt.Printf("var %s %x\n", name, canon(v.Type()))
+				continue
+			}
+			if c, ok := scope.Lookup(name).(*types.Const); ok && c.Exported() {
+				fmt.Printf("const %s %x\n", name, canon(c.Type()))
 				continue
 			}
 			obj, ok := scope.Lookup(name).(*types.TypeName)
@@ -742,6 +753,8 @@ doc_changes() {
 				sig[$2] = $3
 			} else if ($1 == "var") {
 				vtype[$2] = $3
+			} else if ($1 == "const") {
+				ctype[$2] = $3
 			} else if ($1 == "valuemethod") {
 				vmethod[$2] = 1
 			} else if ($1 == "selector") {
@@ -772,6 +785,9 @@ doc_changes() {
 			print "- " p "." $2 ": signature changed"
 		}
 		$1 == "var" && ($2 in vtype) && vtype[$2] != $3 {
+			print "- " p "." $2 ": type changed"
+		}
+		$1 == "const" && ($2 in ctype) && ctype[$2] != $3 {
 			print "- " p "." $2 ": type changed"
 		}
 		$1 == "type" && kind[$2] == "alias" && $3 == "alias" && target[$2] != $6 {
