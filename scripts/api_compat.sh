@@ -1219,6 +1219,12 @@ generate() {
 			cd "$dir/$m"
 			# The raised requirements can need checksums that no go.sum has.
 			export GOFLAGS=-mod=mod
+			# The CLI installed with go install generates with the cgo default of the host, as
+			# users run it, while the others generate with cgo off; compare_installed requires the
+			# same output.
+			if [ "$side" = installed ]; then
+				unset CGO_ENABLED
+			fi
 			# go generate -n prints the commands to stderr, along with warnings such as one for a
 			# package whose files are all excluded by build constraints. Only the commands count.
 			got="$(PATH="$dir/bin:$PATH" go generate -n -run "$directive" ./... 2>&1 >/dev/null |
@@ -1239,7 +1245,13 @@ generate() {
 	# The mocks are part of the generated API. Every module gets them, since a directive in one module
 	# can write into the other.
 	for m in "${modules[@]}"; do
-		if ! (cd "$dir/$m" && GOFLAGS=-mod=mod PATH="$dir/bin:$PATH" go generate -run "$mockgen_directive" ./...); then
+		if ! (
+			cd "$dir/$m"
+			if [ "$side" = installed ]; then
+				unset CGO_ENABLED
+			fi
+			GOFLAGS=-mod=mod PATH="$dir/bin:$PATH" go generate -run "$mockgen_directive" ./...
+		); then
 			echo "mockgen failed on the output of the $side volcago for $name in $m" >&2
 			exit 1
 		fi
