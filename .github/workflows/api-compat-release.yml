@@ -141,7 +141,9 @@ jobs:
 
       - name: Check the generated API and the root module against the releases
         env:
-          API_COMPAT_VERSION: ${{ needs.build.outputs.version }}
+          # Only the version the caller gave: without one, the script selects the releases as the
+          # build did, and the version it computes must be that of the CLI.
+          API_COMPAT_VERSION: ${{ inputs.version }}
           # scripts/api_compat.sh asks the GitHub API which tags have a release.
           GITHUB_TOKEN: ${{ github.token }}
         run: scripts/api_compat.sh
@@ -209,7 +211,9 @@ jobs:
 
       - name: Check the generated API against the releases
         env:
-          API_COMPAT_VERSION: ${{ needs.build.outputs.version }}
+          # Only the version the caller gave: without one, the script selects the releases as the
+          # build did, and the version it computes must be that of the CLI.
+          API_COMPAT_VERSION: ${{ inputs.version }}
           API_COMPAT_CLI: ${{ runner.temp }}/cli/volcago${{ matrix.goos == 'windows' && '.exe' || '' }}
           GOARCH: ${{ matrix.goarch }}
           API_COMPAT_ROOT: ${{ matrix.root }}
@@ -227,7 +231,9 @@ jobs:
         # platform: what it builds must write what the published CLI writes. The oldstable job
         # compares the root module.
         env:
-          API_COMPAT_VERSION: ${{ needs.build.outputs.version }}
+          # Only the version the caller gave: without one, the script selects the releases as the
+          # build did, and the version it computes must be that of the CLI.
+          API_COMPAT_VERSION: ${{ inputs.version }}
           API_COMPAT_CLI: ${{ runner.temp }}/cli/volcago${{ matrix.goos == 'windows' && '.exe' || '' }}
           GOARCH: ${{ matrix.goarch }}
           API_COMPAT_ROOT: "0"
