@@ -98,8 +98,9 @@ version_less() {
 
 # The version that the checkout is to be released as: API_COMPAT_VERSION, which the release workflow
 # sets to the tag, or else the minor version after the last release of the major version of the root
-# module path. Only the releases of that major version are compared: with API_COMPAT_VERSION, those
-# before it, and otherwise those before HEAD. The first release of a major version is only generated.
+# module path. Only the releases of that major version are compared, never those whose tag is on HEAD
+# or a later commit, and with API_COMPAT_VERSION only those before it. The first release of a major
+# version is only generated.
 root_modpath="$(go list -m)"
 major=v1
 if [[ "$root_modpath" =~ /(v[0-9]+)$ ]]; then
@@ -136,14 +137,13 @@ else
 		if [ -z "$v" ]; then
 			continue
 		fi
-		if [ -n "$candidate" ]; then
-			# The earlier releases, wherever their tags are; the candidate's own tag is the code
-			# under test.
-			if [ "$v" = "$candidate" ] || ! version_less "$v" "$candidate"; then
-				continue
-			fi
-		elif git merge-base --is-ancestor HEAD "refs/tags/$v"; then
+		if git merge-base --is-ancestor HEAD "refs/tags/$v"; then
 			# A tag on HEAD, or on a commit after it, is the code under test.
+			continue
+		fi
+		if [ -n "$candidate" ] && ! version_less "$v" "$candidate"; then
+			# With API_COMPAT_VERSION, only the earlier releases; the candidate's own tag is the
+			# code under test.
 			continue
 		fi
 		releases+=("$v")
