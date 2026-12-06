@@ -740,18 +740,24 @@ func emitType(name string, obj *types.TypeName, pkg *types.Package) {
 		if _, ok := base.(*types.Pointer); !ok {
 			ptr = types.NewPointer(base)
 		}
+		// An unexported method of another package, promoted from an embedded type, lets the type
+		// satisfy an interface of that package that callers can name; it is listed by its id,
+		// which holds its package.
+		listed := func(m types.Object) bool {
+			return m.Exported() || (m.Pkg() != nil && m.Pkg() != pkg)
+		}
 		ms := types.NewMethodSet(ptr)
 		for i := range ms.Len() {
-			if m := ms.At(i).Obj(); m.Exported() {
-				fmt.Printf("func %s.%s %x\n", name, m.Name(), canon(ms.At(i).Type()))
+			if m := ms.At(i).Obj(); listed(m) {
+				fmt.Printf("func %s.%s %x\n", name, m.Id(), canon(ms.At(i).Type()))
 			}
 		}
 		// The method set of a value of the type, which loses a method whose receiver
 		// becomes a pointer.
 		ms = types.NewMethodSet(base)
 		for i := range ms.Len() {
-			if m := ms.At(i).Obj(); m.Exported() {
-				fmt.Printf("valuemethod %s.%s\n", name, m.Name())
+			if m := ms.At(i).Obj(); listed(m) {
+				fmt.Printf("valuemethod %s.%s\n", name, m.Id())
 			}
 		}
 	}
