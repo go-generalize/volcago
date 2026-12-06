@@ -801,6 +801,16 @@ func satisfies(v, iface types.Type, g bool) bool {
 			return false
 		}
 	}
+	// Type parameters joined with one another must admit a common type.
+	for k := range u.bind {
+		p := k.iface
+		if p == nil {
+			p = u.vparams[k.pos]
+		}
+		if q, ok := u.resolve(p).(*types.TypeParam); ok && q != p && !overlap(p.Constraint(), q.Constraint()) {
+			return false
+		}
+	}
 	if tparams.Len() == 0 {
 		return true
 	}
@@ -830,6 +840,58 @@ func satisfies(v, iface types.Type, g bool) bool {
 		base = p.Elem()
 	}
 	return generic(base) || types.Implements(v, inst.Underlying().(*types.Interface))
+}
+
+// overlap tells whether some type can satisfy both constraints a and b: when either restricts the
+// types to a list, one of them must satisfy the other. A constraint that refers to type parameters
+// is taken to overlap.
+func overlap(a, b types.Type) bool {
+	if strings.Contains(canon(a), "$") || strings.Contains(canon(b), "$") {
+		return true
+	}
+	ia, oka := a.Underlying().(*types.Interface)
+	ib, okb := b.Underlying().(*types.Interface)
+	if !oka || !okb {
+		return true
+	}
+	ta, tb := terms(ia), terms(ib)
+	if ta == nil && tb == nil {
+		return true
+	}
+	for _, t := range ta {
+		if types.Satisfies(t, ib) {
+			return true
+		}
+	}
+	for _, t := range tb {
+		if types.Satisfies(t, ia) {
+			return true
+		}
+	}
+	return false
+}
+
+// terms lists the types of the type terms of an interface, those it embeds included, or nil when it
+// has none.
+func terms(it *types.Interface) []types.Type {
+	var list []types.Type
+	for i := range it.NumEmbeddeds() {
+		switch e := types.Unalias(it.EmbeddedType(i)).(type) {
+		case *types.Union:
+			for j := range e.Len() {
+				list = append(list, e.Term(j).Type())
+			}
+		case *types.Interface:
+			list = append(list, terms(e)...)
+		default:
+			if inner, ok := e.Underlying().(*types.Interface); ok {
+				list = append(list, terms(inner)...)
+			} else {
+				list = append(list, e)
+			}
+		}
+	}
+	return list
 }
 
 // tvar is a type variable of a unification: a type parameter of the interface, or one of the type by
