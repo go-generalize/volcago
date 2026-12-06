@@ -569,82 +569,186 @@ func main() {
 			if !ok || !obj.Exported() {
 				continue
 			}
-			// The method set of a pointer to the type holds every method that callers can reach,
-			// promoted ones included; through an alias, those of the type it stands for, which can be
-			// unexported, or of the pointer it stands for.
-			if base := types.Unalias(obj.Type()); !types.IsInterface(base) {
-				ptr := base
-				if _, ok := base.(*types.Pointer); !ok {
-					ptr = types.NewPointer(base)
-				}
-				ms := types.NewMethodSet(ptr)
-				for i := range ms.Len() {
-					if m := ms.At(i).Obj(); m.Exported() {
-						fmt.Printf("func %s.%s %x\n", name, m.Name(), canon(ms.At(i).Type()))
-					}
-				}
-				// The method set of a value of the type, which loses a method whose receiver
-				// becomes a pointer.
-				ms = types.NewMethodSet(base)
-				for i := range ms.Len() {
-					if m := ms.At(i).Obj(); m.Exported() {
-						fmt.Printf("valuemethod %s.%s\n", name, m.Name())
-					}
-				}
-			}
-			kind := "defined"
-			if obj.IsAlias() {
-				kind = "alias"
-			}
-			// The type parameters and their constraints, which apidiff does not see on an alias: it
-			// compares the types that aliases stand for.
-			var tparams *types.TypeParamList
-			switch t := obj.Type().(type) {
-			case *types.Alias:
-				tparams = t.TypeParams()
-			case *types.Named:
-				tparams = t.TypeParams()
-			}
-			list := ""
-			for i := range tparams.Len() {
-				list += expand(tparams.At(i).Constraint()) + ";"
-			}
-			// An interface can serve as a constraint elsewhere.
-			iface := ""
-			if _, ok := types.Unalias(obj.Type()).Underlying().(*types.Interface); ok {
-				iface = expand(obj.Type())
-			}
-			// The type that an alias stands for, with its type arguments.
-			target := ""
-			if a, ok := obj.Type().(*types.Alias); ok {
-				target = canon(a.Rhs())
-			}
-			// The underlying type of a defined type, with its type arguments; the fields of a struct and
-			// the methods of an interface are compared on their own.
-			under := ""
-			if !obj.IsAlias() {
-				switch u := obj.Type().Underlying().(type) {
-				case *types.Struct, *types.Interface:
-				default:
-					under = canon(u)
-				}
-			}
-			fmt.Printf("type %s %s tparams:%x iface:%x target:%x under:%x\n", name, kind, list, iface, target, under)
-			if st, ok := types.Unalias(obj.Type()).Underlying().(*types.Struct); ok {
-				for i := range st.NumFields() {
-					if f := st.Field(i); f.Exported() {
-						// The tag and whether the field is embedded are part of the type: a struct
-						// literal type needs the same.
-						fmt.Printf("field %s %s tag:%x embedded:%t\n", name, f.Name(), st.Tag(i), f.Anonymous())
-					}
-				}
-			}
-			// The type of each field that a selector reaches on a value of the type, declared in
-			// its struct or promoted from an embedded one.
-			for _, f := range selectable(obj.Type(), pkg.Types) {
-				fmt.Printf("selector %s %s type:%x\n", name, f.Name(), canon(f.Type()))
+			emitType(name, obj, pkg.Types)
+		}
+		// The types of internal packages that the API reaches: callers use their methods and fields
+		// on the values they get, while apidiff and the records above name them only.
+		r := reach{pkg: pkg.Types, seen: map[*types.Named]bool{}, found: map[string]*types.TypeName{}}
+		for _, name := range scope.Names() {
+			if obj := scope.Lookup(name); obj.Exported() {
+				r.visit(obj.Type())
 			}
 		}
+		names := make([]string, 0, len(r.found))
+		for key := range r.found {
+			names = append(names, key)
+		}
+		sort.Strings(names)
+		for _, key := range names {
+			// The name is encoded: the records separate a type from its members with a dot.
+			emitType(fmt.Sprintf("@%x", key), r.found[key], pkg.Types)
+		}
+	}
+}
+
+// reach collects the named types of internal packages other than pkg that a type reaches through
+// the parts that callers can use: signatures, exported and embedded fields, exported methods and
+// type arguments. It goes through the named types of pkg and of internal packages.
+type reach struct {
+	pkg   *types.Package
+	seen  map[*types.Named]bool
+	found map[string]*types.TypeName
+}
+
+func internalPath(path string) bool {
+	return path == "internal" || strings.HasPrefix(path, "internal/") || strings.HasSuffix(path, "/internal") ||
+		strings.Contains(path, "/internal/")
+}
+
+func (r *reach) visit(t types.Type) {
+	switch u := t.(type) {
+	case *types.Alias:
+		args := u.TypeArgs()
+		for i := range args.Len() {
+			r.visit(args.At(i))
+		}
+		r.visit(types.Unalias(u))
+	case *types.Named:
+		args := u.TypeArgs()
+		for i := range args.Len() {
+			r.visit(args.At(i))
+		}
+		obj := u.Origin().Obj()
+		if obj.Pkg() == nil {
+			return
+		}
+		inside := obj.Pkg() == r.pkg
+		if !inside && !internalPath(obj.Pkg().Path()) {
+			return
+		}
+		if r.seen[u.Origin()] {
+			return
+		}
+		r.seen[u.Origin()] = true
+		if !inside {
+			r.found[obj.Pkg().Path()+"."+obj.Name()] = obj
+		}
+		r.visit(u.Origin().Underlying())
+		ms := types.NewMethodSet(types.NewPointer(u.Origin()))
+		for i := range ms.Len() {
+			if ms.At(i).Obj().Exported() {
+				r.visit(ms.At(i).Type())
+			}
+		}
+	case *types.Pointer:
+		r.visit(u.Elem())
+	case *types.Slice:
+		r.visit(u.Elem())
+	case *types.Array:
+		r.visit(u.Elem())
+	case *types.Map:
+		r.visit(u.Key())
+		r.visit(u.Elem())
+	case *types.Chan:
+		r.visit(u.Elem())
+	case *types.Signature:
+		r.visit(u.Params())
+		r.visit(u.Results())
+	case *types.Tuple:
+		for i := range u.Len() {
+			r.visit(u.At(i).Type())
+		}
+	case *types.Struct:
+		for i := range u.NumFields() {
+			if f := u.Field(i); f.Exported() || f.Anonymous() {
+				r.visit(f.Type())
+			}
+		}
+	case *types.Interface:
+		for i := range u.NumMethods() {
+			if m := u.Method(i); m.Exported() {
+				r.visit(m.Type())
+			}
+		}
+	}
+}
+
+// emitType prints the records of the type obj under name.
+func emitType(name string, obj *types.TypeName, pkg *types.Package) {
+	// The method set of a pointer to the type holds every method that callers can reach,
+	// promoted ones included; through an alias, those of the type it stands for, which can be
+	// unexported, or of the pointer it stands for.
+	if base := types.Unalias(obj.Type()); !types.IsInterface(base) {
+		ptr := base
+		if _, ok := base.(*types.Pointer); !ok {
+			ptr = types.NewPointer(base)
+		}
+		ms := types.NewMethodSet(ptr)
+		for i := range ms.Len() {
+			if m := ms.At(i).Obj(); m.Exported() {
+				fmt.Printf("func %s.%s %x\n", name, m.Name(), canon(ms.At(i).Type()))
+			}
+		}
+		// The method set of a value of the type, which loses a method whose receiver
+		// becomes a pointer.
+		ms = types.NewMethodSet(base)
+		for i := range ms.Len() {
+			if m := ms.At(i).Obj(); m.Exported() {
+				fmt.Printf("valuemethod %s.%s\n", name, m.Name())
+			}
+		}
+	}
+	kind := "defined"
+	if obj.IsAlias() {
+		kind = "alias"
+	}
+	// The type parameters and their constraints, which apidiff does not see on an alias: it
+	// compares the types that aliases stand for.
+	var tparams *types.TypeParamList
+	switch t := obj.Type().(type) {
+	case *types.Alias:
+		tparams = t.TypeParams()
+	case *types.Named:
+		tparams = t.TypeParams()
+	}
+	list := ""
+	for i := range tparams.Len() {
+		list += expand(tparams.At(i).Constraint()) + ";"
+	}
+	// An interface can serve as a constraint elsewhere.
+	iface := ""
+	if _, ok := types.Unalias(obj.Type()).Underlying().(*types.Interface); ok {
+		iface = expand(obj.Type())
+	}
+	// The type that an alias stands for, with its type arguments.
+	target := ""
+	if a, ok := obj.Type().(*types.Alias); ok {
+		target = canon(a.Rhs())
+	}
+	// The underlying type of a defined type, with its type arguments; the fields of a struct and
+	// the methods of an interface are compared on their own.
+	under := ""
+	if !obj.IsAlias() {
+		switch u := obj.Type().Underlying().(type) {
+		case *types.Struct, *types.Interface:
+		default:
+			under = canon(u)
+		}
+	}
+	fmt.Printf("type %s %s tparams:%x iface:%x target:%x under:%x\n", name, kind, list, iface, target, under)
+	if st, ok := types.Unalias(obj.Type()).Underlying().(*types.Struct); ok {
+		for i := range st.NumFields() {
+			if f := st.Field(i); f.Exported() {
+				// The tag and whether the field is embedded are part of the type: a struct
+				// literal type needs the same.
+				fmt.Printf("field %s %s tag:%x embedded:%t\n", name, f.Name(), st.Tag(i), f.Anonymous())
+			}
+		}
+	}
+	// The type of each field that a selector reaches on a value of the type, declared in
+	// its struct or promoted from an embedded one.
+	for _, f := range selectable(obj.Type(), pkg) {
+		fmt.Printf("selector %s %s type:%x\n", name, f.Name(), canon(f.Type()))
 	}
 }
 GO
@@ -840,7 +944,19 @@ doc_changes() {
 					last = pos[t, f[i]]
 				}
 			}
-		}' <(printf '%s\n' "$old") <(printf '%s\n' "$new") | sort
+		}' <(printf '%s\n' "$old") <(printf '%s\n' "$new") |
+		# A type of an internal package is named @ and the hexadecimal of its path and name.
+		awk '{
+			while (match($0, /@[0-9a-f]+/)) {
+				hex = substr($0, RSTART + 1, RLENGTH - 1)
+				name = ""
+				for (i = 1; i < length(hex); i += 2) {
+					name = name sprintf("%c", (index("0123456789abcdef", substr(hex, i, 1)) - 1) * 16 + index("0123456789abcdef", substr(hex, i + 1, 1)) - 1)
+				}
+				$0 = substr($0, 1, RSTART - 1) "(" name ")" substr($0, RSTART + RLENGTH)
+			}
+			print
+		}' | sort
 }
 
 # requirements prints the requirements of the go.mod in the current directory, one "path version"
