@@ -28,9 +28,11 @@ sha256() {
 # The names and digests the release must have, one "name sha256:digest" per line, sorted.
 want="$(for f in "${files[@]}"; do echo "$f sha256:$(sha256 "$dir/$f")"; done | sort)"
 
-# assets ID prints the names and digests of the assets of the release ID in the same form.
+# assets ID prints the names and digests of the uploaded assets of the release ID in the same form. An
+# asset whose upload failed can stay in the starter state; it counts as missing, and on a draft it is
+# deleted and uploaded again.
 assets() {
-	gh api --paginate "repos/$GH_REPO/releases/$1/assets" --jq '.[] | "\(.name) \(.digest)"' | sort
+	gh api --paginate "repos/$GH_REPO/releases/$1/assets" --jq '.[] | select(.state == "uploaded") | "\(.name) \(.digest)"' | sort
 }
 
 # check ID fails unless the release ID has exactly the files, with their digests.
