@@ -666,12 +666,12 @@ func main() {
 			if !ok || !obj.Exported() {
 				continue
 			}
-			if n, ok := types.Unalias(obj.Type()).(*types.Named); ok && n.TypeParams().Len() > 0 {
-				continue
-			}
 			it, ok := obj.Type().Underlying().(*types.Interface)
 			if !ok {
 				concrete = append(concrete, obj)
+				continue
+			}
+			if generic(obj.Type()) {
 				continue
 			}
 			for i := range it.NumMethods() {
@@ -695,10 +695,10 @@ func main() {
 		for _, t := range concrete {
 			for _, i := range sealed {
 				it := i.Type().Underlying().(*types.Interface)
-				if types.Implements(types.NewPointer(t.Type()), it) {
+				if satisfies(types.NewPointer(t.Type()), it, generic(t.Type())) {
 					fmt.Printf("implements %s %s\n", t.Name(), i.Name())
 				}
-				if types.Implements(t.Type(), it) {
+				if satisfies(t.Type(), it, generic(t.Type())) {
 					fmt.Printf("valueimplements %s %s\n", t.Name(), i.Name())
 				}
 			}
@@ -729,6 +729,28 @@ func main() {
 	}
 }
 
+// generic tells whether t is a generic type that is not instantiated.
+func generic(t types.Type) bool {
+	n, ok := types.Unalias(t).(*types.Named)
+	return ok && n.TypeParams().Len() > 0 && n.TypeArgs().Len() == 0
+}
+
+// satisfies tells whether v implements it. The instances of a generic type, which callers create
+// with their own type arguments, are taken to implement it when v has a method of each name of it:
+// the signatures of the methods of the type can depend on its type parameters.
+func satisfies(v types.Type, it *types.Interface, generic bool) bool {
+	if !generic {
+		return types.Implements(v, it)
+	}
+	ms := types.NewMethodSet(v)
+	for i := range it.NumMethods() {
+		if m := it.Method(i); ms.Lookup(m.Pkg(), m.Name()) == nil {
+			return false
+		}
+	}
+	return true
+}
+
 // reach collects the named types of internal packages other than pkg that a type reaches through
 // the parts that callers can use: signatures, exported and embedded fields, exported methods and
 // type arguments. It goes through the named types of pkg and of internal packages.
@@ -737,7 +759,7 @@ type reach struct {
 	seen      map[string]bool
 	found     map[string]*types.TypeName
 	instances map[string]*types.Named
-	// The unexported types of pkg that are not generic, by name.
+	// The unexported types of pkg, by name.
 	local map[string]*types.TypeName
 }
 
@@ -779,7 +801,7 @@ func (r *reach) visit(t types.Type) {
 		r.seen[key] = true
 		if !inside {
 			r.found[obj.Pkg().Path()+"."+obj.Name()] = obj
-		} else if !obj.Exported() && u.TypeParams().Len() == 0 {
+		} else if !obj.Exported() {
 			r.local[obj.Name()] = obj
 		}
 		r.visit(u.Underlying())
