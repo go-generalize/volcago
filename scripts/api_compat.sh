@@ -483,6 +483,54 @@ func canon(t types.Type) string {
 	return types.TypeString(t, (*types.Package).Path)
 }
 
+// selectable returns the exported fields that x.F selects for a value x of type t, in the order of
+// their names: those of its struct and of the structs embedded in it, at any depth, unless another
+// field or a method of the same name hides them or makes the selector ambiguous.
+func selectable(t types.Type, pkg *types.Package) []*types.Var {
+	names := map[string]bool{}
+	seen := map[*types.Named]bool{}
+	var walk func(t types.Type)
+	walk = func(t types.Type) {
+		t = types.Unalias(t)
+		if p, ok := t.(*types.Pointer); ok {
+			t = types.Unalias(p.Elem())
+		}
+		if n, ok := t.(*types.Named); ok {
+			if seen[n.Origin()] {
+				return
+			}
+			seen[n.Origin()] = true
+		}
+		st, ok := t.Underlying().(*types.Struct)
+		if !ok {
+			return
+		}
+		for i := range st.NumFields() {
+			f := st.Field(i)
+			if f.Exported() {
+				names[f.Name()] = true
+			}
+			if f.Anonymous() {
+				walk(f.Type())
+			}
+		}
+	}
+	walk(t)
+	sorted := make([]string, 0, len(names))
+	for name := range names {
+		sorted = append(sorted, name)
+	}
+	sort.Strings(sorted)
+	var fields []*types.Var
+	for _, name := range sorted {
+		obj, _, _ := types.LookupFieldOrMethod(t, true, pkg, name)
+		if v, ok := obj.(*types.Var); ok && v.IsField() {
+			fields = append(fields, v)
+		}
+	}
+	return fields
+}
+
 func main() {
 	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedTypes}, os.Args[1:]...)
 	if err != nil {
@@ -572,9 +620,14 @@ func main() {
 					if f := st.Field(i); f.Exported() {
 						// The tag and whether the field is embedded are part of the type: a struct
 						// literal type needs the same.
-						fmt.Printf("field %s %s tag:%x embedded:%t type:%x\n", name, f.Name(), st.Tag(i), f.Anonymous(), canon(f.Type()))
+						fmt.Printf("field %s %s tag:%x embedded:%t\n", name, f.Name(), st.Tag(i), f.Anonymous())
 					}
 				}
+			}
+			// The type of each field that a selector reaches on a value of the type, declared in
+			// its struct or promoted from an embedded one.
+			for _, f := range selectable(obj.Type(), pkg.Types) {
+				fmt.Printf("selector %s %s type:%x\n", name, f.Name(), canon(f.Type()))
 			}
 		}
 	}
@@ -660,7 +713,9 @@ apidiff_breaking() {
 # apidiff does not report: a defined type that became an alias, which breaks a type switch with a
 # case for the alias and one for its target, and exported struct fields in another order, which
 # breaks an assignment to or from a struct type literal, as do changed tags and embedding. The
-# fields are those of the struct under each type, however it is declared.
+# fields are those of the struct under each type, however it is declared. apidiff also compares
+# the type arguments of a type from another package by its name only, so the type of each field
+# that a selector reaches, promoted ones included, is compared here.
 doc_changes() {
 	local old new
 	if ! old="$(cd "$1" && "$tmp/tools/typelist$exe" "$3")"; then
@@ -685,18 +740,19 @@ doc_changes() {
 				vtype[$2] = $3
 			} else if ($1 == "valuemethod") {
 				vmethod[$2] = 1
+			} else if ($1 == "selector") {
+				ftype[$2, $3] = $4
 			} else {
 				fields[$2] = fields[$2] " " $3
 				tag[$2, $3] = $4
 				embedded[$2, $3] = $5
-				ftype[$2, $3] = $6
 			}
 			next
 		}
 		$1 == "field" && (($2, $3) in tag) && tag[$2, $3] != $4 {
 			print "- " p "." $2 "." $3 ": tag changed"
 		}
-		$1 == "field" && (($2, $3) in ftype) && ftype[$2, $3] != $6 {
+		$1 == "selector" && (($2, $3) in ftype) && ftype[$2, $3] != $4 {
 			print "- " p "." $2 "." $3 ": type changed"
 		}
 		$1 == "field" && (($2, $3) in embedded) && embedded[$2, $3] != $5 {
