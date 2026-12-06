@@ -14,7 +14,8 @@ repo="$1" version="$2" only="${3:-}"
 major="${version%%.*}"
 refs="$(git ls-remote --tags "$repo")"
 published="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft | not) | .tag_name')"
-awk -v m="$major" -v v="$version" -v only="$only" -v published="$published" '
+# The list goes through the environment: the awk of macOS refuses a newline in a -v value.
+PUBLISHED="$published" awk -v m="$major" -v v="$version" -v only="$only" '
 	# lower tells whether the version a is lower than b, both vX.Y.Z.
 	function lower(a, b,    x, y, i) {
 		split(substr(a, 2), x, ".")
@@ -27,7 +28,7 @@ awk -v m="$major" -v v="$version" -v only="$only" -v published="$published" '
 		return 0
 	}
 	BEGIN {
-		n = split(published, list, "\n")
+		n = split(ENVIRON["PUBLISHED"], list, "\n")
 		for (i = 1; i <= n; i++) {
 			released[list[i]] = 1
 		}
