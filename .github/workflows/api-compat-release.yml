@@ -72,11 +72,14 @@ jobs:
           # checks and the publication require the same, so none changes unchecked meanwhile.
           tags="$(scripts/release_tags.sh . "$version")"
           # Releases of a major version are published in ascending order: the checks compare with
-          # earlier versions only, so a release below a published one could add an API that the
-          # published one lacks. The publication requires the same list, so none is published later.
+          # earlier versions only, so a release below a later one could add an API that the later one
+          # lacks. A pushed tag can be fetched as a Go module whether or not its release is published,
+          # so a release refuses any higher tag; the checks of a change, without a version, refuse a
+          # published one. The publication requires the same list, so none appears later.
           while read -r tag _ state; do
-            if [ "$state" = published ] && [ "$(printf '%s\n' "$version" "$tag" | sort -V | tail -n 1)" = "$tag" ]; then
-              echo "$tag is published already; $version cannot be released after it" >&2
+            if { [ -n "$API_COMPAT_VERSION" ] || [ "$state" = published ]; } &&
+              [ "$(printf '%s\n' "$version" "$tag" | sort -V | tail -n 1)" = "$tag" ]; then
+              echo "$tag is tagged already; $version cannot be released after it" >&2
               exit 1
             fi
           done <<<"$tags"
