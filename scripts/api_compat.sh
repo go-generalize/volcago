@@ -647,8 +647,9 @@ func main() {
 			}
 			emitType(name, obj, pkg.Types)
 		}
-		// The types of internal packages that the API reaches: callers use their methods and fields
-		// on the values they get, while apidiff and the records above name them only.
+		// The types of internal packages, and the unexported types of the package, that the API
+		// reaches: callers use their methods and fields on the values they get, while apidiff and the
+		// records above name them only.
 		r := reach{pkg: pkg.Types, seen: map[string]bool{}, found: map[string]*types.TypeName{},
 			instances: map[string]*types.Named{}, local: map[string]*types.TypeName{}}
 		for _, name := range scope.Names() {
@@ -868,9 +869,10 @@ func (u *unifier) unify(x, y types.Type) bool {
 	return canon(x) == canon(y)
 }
 
-// reach collects the named types of internal packages other than pkg that a type reaches through
-// the parts that callers can use: signatures, exported and embedded fields, exported methods and
-// type arguments. It goes through the named types of pkg and of internal packages.
+// reach collects the named types of internal packages other than pkg, and the unexported ones of pkg,
+// that a type reaches through the parts that callers can use: signatures, exported and embedded
+// fields, exported methods and type arguments. It goes through the named types of pkg and of internal
+// packages.
 type reach struct {
 	pkg       *types.Package
 	seen      map[string]bool
@@ -919,7 +921,9 @@ func (r *reach) visit(t types.Type) {
 		if !inside {
 			r.found[obj.Pkg().Path()+"."+obj.Name()] = obj
 		} else if !obj.Exported() {
+			// Callers use its methods and fields as well.
 			r.local[obj.Name()] = obj
+			r.found[obj.Pkg().Path()+"."+obj.Name()] = obj
 		}
 		r.visit(u.Underlying())
 		ms := types.NewMethodSet(types.NewPointer(u))
