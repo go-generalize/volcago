@@ -647,7 +647,17 @@ func main() {
 			}
 			emitType(name, obj, pkg.Types)
 		}
-		// Which exported types satisfy each exported interface of the package with an unexported
+		// The types of internal packages that the API reaches: callers use their methods and fields
+		// on the values they get, while apidiff and the records above name them only.
+		r := reach{pkg: pkg.Types, seen: map[string]bool{}, found: map[string]*types.TypeName{},
+			instances: map[string]*types.Named{}, local: map[string]*types.TypeName{}}
+		for _, name := range scope.Names() {
+			if obj := scope.Lookup(name); obj.Exported() {
+				r.visit(obj.Type())
+			}
+		}
+		// Which exported types, and unexported ones that the API reaches, such as the result of an
+		// exported function, satisfy each exported interface of the package with an unexported
 		// method, which no other package can implement: the unexported methods themselves are not
 		// listed, so their loss shows here.
 		var concrete, sealed []*types.TypeName
@@ -671,6 +681,17 @@ func main() {
 				}
 			}
 		}
+		locals := make([]string, 0, len(r.local))
+		for name := range r.local {
+			locals = append(locals, name)
+		}
+		sort.Strings(locals)
+		for _, name := range locals {
+			fmt.Printf("local %s\n", name)
+			if !types.IsInterface(r.local[name].Type()) {
+				concrete = append(concrete, r.local[name])
+			}
+		}
 		for _, t := range concrete {
 			for _, i := range sealed {
 				it := i.Type().Underlying().(*types.Interface)
@@ -680,15 +701,6 @@ func main() {
 				if types.Implements(t.Type(), it) {
 					fmt.Printf("valueimplements %s %s\n", t.Name(), i.Name())
 				}
-			}
-		}
-		// The types of internal packages that the API reaches: callers use their methods and fields
-		// on the values they get, while apidiff and the records above name them only.
-		r := reach{pkg: pkg.Types, seen: map[string]bool{}, found: map[string]*types.TypeName{},
-			instances: map[string]*types.Named{}}
-		for _, name := range scope.Names() {
-			if obj := scope.Lookup(name); obj.Exported() {
-				r.visit(obj.Type())
 			}
 		}
 		names := make([]string, 0, len(r.found))
@@ -725,6 +737,8 @@ type reach struct {
 	seen      map[string]bool
 	found     map[string]*types.TypeName
 	instances map[string]*types.Named
+	// The unexported types of pkg that are not generic, by name.
+	local map[string]*types.TypeName
 }
 
 func internalPath(path string) bool {
@@ -765,6 +779,8 @@ func (r *reach) visit(t types.Type) {
 		r.seen[key] = true
 		if !inside {
 			r.found[obj.Pkg().Path()+"."+obj.Name()] = obj
+		} else if !obj.Exported() && u.TypeParams().Len() == 0 {
+			r.local[obj.Name()] = obj
 		}
 		r.visit(u.Underlying())
 		ms := types.NewMethodSet(types.NewPointer(u))
@@ -1011,6 +1027,8 @@ doc_changes() {
 				comparable[$2] = 1
 			} else if ($1 == "implements" || $1 == "valueimplements") {
 				impl[$1 " " $2 " " $3] = 1
+			} else if ($1 == "local") {
+				# An unexported type that the API reaches; only its records of implements count.
 			} else {
 				fields[$2] = fields[$2] " " $3
 				tag[$2, $3] = $4
@@ -1055,7 +1073,7 @@ doc_changes() {
 			print "- " p "." $2 ": changed from a defined type to an alias"
 		}
 		$1 == "field" { pos[$2, $3] = ++count[$2] }
-		$1 == "type" { newtype[$2] = 1 }
+		$1 == "type" || $1 == "local" { newtype[$2] = 1 }
 		$1 == "valuemethod" { newvmethod[$2] = 1 }
 		$1 == "selector" { newselector[$2, $3] = 1 }
 		$1 == "func" { newfunc[$2] = 1 }
