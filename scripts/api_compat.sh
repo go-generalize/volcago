@@ -606,6 +606,41 @@ func main() {
 			}
 			emitType(name, obj, pkg.Types)
 		}
+		// Which exported types satisfy each exported interface of the package with an unexported
+		// method, which no other package can implement: the unexported methods themselves are not
+		// listed, so their loss shows here.
+		var concrete, sealed []*types.TypeName
+		for _, name := range scope.Names() {
+			obj, ok := scope.Lookup(name).(*types.TypeName)
+			if !ok || !obj.Exported() {
+				continue
+			}
+			if n, ok := types.Unalias(obj.Type()).(*types.Named); ok && n.TypeParams().Len() > 0 {
+				continue
+			}
+			it, ok := obj.Type().Underlying().(*types.Interface)
+			if !ok {
+				concrete = append(concrete, obj)
+				continue
+			}
+			for i := range it.NumMethods() {
+				if !it.Method(i).Exported() {
+					sealed = append(sealed, obj)
+					break
+				}
+			}
+		}
+		for _, t := range concrete {
+			for _, i := range sealed {
+				it := i.Type().Underlying().(*types.Interface)
+				if types.Implements(types.NewPointer(t.Type()), it) {
+					fmt.Printf("implements %s %s\n", t.Name(), i.Name())
+				}
+				if types.Implements(t.Type(), it) {
+					fmt.Printf("valueimplements %s %s\n", t.Name(), i.Name())
+				}
+			}
+		}
 		// The types of internal packages that the API reaches: callers use their methods and fields
 		// on the values they get, while apidiff and the records above name them only.
 		r := reach{pkg: pkg.Types, seen: map[string]bool{}, found: map[string]*types.TypeName{},
@@ -933,6 +968,8 @@ doc_changes() {
 				indirect[$2, $3] = $5
 			} else if ($1 == "comparable") {
 				comparable[$2] = 1
+			} else if ($1 == "implements" || $1 == "valueimplements") {
+				impl[$1 " " $2 " " $3] = 1
 			} else {
 				fields[$2] = fields[$2] " " $3
 				tag[$2, $3] = $4
@@ -982,7 +1019,14 @@ doc_changes() {
 		$1 == "selector" { newselector[$2, $3] = 1 }
 		$1 == "func" { newfunc[$2] = 1 }
 		$1 == "comparable" { newcomparable[$2] = 1 }
+		$1 == "implements" || $1 == "valueimplements" { newimpl[$1 " " $2 " " $3] = 1 }
 		END {
+			for (k in impl) {
+				split(k, f, " ")
+				if ((f[2] in newtype) && (f[3] in newtype) && !(k in newimpl)) {
+					print "- " p "." f[2] ": " (f[1] == "implements" ? "a pointer to it" : "a value of it") " no longer implements " p "." f[3]
+				}
+			}
 			for (t in comparable) {
 				if ((t in newtype) && !(t in newcomparable)) {
 					print "- " p "." t ": no longer comparable"
