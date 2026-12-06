@@ -1217,6 +1217,11 @@ doc_changes() {
 				k = split(fields[t], f, " ")
 				last = 0
 				for (i = 1; i <= k; i++) {
+					# A keyed literal names the direct fields only, which a promoted field of the same
+					# name does not replace.
+					if (!((t, f[i]) in pos) && (t in newtype) && f[i] ~ /^[A-Z]/) {
+						print "- " p "." t "." f[i] ": no longer a direct field, which a keyed literal names"
+					}
 					if (!((t, f[i]) in pos)) continue
 					if (pos[t, f[i]] < last) {
 						print "- " p "." t ": fields reordered"
