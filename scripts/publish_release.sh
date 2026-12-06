@@ -123,36 +123,42 @@ if [ -n "$published" ]; then
 	exit 1
 fi
 
-# A draft that has the files of a build is not deleted, whatever its name: its publication can have
-# been requested, by a rename that takes effect late. It is published when its files were checked
-# against the same lower release tags, or are the files checked by this run, and stops the script
-# otherwise. Every other draft is retired: renamed, which keeps any later run from publishing it, then
-# deleted, and the release is staged on a new draft. A retired draft stays retired even when uploads
-# that take effect late complete it: it was renamed by a run that started after the run that uploaded
-# to it ended, and that run had seen it incomplete, so no publication of it was requested. Requests to an earlier draft whose responses were
-# lost, such as uploads, can still take effect, but not on another release; no asset is ever deleted
-# from a draft.
+# Publication and deletion never meet on one draft. Only the run that created a draft renames it
+# "(releasing ...)", after its own uploads were checked and before any other run has seen it, and the
+# rename is read back before the publication is requested; a later run resumes the publication only
+# of such a draft. A draft that has the files of a build but was never seen renamed so can still be
+# renamed by a request that takes effect late: it is kept, neither published nor deleted, and the
+# release is staged on a new draft. Every other draft is retired: renamed, which keeps any later run
+# from publishing it, then deleted. A draft renamed "(deleting)" was seen incomplete by a run that
+# started after the run that created it ended, so no publication of it was requested. Requests to an
+# earlier draft whose responses were lost, such as uploads, can still take effect, but not on another
+# release; no asset is ever deleted from a draft.
 id=
 retire=()
 while read -r d _ state; do
 	if [ "$state" = deleting ]; then
 		retire+=("$d")
-	elif [ -n "$retire_only" ] && { [ "$state" = releasing ] || [ "$state" = sent ] || complete "$d"; }; then
-		echo "Draft $d of $tag can have been sent for publication; it is kept"
-	elif complete "$d"; then
-		if [ "$state" != publishing ] && [ "$state" != releasing ] && [ "$(assets "$d")" != "$want" ]; then
-			echo "Draft $d of $tag has the files of another build or of a check against other release tags;" >&2
+	elif [ "$state" = releasing ] || [ "$state" = sent ]; then
+		if [ -n "$retire_only" ]; then
+			echo "Draft $d of $tag can have been sent for publication; it is kept"
+			continue
+		fi
+		if ! complete "$d"; then
+			echo "Draft $d of $tag was sent for publication, but it does not have the files of a build" >&2
+			exit 1
+		fi
+		if [ "$state" = sent ] && [ "$(assets "$d")" != "$want" ]; then
+			echo "Draft $d of $tag was sent for publication with files checked against other release tags;" >&2
 			echo "it is neither published nor deleted by this run" >&2
 			exit 1
 		fi
 		if [ -n "$id" ]; then
-			echo "Several drafts of $tag have the files of a build: $id and $d" >&2
+			echo "Several drafts of $tag were sent for publication: $id and $d" >&2
 			exit 1
 		fi
 		id="$d"
-	elif [ "$state" = releasing ] || [ "$state" = sent ]; then
-		echo "Draft $d of $tag was sent for publication, but it does not have the files of a build" >&2
-		exit 1
+	elif complete "$d"; then
+		echo "Draft $d of $tag has the files of a build but was not sent for publication; it is kept"
 	else
 		gh api --method PATCH "repos/$GH_REPO/releases/$d" -f name="$retired" >/dev/null
 		retire+=("$d")
@@ -176,7 +182,7 @@ if [ -n "$retire_only" ]; then
 	exit 0
 fi
 if [ -n "$id" ]; then
-	echo "Draft $id of $tag has the files of a build; publishing it"
+	echo "Draft $id of $tag was sent for publication; publishing it"
 else
 	id="$(jq -n --arg tag "$tag" --arg name "$staging" --rawfile body "$dir/CHANGELOG.md" \
 		'{tag_name: $tag, name: $name, body: $body, draft: true}' |
