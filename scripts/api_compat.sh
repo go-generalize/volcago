@@ -787,7 +787,17 @@ doc_changes() {
 		$1 == "type" { newtype[$2] = 1 }
 		$1 == "valuemethod" { newvmethod[$2] = 1 }
 		$1 == "selector" { newselector[$2, $3] = 1 }
+		$1 == "func" { newfunc[$2] = 1 }
 		END {
+			# A method that a pointer to a type no longer has, such as one of a type of another
+			# package that an alias stands for, which apidiff matches by name only.
+			for (m in sig) {
+				if (!index(m, ".")) continue
+				t = substr(m, 1, index(m, ".") - 1)
+				if ((t in newtype) && !(m in newfunc)) {
+					print "- " p "." m ": method removed"
+				}
+			}
 			# A field that a selector no longer reaches, such as one hidden by a method added
 			# to an embedded type, which apidiff takes for an addition.
 			for (k in ftype) {
