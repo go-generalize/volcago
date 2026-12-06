@@ -98,13 +98,12 @@ jobs:
           # published by a rerun of its run, or deleted, first. The drafts are read before the release
           # tags: a draft published between the two reads then shows in the tags.
           major="${VERSION%%.*}"
-          # scripts/publish_release.sh renames a draft before it sends files to it, requests its
-          # publication or deletes it, and such a request whose response was lost can still take
-          # effect; a draft without assets and without those names, such as one whose creation took
-          # effect late, was never sent anything.
+          # scripts/publish_release.sh requests the publication of a draft only after it renamed it
+          # "(releasing ...)" and read the name back, and no other draft is ever published: a draft
+          # with another name, whatever its assets, cannot be published by a request in flight, and
+          # only a rerun of its own release, which these checks stop, can publish it.
           drafts="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft and
-            ((.assets | length) > 0 or (.name // "" | test(" \\(publishing [0-9a-f]+\\)$") or test(" \\(releasing [0-9a-f]+\\)$") or endswith(" (deleting)"))))
-            | .tag_name')"
+            (.name // "" | test(" \\(releasing [0-9a-f]+\\)$"))) | .tag_name')"
           # A draft left beside an immutable published release of its tag, such as one whose creation
           # took effect after a rerun, cannot be published any more.
           done="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select((.draft | not) and .immutable) | .tag_name')"
@@ -112,12 +111,7 @@ jobs:
             $0 ~ ("^" m "\\.[0-9]+\\.[0-9]+$") && $0 != t && !($0 in done)' <(printf '%s\n' "$done") - <<<"$drafts")"
           if [ -n "$others" ]; then
             echo "Draft releases of the major version are pending: $(paste -sd ' ' - <<<"$others")" >&2
-            echo "Rerun the failed jobs of their release runs first, which publish or remove them, or run the" >&2
-            echo "retire-drafts workflow for a release that cannot be published, whose drafts have no assets" >&2
-            # The drafts of this release that no publication can have been requested for are
-            # retired, so that the rerun of another release is not stopped by them in turn.
-            read -ra files <<<"$FILES"
-            scripts/publish_release.sh --retire "$TAG" dist "${files[@]}"
+            echo "Rerun the failed jobs of their release runs first, which publish them" >&2
             exit 1
           fi
           # No earlier release may have been tagged, moved or published since the checks chose their
@@ -139,10 +133,6 @@ jobs:
             released="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft | not) | .tag_name')"
             if ! grep -qxF "$TAG" <<<"$released"; then
               echo "Higher releases of the major are published already: $(paste -sd ' ' - <<<"$higher")" >&2
-              # This release cannot be published any more. Its drafts that no publication can have
-              # been requested for, such as one renamed late, would stop the later releases.
-              read -ra files <<<"$FILES"
-              scripts/publish_release.sh --retire "$TAG" dist "${files[@]}"
               exit 1
             fi
           fi
