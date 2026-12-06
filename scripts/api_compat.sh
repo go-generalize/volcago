@@ -1521,8 +1521,14 @@ compare() {
 
 	# The output is loaded with cgo off and on, as users build it: the types that it names can come
 	# from files of the models or of their dependencies that build constraints select by cgo. Loading
-	# a package that imports "C" with cgo on needs a C compiler.
-	for cgo in 0 1; do
+	# a package that imports "C" with cgo on needs a C compiler for the target, which the hosted
+	# runners have for their own architecture only: for another one, such as 386 on amd64, the output
+	# is loaded with cgo off.
+	cgo_settings=(0)
+	if [ "$(go env GOARCH)" = "$(go env GOHOSTARCH)" ] && [ "$(go env GOOS)" = "$(go env GOHOSTOS)" ]; then
+		cgo_settings+=(1)
+	fi
+	for cgo in "${cgo_settings[@]}"; do
 		export CGO_ENABLED="$cgo"
 		for m in "${modules[@]}"; do
 			# apidiff matches the packages by import path and does not compare their names, and it
