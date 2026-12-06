@@ -44,8 +44,15 @@ check() {
 	fi
 }
 
-# The published release of the tag, if there is one.
-published="$(gh api "repos/$GH_REPO/releases/tags/$tag" --jq .id 2>/dev/null || true)"
+# The releases of the tag, published or drafts, from one listing: a failed request stops the script
+# before it writes anything.
+releases="$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.tag_name == \"$tag\") | \"\\(.id) \\(.draft)\"")"
+published="$(awk '$2 == "false" { print $1 }' <<<"$releases")"
+drafts="$(awk '$2 == "true" { print $1 }' <<<"$releases")"
+if [ "$(printf '%s' "$published" | grep -c .)" -gt 1 ]; then
+	echo "There are several published releases of $tag" >&2
+	exit 1
+fi
 if [ -n "$published" ]; then
 	if [ "$(gh api "repos/$GH_REPO/releases/$published" --jq .immutable)" != true ]; then
 		echo "$tag is published, but it is not immutable" >&2
@@ -76,7 +83,6 @@ if [ -n "$published" ]; then
 	exit 0
 fi
 
-drafts="$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.draft and .tag_name == \"$tag\") | .id")"
 case "$(printf '%s' "$drafts" | grep -c .)" in
 0)
 	id="$(jq -n --arg tag "$tag" --rawfile body "$dir/CHANGELOG.md" \
