@@ -860,6 +860,10 @@ func tparamsOf(t types.Type) (*types.TypeParamList, types.Type) {
 func satisfies(v, iface types.Type, g bool) bool {
 	it := iface.Underlying().(*types.Interface)
 	if !g {
+		// A constraint with type terms is satisfied, not implemented.
+		if !it.IsMethodSet() {
+			return types.Satisfies(v, it)
+		}
 		return types.Implements(v, it)
 	}
 	tparams, origin := tparamsOf(iface)
@@ -1262,6 +1266,10 @@ func (r *reach) visit(t types.Type) {
 			return
 		}
 		r.seen[key] = true
+		// The constraints of a generic type, which callers instantiate it with types that satisfy.
+		for i := range u.Origin().TypeParams().Len() {
+			r.visit(u.Origin().TypeParams().At(i).Constraint())
+		}
 		if !inside {
 			r.found[obj.Pkg().Path()+"."+obj.Name()] = obj
 		} else if !obj.Exported() {
@@ -1293,6 +1301,10 @@ func (r *reach) visit(t types.Type) {
 	case *types.Chan:
 		r.visit(u.Elem())
 	case *types.Signature:
+		// The constraints of a generic function: callers pass types that satisfy them.
+		for i := range u.TypeParams().Len() {
+			r.visit(u.TypeParams().At(i).Constraint())
+		}
 		r.visit(u.Params())
 		r.visit(u.Results())
 	case *types.Tuple:
