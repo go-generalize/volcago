@@ -98,11 +98,12 @@ jobs:
           # published by a rerun of its run, or deleted, first. The drafts are read before the release
           # tags: a draft published between the two reads then shows in the tags.
           major="${VERSION%%.*}"
-          # scripts/publish_release.sh renames a draft before it sends files to it or deletes it, and
-          # an upload whose response was lost can still land; a draft without assets and without
-          # those names, such as one whose creation took effect late, was never sent anything.
+          # scripts/publish_release.sh renames a draft before it sends files to it, requests its
+          # publication or deletes it, and such a request whose response was lost can still take
+          # effect; a draft without assets and without those names, such as one whose creation took
+          # effect late, was never sent anything.
           drafts="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft and
-            ((.assets | length) > 0 or (.name // "" | endswith(" (publishing)") or endswith(" (deleting)"))))
+            ((.assets | length) > 0 or (.name // "" | endswith(" (publishing)") or endswith(" (releasing)") or endswith(" (deleting)"))))
             | .tag_name')"
           # A draft left beside an immutable published release of its tag, such as one whose creation
           # took effect after a rerun, cannot be published any more.
