@@ -833,13 +833,15 @@ func (r *reach) visit(t types.Type) {
 		if obj.Pkg() == nil {
 			return
 		}
+		key := types.TypeString(u, (*types.Package).Path)
+		// Whether an instance is comparable depends on the fields of its origin, wherever it is
+		// declared, and on its arguments.
+		if args.Len() > 0 {
+			r.instances[key] = u
+		}
 		inside := obj.Pkg() == r.pkg
 		if !inside && !internalPath(obj.Pkg().Path()) {
 			return
-		}
-		key := types.TypeString(u, (*types.Package).Path)
-		if args.Len() > 0 {
-			r.instances[key] = u
 		}
 		// Each instance is walked with its type arguments substituted, so that the instances it
 		// reaches in turn are seen; a bound keeps a type that grows its arguments finite.
