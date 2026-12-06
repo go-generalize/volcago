@@ -44,6 +44,22 @@ check() {
 	fi
 }
 
+# complete ID tells whether the release ID has the same files, with a checksums file that lists the
+# digests of its archives: those of another build of the tag. A rerun after a publication whose end
+# was lost builds the archives again, and their digests can differ; that build passed the same checks.
+complete() {
+	local got sums sums_id listed
+	got="$(assets "$1")"
+	if [ "$(awk '{ print $1 }' <<<"$got")" != "$(awk '{ print $1 }' <<<"$want")" ]; then
+		return 1
+	fi
+	sums="$(printf '%s\n' "${files[@]}" | grep '_checksums\.txt$')"
+	sums_id="$(gh api --paginate "repos/$GH_REPO/releases/$1/assets" --jq ".[] | select(.name == \"$sums\") | .id")"
+	listed="$(gh api -H 'Accept: application/octet-stream' "repos/$GH_REPO/releases/assets/$sums_id" |
+		tr -d '\r' | awk '{ print $2, "sha256:" $1 }' | sort)"
+	[ "$listed" = "$(grep -v "^$sums " <<<"$got")" ]
+}
+
 # The releases of the tag, published or drafts, from one listing: a failed request stops the script
 # before it writes anything.
 releases="$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.tag_name == \"$tag\") | \"\\(.id) \\(.draft)\"")"
@@ -62,25 +78,13 @@ if [ -n "$published" ]; then
 		echo "$tag is already published with the checked files"
 		exit 0
 	fi
-	# A rerun after a publication whose end was lost builds the archives again, and their digests can
-	# differ. The release, which cannot change, passes when it has the same files and its checksums
-	# file lists the digests of its archives; the build it came from passed the same checks.
-	got="$(assets "$published")"
-	if [ "$(awk '{ print $1 }' <<<"$got")" != "$(awk '{ print $1 }' <<<"$want")" ]; then
-		echo "The release $tag ($published) has other files than the checked ones:" >&2
-		diff <(awk '{ print $1 }' <<<"$want") <(awk '{ print $1 }' <<<"$got") >&2 || true
-		exit 1
+	if complete "$published"; then
+		echo "$tag is already published, from another build of the same commit"
+		exit 0
 	fi
-	sums="$(printf '%s\n' "${files[@]}" | grep '_checksums\.txt$')"
-	sums_id="$(gh api --paginate "repos/$GH_REPO/releases/$published/assets" --jq ".[] | select(.name == \"$sums\") | .id")"
-	listed="$(gh api -H 'Accept: application/octet-stream' "repos/$GH_REPO/releases/assets/$sums_id" |
-		tr -d '\r' | awk '{ print $2, "sha256:" $1 }' | sort)"
-	if [ "$listed" != "$(grep -v "^$sums " <<<"$got")" ]; then
-		echo "The checksums of the release $tag ($published) do not match its archives" >&2
-		exit 1
-	fi
-	echo "$tag is already published, from another build of the same commit"
-	exit 0
+	echo "The release $tag ($published) does not have the checked files:" >&2
+	diff <(printf '%s\n' "$want") <(assets "$published") >&2 || true
+	exit 1
 fi
 
 case "$(printf '%s' "$drafts" | grep -c .)" in
@@ -97,24 +101,30 @@ case "$(printf '%s' "$drafts" | grep -c .)" in
 esac
 echo "Draft $id of $tag"
 
-# The draft keeps the assets that are among the files with their digests. Others, such as those of
-# an earlier build of the tag, are deleted, and the missing files are uploaded.
-for asset in $(gh api --paginate "repos/$GH_REPO/releases/$id/assets" --jq '.[] | "\(.id)/\(.name)/\(.digest)"'); do
-	IFS=/ read -r asset_id name digest <<<"$asset"
-	if ! grep -qxF "$name $digest" <<<"$want"; then
-		gh api --method DELETE "repos/$GH_REPO/releases/assets/$asset_id"
-	fi
-done
-have="$(assets "$id")"
-for f in "${files[@]}"; do
-	if awk -v f="$f" '$1 == f { found = 1 } END { exit !found }' <<<"$have"; then
-		continue
-	fi
-	curl -fsS --retry 3 -o /dev/null -X POST -H "Authorization: Bearer $GH_TOKEN" \
-		-H "Content-Type: application/octet-stream" --data-binary "@$dir/$f" \
-		"https://uploads.github.com/repos/$GH_REPO/releases/$id/assets?name=$f"
-done
-check "$id"
+# A draft that is complete, possibly from an earlier build, is published as it is: a publication of
+# it may have been requested already, which could still take effect. Otherwise the draft keeps the
+# assets that are among the files with their digests, the others are deleted and the missing files
+# are uploaded.
+if complete "$id"; then
+	echo "Draft $id is complete"
+else
+	for asset in $(gh api --paginate "repos/$GH_REPO/releases/$id/assets" --jq '.[] | "\(.id)/\(.name)/\(.digest)"'); do
+		IFS=/ read -r asset_id name digest <<<"$asset"
+		if ! grep -qxF "$name $digest" <<<"$want"; then
+			gh api --method DELETE "repos/$GH_REPO/releases/assets/$asset_id"
+		fi
+	done
+	have="$(assets "$id")"
+	for f in "${files[@]}"; do
+		if awk -v f="$f" '$1 == f { found = 1 } END { exit !found }' <<<"$have"; then
+			continue
+		fi
+		curl -fsS --retry 3 -o /dev/null -X POST -H "Authorization: Bearer $GH_TOKEN" \
+			-H "Content-Type: application/octet-stream" --data-binary "@$dir/$f" \
+			"https://uploads.github.com/repos/$GH_REPO/releases/$id/assets?name=$f"
+	done
+	check "$id"
+fi
 
 if ! gh api --method PATCH "repos/$GH_REPO/releases/$id" -F draft=false >/dev/null; then
 	# The release can have been published although the response was lost.
@@ -123,7 +133,10 @@ if ! gh api --method PATCH "repos/$GH_REPO/releases/$id" -F draft=false >/dev/nu
 		exit 1
 	fi
 fi
-check "$id"
+if ! complete "$id"; then
+	echo "The published release $tag ($id) does not have the checked files" >&2
+	exit 1
+fi
 if [ "$(gh api "repos/$GH_REPO/releases/$id" --jq .immutable)" != true ]; then
 	echo "$tag was published, but it is not immutable; enable immutable releases for $GH_REPO" >&2
 	exit 1
