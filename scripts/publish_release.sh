@@ -1,10 +1,6 @@
 #!/usr/bin/env bash
 # Publishes the release TAG of GH_REPO with the files FILE... of DIR and the notes in DIR/CHANGELOG.md:
 #   scripts/publish_release.sh TAG DIR FILE...
-#   scripts/publish_release.sh --retire TAG [DIR FILE...]
-# With --retire, it only deletes the drafts of TAG that no publication can have been requested for,
-# and publishes nothing: a release that cannot be published any more leaves none in the way. Without
-# the files of the build, only drafts without any asset are deleted.
 # TAGS is the list of lower release tags that the files were checked against, which can be empty.
 # With RELEASE_REPO, the URL of the repository, they are read again before the publication is
 # requested, and must not have changed.
@@ -19,14 +15,6 @@
 # published meanwhile, and the published release must be immutable for the script to pass.
 set -euo pipefail
 
-retire_only=
-if [ "${1:-}" = --retire ]; then
-	retire_only=1
-	shift
-fi
-if [ -n "$retire_only" ] && [ $# -eq 1 ]; then
-	set -- "$1" .
-fi
 tag="$1" dir="$2"
 shift 2
 # The name of a new draft, to which nothing has been sent yet: a creation whose response was lost can
@@ -112,9 +100,6 @@ if [ "$(printf '%s' "$published" | grep -c .)" -gt 1 ]; then
 	echo "There are several published releases of $tag" >&2
 	exit 1
 fi
-if [ -n "$published" ] && [ -n "$retire_only" ]; then
-	exit 0
-fi
 if [ -n "$published" ]; then
 	if [ "$(gh api "repos/$GH_REPO/releases/$published" --jq .immutable)" != true ]; then
 		echo "$tag is published, but it is not immutable" >&2
@@ -148,23 +133,6 @@ retire=()
 while read -r d _ state; do
 	if [ "$state" = deleting ]; then
 		retire+=("$d")
-	elif [ -n "$retire_only" ]; then
-		keep="$state"
-		if [ "$state" != releasing ] && [ "$state" != sent ]; then
-			if [ ${#files[@]} -eq 0 ]; then
-				# Read in its own assignment: a failed request stops the script.
-				got="$(assets "$d")"
-				[ -z "$got" ] && keep=
-			elif ! complete "$d"; then
-				keep=
-			fi
-		fi
-		if [ -n "$keep" ]; then
-			echo "Draft $d of $tag can have been sent for publication; it is kept"
-		else
-			gh api --method PATCH "repos/$GH_REPO/releases/$d" -f name="$retired" >/dev/null
-			retire+=("$d")
-		fi
 	elif [ "$state" = releasing ] || [ "$state" = sent ]; then
 		if ! complete "$d"; then
 			echo "Draft $d of $tag was sent for publication, but it does not have the files of a build" >&2
@@ -200,9 +168,6 @@ if [ "${#retire[@]}" -gt 0 ]; then
 	done
 fi
 
-if [ -n "$retire_only" ]; then
-	exit 0
-fi
 if [ -n "$id" ]; then
 	echo "Draft $id of $tag was sent for publication; publishing it"
 else
@@ -222,7 +187,7 @@ else
 	# draft that is not marked below is never published by another run.
 	if [ -n "${RELEASE_REPO:-}" ]; then
 		# The draft was created by this run and not marked for publication: when the tags cannot be
-		# read or changed, it is retired before the run stops, so that it holds back no other release.
+		# read or changed, it is retired before the run stops.
 		if ! got="$("$(dirname "$0")/release_tags.sh" "$RELEASE_REPO" "$tag" lower | paste -sd ' ' -)"; then
 			gh api --method PATCH "repos/$GH_REPO/releases/$id" -f name="$retired" >/dev/null
 			gh api --method DELETE "repos/$GH_REPO/releases/$id"
