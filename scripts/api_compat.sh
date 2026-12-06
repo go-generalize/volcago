@@ -693,7 +693,7 @@ func main() {
 			for _, i := range sealed {
 				it := i.Type().Underlying().(*types.Interface)
 				g := generic(t.Type()) || generic(i.Type())
-				if satisfies(types.NewPointer(t.Type()), it, g) {
+				if satisfies(types.NewPointer(t.Type()), i.Type(), g) {
 					fmt.Printf("implements %s %s\n", t.Name(), i.Name())
 					// Of a generic type or interface, the signatures of the methods that the
 					// interface requires, which the check above leaves out.
@@ -707,7 +707,7 @@ func main() {
 						fmt.Printf("sealsig %s %s %x\n", t.Name(), i.Name(), sigs.String())
 					}
 				}
-				if satisfies(t.Type(), it, g) {
+				if satisfies(t.Type(), i.Type(), g) {
 					fmt.Printf("valueimplements %s %s\n", t.Name(), i.Name())
 				}
 			}
@@ -744,20 +744,128 @@ func generic(t types.Type) bool {
 	return ok && n.TypeParams().Len() > 0 && n.TypeArgs().Len() == 0
 }
 
-// satisfies tells whether v implements it. The instances of a generic type or interface, which
-// callers create with their own type arguments, are taken to implement it when v has a method of
-// each name of it: the signatures of the methods can depend on the type parameters.
-func satisfies(v types.Type, it *types.Interface, generic bool) bool {
-	if !generic {
+// satisfies tells whether v implements the interface iface. With g, v or iface is generic, and
+// callers create the instances with their own type arguments: the type parameters of iface are
+// inferred from the signatures of the methods of v, those of v match any type, and the constraints
+// of iface are checked when the inferred arguments do not depend on those of v.
+func satisfies(v, iface types.Type, g bool) bool {
+	it := iface.Underlying().(*types.Interface)
+	if !g {
 		return types.Implements(v, it)
+	}
+	var tparams *types.TypeParamList
+	named, _ := types.Unalias(iface).(*types.Named)
+	if named != nil {
+		tparams = named.TypeParams()
+	}
+	u := unifier{ip: map[*types.TypeParam]bool{}, bind: map[*types.TypeParam]types.Type{}, vbind: map[int]types.Type{}}
+	for i := range tparams.Len() {
+		u.ip[tparams.At(i)] = true
 	}
 	ms := types.NewMethodSet(v)
 	for i := range it.NumMethods() {
-		if m := it.Method(i); ms.Lookup(m.Pkg(), m.Name()) == nil {
+		m := it.Method(i)
+		sel := ms.Lookup(m.Pkg(), m.Name())
+		if sel == nil || !u.unify(m.Type(), sel.Type()) {
 			return false
 		}
 	}
-	return true
+	if tparams.Len() == 0 {
+		return true
+	}
+	args := make([]types.Type, tparams.Len())
+	for i := range tparams.Len() {
+		p := tparams.At(i)
+		b, ok := u.bind[p]
+		if !ok {
+			// Not in any method: any argument that satisfies the constraint.
+			args[i] = p
+			continue
+		}
+		if strings.Contains(canon(b), "$") {
+			// It depends on the type parameters of v.
+			return true
+		}
+		args[i] = b
+	}
+	inst, err := types.Instantiate(nil, named.Origin(), args, true)
+	if err != nil {
+		return false
+	}
+	return generic(v) || types.Implements(v, inst.Underlying().(*types.Interface))
+}
+
+// unifier matches the signature of a method of an interface with that of a method of a type. The
+// type parameters of the interface (ip) are bound to the types they stand for, and those of the
+// type, by position, to the types they are matched with.
+type unifier struct {
+	ip    map[*types.TypeParam]bool
+	bind  map[*types.TypeParam]types.Type
+	vbind map[int]types.Type
+}
+
+func (u *unifier) unify(x, y types.Type) bool {
+	x, y = types.Unalias(x), types.Unalias(y)
+	if p, ok := x.(*types.TypeParam); ok && u.ip[p] {
+		if b, ok := u.bind[p]; ok {
+			return canon(b) == canon(y)
+		}
+		u.bind[p] = y
+		return true
+	}
+	if p, ok := y.(*types.TypeParam); ok {
+		if b, ok := u.vbind[p.Index()]; ok {
+			return canon(b) == canon(x)
+		}
+		u.vbind[p.Index()] = x
+		return true
+	}
+	switch a := x.(type) {
+	case *types.Pointer:
+		b, ok := y.(*types.Pointer)
+		return ok && u.unify(a.Elem(), b.Elem())
+	case *types.Slice:
+		b, ok := y.(*types.Slice)
+		return ok && u.unify(a.Elem(), b.Elem())
+	case *types.Array:
+		b, ok := y.(*types.Array)
+		return ok && a.Len() == b.Len() && u.unify(a.Elem(), b.Elem())
+	case *types.Map:
+		b, ok := y.(*types.Map)
+		return ok && u.unify(a.Key(), b.Key()) && u.unify(a.Elem(), b.Elem())
+	case *types.Chan:
+		b, ok := y.(*types.Chan)
+		return ok && a.Dir() == b.Dir() && u.unify(a.Elem(), b.Elem())
+	case *types.Signature:
+		b, ok := y.(*types.Signature)
+		if !ok || a.Variadic() != b.Variadic() || a.TypeParams().Len() != b.TypeParams().Len() ||
+			a.Params().Len() != b.Params().Len() || a.Results().Len() != b.Results().Len() {
+			return false
+		}
+		for i := range a.Params().Len() {
+			if !u.unify(a.Params().At(i).Type(), b.Params().At(i).Type()) {
+				return false
+			}
+		}
+		for i := range a.Results().Len() {
+			if !u.unify(a.Results().At(i).Type(), b.Results().At(i).Type()) {
+				return false
+			}
+		}
+		return true
+	case *types.Named:
+		b, ok := y.(*types.Named)
+		if !ok || a.Origin().Obj() != b.Origin().Obj() || a.TypeArgs().Len() != b.TypeArgs().Len() {
+			return false
+		}
+		for i := range a.TypeArgs().Len() {
+			if !u.unify(a.TypeArgs().At(i), b.TypeArgs().At(i)) {
+				return false
+			}
+		}
+		return true
+	}
+	return canon(x) == canon(y)
 }
 
 // reach collects the named types of internal packages other than pkg that a type reaches through
