@@ -68,8 +68,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="$(API_COMPAT_PRINT_VERSION=1 scripts/api_compat.sh)"
-          # tags: the earlier releases this run checks with, and whether they are published; the
-          # checks and the publication require the same, so none changes unchecked meanwhile.
+          # All the tags of the major, for the order below.
           tags="$(scripts/release_tags.sh . "$version")"
           # Releases of a major version are published in ascending order: the checks compare with
           # earlier versions only, so a release below a later one could add an API that the later one
@@ -83,10 +82,14 @@ jobs:
               exit 1
             fi
           done <<<"$tags"
+          # The earlier releases this run checks with, and whether they are published; the checks and
+          # the publication require the same, so none changes unchecked meanwhile. A higher tag
+          # pushed later changes nothing that this release depends on, so a rerun can still publish.
+          lower="$(scripts/release_tags.sh . "$version" lower)"
           {
             echo "version=$version"
             echo "commit=$(git rev-parse HEAD)"
-            echo "tags=$(paste -sd ' ' - <<<"$tags")"
+            echo "tags=$(paste -sd ' ' - <<<"$lower")"
           } >>"$GITHUB_OUTPUT"
 
       - name: Build the release
@@ -165,7 +168,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          list="$(scripts/release_tags.sh . "$VERSION")"
+          list="$(scripts/release_tags.sh . "$VERSION" lower)"
           got="$(paste -sd ' ' - <<<"$list")"
           if [ "$got" != "$TAGS" ]; then
             echo "The release tags changed since the build; run the workflow again" >&2
@@ -213,7 +216,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          list="$(scripts/release_tags.sh . "$VERSION")"
+          list="$(scripts/release_tags.sh . "$VERSION" lower)"
           got="$(paste -sd ' ' - <<<"$list")"
           if [ "$got" != "$TAGS" ]; then
             echo "The release tags changed since the build; run the workflow again" >&2

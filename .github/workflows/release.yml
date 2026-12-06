@@ -107,7 +107,7 @@ jobs:
           fi
           # No earlier release may have been tagged, moved or published since the checks chose their
           # baselines.
-          list="$(scripts/release_tags.sh "https://github.com/$GH_REPO" "$VERSION")"
+          list="$(scripts/release_tags.sh "https://github.com/$GH_REPO" "$VERSION" lower)"
           got="$(paste -sd ' ' - <<<"$list")"
           if [ "$got" != "$TAGS" ]; then
             echo "The release tags changed since the checks; run the release workflow again" >&2
