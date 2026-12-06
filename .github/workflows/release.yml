@@ -22,7 +22,9 @@ jobs:
     # baselines of another. scripts/publish_release.sh can be run again after one.
     concurrency:
       group: publish-release
-      cancel-in-progress: false
+      # Every waiting publisher keeps its place; by default a third one would cancel the waiting one.
+      # https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
+      queue: max
     permissions:
       contents: write
     steps:
