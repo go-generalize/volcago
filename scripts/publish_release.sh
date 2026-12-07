@@ -128,8 +128,17 @@ fi
 id=
 others=()
 while read -r d _ state; do
-	if { [ "$state" = releasing ] || [ "$state" = sent ]; } && complete "$d" &&
-		{ [ "$state" = releasing ] || [ "$(assets "$d")" = "$want" ]; }; then
+	resume=
+	if { [ "$state" = releasing ] || [ "$state" = sent ]; } && complete "$d"; then
+		if [ "$state" = releasing ]; then
+			resume=1
+		else
+			# Read in its own assignment: a failed request stops the script before any write.
+			got="$(assets "$d")"
+			[ "$got" = "$want" ] && resume=1
+		fi
+	fi
+	if [ -n "$resume" ]; then
 		if [ -z "$id" ] || [ "$d" -lt "$id" ]; then
 			[ -n "$id" ] && others+=("$id")
 			id="$d"
