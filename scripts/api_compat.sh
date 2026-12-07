@@ -890,7 +890,8 @@ func paramList(t types.Type) []*types.TypeParam {
 }
 
 // terms lists the type terms of a constraint whose type set is given by one union or one type, and
-// tells whether it is.
+// tells whether it is; not when a term holds a type parameter, which callers can give a type that
+// makes it overlap another term.
 func terms(t types.Type) ([]*types.Term, bool) {
 	it, ok := t.Underlying().(*types.Interface)
 	if !ok || it.NumEmbeddeds() != 1 {
@@ -900,7 +901,7 @@ func terms(t types.Type) ([]*types.Term, bool) {
 	case *types.Union:
 		var list []*types.Term
 		for i := range e.Len() {
-			if types.IsInterface(e.Term(i).Type()) {
+			if types.IsInterface(e.Term(i).Type()) || hasTypeParam(e.Term(i).Type()) {
 				return nil, false
 			}
 			list = append(list, e.Term(i))
@@ -909,6 +910,9 @@ func terms(t types.Type) ([]*types.Term, bool) {
 	default:
 		if types.IsInterface(e) {
 			return terms(e)
+		}
+		if hasTypeParam(e) {
+			return nil, false
 		}
 		return []*types.Term{types.NewTerm(false, e)}, true
 	}
