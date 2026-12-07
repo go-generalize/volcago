@@ -1175,8 +1175,13 @@ func occurs(p *types.TypeParam, t types.Type, bound map[*types.TypeParam]types.T
 
 // unify tells whether x and y are identical when each type parameter in them stands for a type,
 // the same wherever it appears, and binds them in bound to the most general such types. Struct tags
-// are left out, as conversions do.
+// are left out, as conversions do, but not in type arguments, which identify a type with them.
 func unify(x, y types.Type, bound map[*types.TypeParam]types.Type) bool {
+	return unifyTags(x, y, bound, false)
+}
+
+// unifyTags is unify, with struct tags compared when tags is set.
+func unifyTags(x, y types.Type, bound map[*types.TypeParam]types.Type, tags bool) bool {
 	x, y = walk(x, bound), walk(y, bound)
 	if p, ok := x.(*types.TypeParam); ok {
 		if q, ok := y.(*types.TypeParam); ok && p == q {
@@ -1201,37 +1206,38 @@ func unify(x, y types.Type, bound map[*types.TypeParam]types.Type) bool {
 		return ok && a.Kind() == b.Kind()
 	case *types.Pointer:
 		_, ok := y.(*types.Pointer)
-		return ok && unifyParts(x, y, bound)
+		return ok && unifyParts(x, y, bound, tags)
 	case *types.Slice:
 		_, ok := y.(*types.Slice)
-		return ok && unifyParts(x, y, bound)
+		return ok && unifyParts(x, y, bound, tags)
 	case *types.Array:
 		b, ok := y.(*types.Array)
-		return ok && a.Len() == b.Len() && unifyParts(x, y, bound)
+		return ok && a.Len() == b.Len() && unifyParts(x, y, bound, tags)
 	case *types.Map:
 		_, ok := y.(*types.Map)
-		return ok && unifyParts(x, y, bound)
+		return ok && unifyParts(x, y, bound, tags)
 	case *types.Chan:
 		b, ok := y.(*types.Chan)
-		return ok && a.Dir() == b.Dir() && unifyParts(x, y, bound)
+		return ok && a.Dir() == b.Dir() && unifyParts(x, y, bound, tags)
 	case *types.Struct:
 		b, ok := y.(*types.Struct)
 		if !ok || a.NumFields() != b.NumFields() {
 			return false
 		}
 		for i := range a.NumFields() {
-			if f, g := a.Field(i), b.Field(i); f.Id() != g.Id() || f.Anonymous() != g.Anonymous() {
+			if f, g := a.Field(i), b.Field(i); f.Id() != g.Id() || f.Anonymous() != g.Anonymous() ||
+				(tags && a.Tag(i) != b.Tag(i)) {
 				return false
 			}
 		}
-		return unifyParts(x, y, bound)
+		return unifyParts(x, y, bound, tags)
 	case *types.Signature:
 		b, ok := y.(*types.Signature)
 		return ok && a.Variadic() == b.Variadic() && a.Params().Len() == b.Params().Len() &&
-			a.Results().Len() == b.Results().Len() && unifyParts(x, y, bound)
+			a.Results().Len() == b.Results().Len() && unifyParts(x, y, bound, tags)
 	case *types.Named:
 		b, ok := y.(*types.Named)
-		return ok && a.Origin() == b.Origin() && unifyParts(x, y, bound)
+		return ok && a.Origin() == b.Origin() && unifyParts(x, y, bound, true)
 	case *types.Interface:
 		b, ok := y.(*types.Interface)
 		if !ok || !a.IsMethodSet() || !b.IsMethodSet() || a.NumMethods() != b.NumMethods() {
@@ -1242,19 +1248,19 @@ func unify(x, y types.Type, bound map[*types.TypeParam]types.Type) bool {
 				return false
 			}
 		}
-		return unifyParts(x, y, bound)
+		return unifyParts(x, y, bound, tags)
 	}
 	return types.Identical(x, y)
 }
 
 // unifyParts unifies the parts of x and y, which are of the same kind and shape.
-func unifyParts(x, y types.Type, bound map[*types.TypeParam]types.Type) bool {
+func unifyParts(x, y types.Type, bound map[*types.TypeParam]types.Type, tags bool) bool {
 	a, b := parts(x), parts(y)
 	if len(a) != len(b) {
 		return false
 	}
 	for i := range a {
-		if !unify(a[i], b[i], bound) {
+		if !unifyTags(a[i], b[i], bound, tags) {
 			return false
 		}
 	}
@@ -1295,7 +1301,7 @@ func show(t types.Type, bound map[*types.TypeParam]types.Type, names map[*types.
 		case *types.Struct:
 			head = "struct"
 			for i := range a.NumFields() {
-				head += fmt.Sprintf(" %s:%t", a.Field(i).Id(), a.Field(i).Anonymous())
+				head += fmt.Sprintf(" %s:%t:%q", a.Field(i).Id(), a.Field(i).Anonymous(), a.Tag(i))
 			}
 		case *types.Signature:
 			head = fmt.Sprintf("func %d %d %t", a.Params().Len(), a.Results().Len(), a.Variadic())
