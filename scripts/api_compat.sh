@@ -1004,6 +1004,20 @@ func comparableIf(t types.Type, strict bool, seen map[*types.Named]bool) (map[in
 	case *types.Alias:
 		return comparableIf(types.Unalias(u), strict, seen)
 	case *types.TypeParam:
+		// Not when its constraint makes every type argument comparable, or strictly comparable:
+		// types of its type terms that are.
+		if !strict && types.Comparable(u) {
+			return map[int]bool{}, true
+		}
+		if list, ok := terms(u.Constraint()); strict && ok {
+			all := true
+			for _, term := range list {
+				all = all && strictlyComparable(term.Type())
+			}
+			if all {
+				return map[int]bool{}, true
+			}
+		}
 		return map[int]bool{u.Index(): true}, true
 	case *types.Interface:
 		return map[int]bool{}, !strict
