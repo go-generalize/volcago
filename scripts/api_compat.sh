@@ -812,24 +812,25 @@ func main() {
 				}
 			}
 		}
-		// Two generic types convert to each other for the type arguments that callers give both when
-		// one, given the type parameters of the other, has the same underlying type.
+		// A generic type converts to another type for the type arguments that callers can give when
+		// their underlying types match with the type parameters taken as any type, used consistently;
+		// constraints are left out.
 		for _, t := range concrete {
-			tn, ok := t.typ.(*types.Named)
-			if !ok || !generic(tn) {
-				continue
-			}
-			targs := make([]types.Type, tn.TypeParams().Len())
-			for i := range targs {
-				targs[i] = tn.TypeParams().At(i)
-			}
 			for _, u := range concrete {
-				un, ok := u.typ.(*types.Named)
-				if !ok || u.name == t.name || !generic(un) || un.TypeParams().Len() != len(targs) {
+				if u.name == t.name || (!generic(t.typ) && !generic(u.typ)) {
 					continue
 				}
-				inst, err := types.Instantiate(nil, un, targs, false)
-				if err == nil && types.ConvertibleTo(tn, inst) {
+				if _, ok := types.Unalias(t.typ).(*types.Named); !ok {
+					continue
+				}
+				if _, ok := types.Unalias(u.typ).(*types.Named); !ok {
+					continue
+				}
+				x, y := t.typ.Underlying(), u.typ.Underlying()
+				if types.IsInterface(x) || types.IsInterface(y) {
+					continue
+				}
+				if (!hasTypeParam(x) && !hasTypeParam(y) && types.ConvertibleTo(x, y)) || unify(x, y, map[*types.TypeParam]types.Type{}) {
 					fmt.Printf("converts %s %s\n", t.name, u.name)
 				}
 			}
@@ -868,6 +869,92 @@ func generic(t types.Type) bool {
 	}
 	n, ok := types.Unalias(t).(*types.Named)
 	return ok && n.TypeParams().Len() > 0 && n.TypeArgs().Len() == 0
+}
+
+// unify tells whether x and y are identical when each type parameter in them stands for a type,
+// the same wherever it appears; bound holds the types they stand for. Struct tags are left out, as
+// conversions do.
+func unify(x, y types.Type, bound map[*types.TypeParam]types.Type) bool {
+	x, y = types.Unalias(x), types.Unalias(y)
+	if p, ok := x.(*types.TypeParam); ok {
+		// Two type parameters bound to each other stand for the same type.
+		if q, ok := y.(*types.TypeParam); ok && (p == q || bound[p] == q || bound[q] == p) {
+			return true
+		}
+		if b, ok := bound[p]; ok && b != p {
+			return unify(b, y, bound)
+		}
+		bound[p] = y
+		return true
+	}
+	if p, ok := y.(*types.TypeParam); ok {
+		if b, ok := bound[p]; ok && b != p {
+			return unify(x, b, bound)
+		}
+		bound[p] = x
+		return true
+	}
+	switch a := x.(type) {
+	case *types.Basic:
+		b, ok := y.(*types.Basic)
+		return ok && a.Kind() == b.Kind()
+	case *types.Pointer:
+		b, ok := y.(*types.Pointer)
+		return ok && unify(a.Elem(), b.Elem(), bound)
+	case *types.Slice:
+		b, ok := y.(*types.Slice)
+		return ok && unify(a.Elem(), b.Elem(), bound)
+	case *types.Array:
+		b, ok := y.(*types.Array)
+		return ok && a.Len() == b.Len() && unify(a.Elem(), b.Elem(), bound)
+	case *types.Map:
+		b, ok := y.(*types.Map)
+		return ok && unify(a.Key(), b.Key(), bound) && unify(a.Elem(), b.Elem(), bound)
+	case *types.Chan:
+		b, ok := y.(*types.Chan)
+		return ok && a.Dir() == b.Dir() && unify(a.Elem(), b.Elem(), bound)
+	case *types.Struct:
+		b, ok := y.(*types.Struct)
+		if !ok || a.NumFields() != b.NumFields() {
+			return false
+		}
+		for i := range a.NumFields() {
+			f, g := a.Field(i), b.Field(i)
+			if f.Id() != g.Id() || f.Anonymous() != g.Anonymous() || !unify(f.Type(), g.Type(), bound) {
+				return false
+			}
+		}
+		return true
+	case *types.Signature:
+		b, ok := y.(*types.Signature)
+		if !ok || a.Variadic() != b.Variadic() || a.Params().Len() != b.Params().Len() ||
+			a.Results().Len() != b.Results().Len() {
+			return false
+		}
+		for i := range a.Params().Len() {
+			if !unify(a.Params().At(i).Type(), b.Params().At(i).Type(), bound) {
+				return false
+			}
+		}
+		for i := range a.Results().Len() {
+			if !unify(a.Results().At(i).Type(), b.Results().At(i).Type(), bound) {
+				return false
+			}
+		}
+		return true
+	case *types.Named:
+		b, ok := y.(*types.Named)
+		if !ok || a.Origin() != b.Origin() || a.TypeArgs().Len() != b.TypeArgs().Len() {
+			return false
+		}
+		for i := range a.TypeArgs().Len() {
+			if !unify(a.TypeArgs().At(i), b.TypeArgs().At(i), bound) {
+				return false
+			}
+		}
+		return true
+	}
+	return types.Identical(x, y)
 }
 
 // hasTypeParam tells whether t, as canon prints it, holds a type parameter.
