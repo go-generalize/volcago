@@ -984,6 +984,46 @@ func typeParams(t types.Type) *types.TypeParamList {
 	return nil
 }
 
+// comparableIf tells whether a value of t can be comparable, and the indices of the type parameters
+// whose type arguments must be comparable for it to be.
+func comparableIf(t types.Type, seen map[*types.Named]bool) (map[int]bool, bool) {
+	switch u := t.(type) {
+	case *types.Alias:
+		return comparableIf(types.Unalias(u), seen)
+	case *types.TypeParam:
+		return map[int]bool{u.Index(): true}, true
+	case *types.Basic, *types.Pointer, *types.Chan, *types.Interface:
+		return map[int]bool{}, true
+	case *types.Slice, *types.Map, *types.Signature:
+		return nil, false
+	case *types.Array:
+		return comparableIf(u.Elem(), seen)
+	case *types.Struct:
+		params := map[int]bool{}
+		for i := range u.NumFields() {
+			p, ok := comparableIf(u.Field(i).Type(), seen)
+			if !ok {
+				return nil, false
+			}
+			for k := range p {
+				params[k] = true
+			}
+		}
+		return params, true
+	case *types.Named:
+		// A type cannot hold itself but through a pointer, a slice, a map, a channel or a function.
+		if seen[u] {
+			return map[int]bool{}, true
+		}
+		seen[u] = true
+		return comparableIf(u.Underlying(), seen)
+	}
+	if types.Comparable(t) {
+		return map[int]bool{}, true
+	}
+	return nil, false
+}
+
 // sealedIface is an interface with an unexported method, and the name it is recorded under.
 type sealedIface struct {
 	name string
@@ -1514,6 +1554,21 @@ func emitType(name string, obj *types.TypeName, pkg *types.Package) {
 	if types.Comparable(obj.Type()) {
 		fmt.Printf("comparable %s\n", name)
 	}
+	// An instance of a generic type is comparable when the type arguments of some of its type
+	// parameters are, or never; callers can instantiate it with any.
+	if generic(obj.Type()) {
+		if params, ok := comparableIf(types.Unalias(obj.Type()).Underlying(), map[*types.Named]bool{}); ok {
+			list := []string{}
+			for i := range params {
+				list = append(list, strconv.Itoa(i))
+			}
+			sort.Strings(list)
+			if len(list) == 0 {
+				list = []string{"-"}
+			}
+			fmt.Printf("comparableif %s %s\n", name, strings.Join(list, ","))
+		}
+	}
 	if st, ok := types.Unalias(obj.Type()).Underlying().(*types.Struct); ok {
 		for i := range st.NumFields() {
 			if f := st.Field(i); f.Exported() {
@@ -1644,6 +1699,8 @@ doc_changes() {
 				indirect[$2, $3] = $5
 			} else if ($1 == "comparable") {
 				comparable[$2] = 1
+			} else if ($1 == "comparableif") {
+				compif[$2] = $3
 			} else if ($1 == "implements" || $1 == "valueimplements" || $1 == "converts") {
 				impl[$0] = 1
 			} else if ($1 == "local") {
@@ -1703,6 +1760,7 @@ doc_changes() {
 		$1 == "selector" { newselector[$2, $3] = 1 }
 		$1 == "func" { newfunc[$2] = 1 }
 		$1 == "comparable" { newcomparable[$2] = 1 }
+		$1 == "comparableif" { newcompif[$2] = $3 }
 		$1 == "implements" || $1 == "valueimplements" || $1 == "converts" { newimpl[$0] = 1 }
 		END {
 			for (k in impl) {
@@ -1718,6 +1776,21 @@ doc_changes() {
 			for (t in comparable) {
 				if ((t in newtype) && !(t in newcomparable)) {
 					print "- " p "." t ": no longer comparable"
+				}
+			}
+			# The type parameters whose arguments must be comparable for an instance to be.
+			for (t in compif) {
+				if (!(t in newtype)) continue
+				if (!(t in newcompif)) {
+					print "- " p "." t ": no longer comparable for any type arguments"
+					continue
+				}
+				n = split(newcompif[t], need, ",")
+				for (i = 1; i <= n; i++) {
+					if (need[i] != "-" && index("," compif[t] ",", "," need[i] ",") == 0) {
+						print "- " p "." t ": comparable for fewer type arguments"
+						break
+					}
 				}
 			}
 			# A method that a pointer to a type no longer has, such as one of a type of another
