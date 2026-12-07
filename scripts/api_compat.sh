@@ -699,7 +699,7 @@ func main() {
 		// themselves are not listed, so their loss shows here. Only types and interfaces without type
 		// parameters are checked: deciding which instances of generic ones satisfy which would take
 		// the inference of the compiler, and the generated code declares no generic sealed interface.
-		var concrete []*types.TypeName
+		var concrete []sealedIface
 		var sealed []sealedIface
 		for _, name := range scope.Names() {
 			obj, ok := scope.Lookup(name).(*types.TypeName)
@@ -708,7 +708,7 @@ func main() {
 			}
 			it, ok := obj.Type().Underlying().(*types.Interface)
 			if !ok {
-				concrete = append(concrete, obj)
+				concrete = append(concrete, sealedIface{obj.Name(), obj.Type()})
 				continue
 			}
 			for i := range it.NumMethods() {
@@ -727,7 +727,7 @@ func main() {
 			fmt.Printf("local %s\n", name)
 			it, ok := r.local[name].Type().Underlying().(*types.Interface)
 			if !ok {
-				concrete = append(concrete, r.local[name])
+				concrete = append(concrete, sealedIface{name, r.local[name].Type()})
 				continue
 			}
 			// An unexported interface that the API reaches, such as the result of an exported
@@ -751,27 +751,44 @@ func main() {
 			fmt.Printf("local %s\n", name)
 			sealed = append(sealed, sealedIface{name, r.anon[key]})
 		}
+		// The types of other packages that the API reaches, listed below under their encoded names: a
+		// type of a dependency can stop satisfying an interface of it that callers can name.
+		names := make([]string, 0, len(r.found))
+		for key := range r.found {
+			names = append(names, key)
+		}
+		sort.Strings(names)
+		for _, key := range names {
+			typ := r.found[key].Type()
+			name := fmt.Sprintf("@%x", key)
+			it, ok := typ.Underlying().(*types.Interface)
+			if !ok {
+				concrete = append(concrete, sealedIface{name, typ})
+				continue
+			}
+			for i := range it.NumMethods() {
+				if !it.Method(i).Exported() {
+					sealed = append(sealed, sealedIface{name, typ})
+					break
+				}
+			}
+		}
 		for _, t := range concrete {
-			if generic(t.Type()) {
+			if generic(t.typ) {
 				continue
 			}
 			for _, i := range sealed {
 				if generic(i.typ) || strings.Contains(expand(i.typ), "$") {
 					continue
 				}
-				if satisfies(types.NewPointer(t.Type()), i.typ) {
-					fmt.Printf("implements %s %s\n", t.Name(), i.name)
+				if satisfies(types.NewPointer(t.typ), i.typ) {
+					fmt.Printf("implements %s %s\n", t.name, i.name)
 				}
-				if satisfies(t.Type(), i.typ) {
-					fmt.Printf("valueimplements %s %s\n", t.Name(), i.name)
+				if satisfies(t.typ, i.typ) {
+					fmt.Printf("valueimplements %s %s\n", t.name, i.name)
 				}
 			}
 		}
-		names := make([]string, 0, len(r.found))
-		for key := range r.found {
-			names = append(names, key)
-		}
-		sort.Strings(names)
 		for _, key := range names {
 			// The name is encoded: the records separate a type from its members with a dot.
 			emitType(fmt.Sprintf("@%x", key), r.found[key], pkg.Types)
