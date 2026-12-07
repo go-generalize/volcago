@@ -962,8 +962,11 @@ func emitType(name string, obj *types.TypeName, pkg *types.Package) {
 		// An unexported method of another package, promoted from an embedded type, lets the type
 		// satisfy an interface of that package that callers can name; it is listed by its id,
 		// which holds its package.
+		// A type of another public package keeps its own unexported methods, which no caller can
+		// use, out of its records.
+		external := obj.Pkg() != nil && obj.Pkg() != pkg && !internalPath(obj.Pkg().Path())
 		listed := func(m types.Object) bool {
-			return m.Exported() || (m.Pkg() != nil && m.Pkg() != pkg)
+			return m.Exported() || (m.Pkg() != nil && m.Pkg() != pkg && !(external && m.Pkg() == obj.Pkg()))
 		}
 		ms := types.NewMethodSet(ptr)
 		for i := range ms.Len() {
