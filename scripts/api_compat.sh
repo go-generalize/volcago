@@ -1954,16 +1954,17 @@ drop_module_edits() {
 	done < <(module_edits)
 }
 
-# raise_requirements SOURCE raises the requirements of the module in the current directory to those
-# of the module in the directory SOURCE, and adds the checksums of SOURCE. The output of one side
-# may need a module, or a version of one, that the fixtures of the other side no longer require,
-# or a newer language version. Nothing is lowered. The replacements and exclusions of SOURCE are
-# added as well.
+# raise_requirements SOURCE [exact] raises the requirements of the module in the current directory to
+# those of the module in the directory SOURCE, and adds the checksums of SOURCE. The output of one
+# side may need a module, or a version of one, that the fixtures of the other side no longer require,
+# or a newer language version. Nothing is lowered, but with exact, a module that SOURCE requires
+# gets its version, so that the other side does not bring in newer dependencies. The replacements
+# and exclusions of SOURCE are added as well.
 raise_requirements() {
 	local path version old go_old go_new edit
 	while read -r path version; do
 		old="$(requirements | awk -v p="$path" '$1 == p { print $2 }')"
-		if [ -z "$old" ] || version_less "$old" "$version"; then
+		if [ -z "$old" ] || version_less "$old" "$version" || { [ "${2:-}" = exact ] && [ "$old" != "$version" ]; }; then
 			go mod edit -require="$path@$version"
 		fi
 	done < <(cd "$1" && requirements)
@@ -2009,13 +2010,14 @@ generate() {
 			# The current side gets the requirements of the checkout, and its replacements and
 			# exclusions only: those of the fixtures of a release could hide a change of a dependency.
 			# The released side of the comparison of HEAD gets those of its release, which HEAD may
-			# have dropped, and the replacements and exclusions of the release only, not those of HEAD.
+			# have dropped, the versions of the release of the modules it requires, and the
+			# replacements and exclusions of the release only, not those of HEAD.
 			if [ "$side" = current ] || [ "$side" = devel ] || [ "$side" = installed ]; then
 				drop_module_edits
 				raise_requirements "$root/$m"
 			elif [ -n "$version" ]; then
 				drop_module_edits
-				raise_requirements "$tmp/release-modules/$version/$m"
+				raise_requirements "$tmp/release-modules/$version/$m" exact
 			fi
 			# go generate looks for a command in $GOROOT/bin before PATH, so a tool there would run
 			# instead of the one of this side. Each module can select its own toolchain.
