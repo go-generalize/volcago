@@ -789,6 +789,18 @@ func main() {
 				}
 			}
 		}
+		// Callers convert a value of one type to another, which takes the same underlying types,
+		// unexported fields included, or the same kinds of basic types.
+		for _, t := range concrete {
+			if generic(t.typ) {
+				continue
+			}
+			for _, u := range concrete {
+				if u.name != t.name && !generic(u.typ) && types.ConvertibleTo(t.typ, u.typ) {
+					fmt.Printf("converts %s %s\n", t.name, u.name)
+				}
+			}
+		}
 		for _, key := range names {
 			// The name is encoded: the records separate a type from its members with a dot.
 			emitType(fmt.Sprintf("@%x", key), r.found[key], pkg.Types)
@@ -1252,10 +1264,10 @@ doc_changes() {
 				indirect[$2, $3] = $5
 			} else if ($1 == "comparable") {
 				comparable[$2] = 1
-			} else if ($1 == "implements" || $1 == "valueimplements") {
+			} else if ($1 == "implements" || $1 == "valueimplements" || $1 == "converts") {
 				impl[$1 " " $2 " " $3] = 1
 			} else if ($1 == "local") {
-				# An unexported type that the API reaches; only its records of implements count.
+				# An unexported type that the API reaches; only its records of implements and converts count.
 			} else {
 				fields[$2] = fields[$2] " " $3
 				tag[$2, $3] = $4
@@ -1311,12 +1323,16 @@ doc_changes() {
 		$1 == "selector" { newselector[$2, $3] = 1 }
 		$1 == "func" { newfunc[$2] = 1 }
 		$1 == "comparable" { newcomparable[$2] = 1 }
-		$1 == "implements" || $1 == "valueimplements" { newimpl[$1 " " $2 " " $3] = 1 }
+		$1 == "implements" || $1 == "valueimplements" || $1 == "converts" { newimpl[$1 " " $2 " " $3] = 1 }
 		END {
 			for (k in impl) {
 				split(k, f, " ")
 				if ((f[2] in newtype) && (f[3] in newtype) && !(k in newimpl)) {
-					print "- " p "." f[2] ": " (f[1] == "implements" ? "a pointer to it" : "a value of it") " no longer implements " p "." f[3]
+					if (f[1] == "converts") {
+						print "- " p "." f[2] ": a value of it no longer converts to " p "." f[3]
+					} else {
+						print "- " p "." f[2] ": " (f[1] == "implements" ? "a pointer to it" : "a value of it") " no longer implements " p "." f[3]
+					}
 				}
 			}
 			for (t in comparable) {
