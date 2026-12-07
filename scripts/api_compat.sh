@@ -2016,6 +2016,23 @@ raise_requirements() {
 	fi
 }
 
+# check_release_graph NAME VERSION MODULE fails when the module in the current directory, the
+# released side of NAME, selects another version of a module than the release VERSION does: a module
+# that only HEAD requires can select newer versions of those of the release, which the released
+# output would then be loaded with.
+check_release_graph() {
+	local release_graph graph drift
+	release_graph="$(cd "$tmp/release-modules/$2/$3" && GOFLAGS=-mod=mod go list -m all)" || exit 1
+	graph="$(GOFLAGS=-mod=mod go list -m all)" || exit 1
+	drift="$(awk 'NR == FNR { want[$1] = $2; next }
+		($1 in want) && want[$1] != $2 { print $1, want[$1], "in the release,", $2, "here" }' \
+		<(printf '%s\n' "$release_graph") <(printf '%s\n' "$graph"))"
+	if [ -n "$drift" ]; then
+		printf 'The fixtures of %s select other versions than %s for %s:\n%s\n' "$1" "$2" "$3" "$drift" >&2
+		exit 1
+	fi
+}
+
 # generate NAME REF SIDE [VERSION] writes the fixtures of REF to $tmp/NAME/SIDE, generates them with
 # the volcago in $tmp/SIDE and runs the mockgen directives of the output with the mockgen there.
 # With VERSION, the files that declare a later first release (//api-compat:since) are removed
@@ -2050,17 +2067,7 @@ generate() {
 			elif [ -n "$version" ]; then
 				drop_module_edits
 				raise_requirements "$tmp/release-modules/$version/$m" exact
-				# A module that only HEAD requires can still select newer versions of those of the
-				# release, which the released output would then be loaded with.
-				release_graph="$(cd "$tmp/release-modules/$version/$m" && GOFLAGS=-mod=mod go list -m all)" || exit 1
-				graph="$(GOFLAGS=-mod=mod go list -m all)" || exit 1
-				drift="$(awk 'NR == FNR { want[$1] = $2; next }
-					($1 in want) && want[$1] != $2 { print $1, want[$1], "in the release,", $2, "here" }' \
-					<(printf '%s\n' "$release_graph") <(printf '%s\n' "$graph"))"
-				if [ -n "$drift" ]; then
-					printf 'The fixtures of %s select other versions than %s for %s:\n%s\n' "$name" "$version" "$m" "$drift" >&2
-					exit 1
-				fi
+				check_release_graph "$name" "$version" "$m"
 			fi
 			# go generate looks for a command in $GOROOT/bin before PATH, so a tool there would run
 			# instead of the one of this side. Each module can select its own toolchain.
@@ -2128,6 +2135,17 @@ generate() {
 			exit 1
 		fi
 	done
+	# The output and its tests can import packages of modules that the fixtures did not, which can
+	# select newer versions again. They are resolved now, and the comparisons load what is checked.
+	if { [ "$side" = released ] || [ "$side" = released_installed ]; } && [ -n "$version" ]; then
+		for m in "${modules[@]}"; do
+			(
+				cd "$dir/$m"
+				GOFLAGS=-mod=mod go list -deps -test ./... >/dev/null
+				check_release_graph "$name" "$version" "$m"
+			)
+		done
+	fi
 	# The comparisons load the output for one platform, with cgo off and on. A generated file with a
 	# build constraint could hold an API that only another setting, or another platform, has: a
 	# build tag, an import of "C", which needs cgo, or a name that ends with a GOOS or GOARCH.
