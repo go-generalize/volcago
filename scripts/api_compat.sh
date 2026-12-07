@@ -864,7 +864,7 @@ func main() {
 					continue
 				}
 				pooled[key] = true
-				fmt.Printf("local %s\n", key)
+				fmt.Printf("pool %s\n", key)
 				concrete = append(concrete, sealedIface{key, obj.Type()})
 			}
 		}
@@ -1884,6 +1884,10 @@ doc_changes() {
 				compif[$1 " " $2] = $3
 			} else if ($1 == "implements" || $1 == "valueimplements" || $1 == "converts" || $1 == "assigns") {
 				impl[$0] = 1
+			} else if ($1 == "pool") {
+				# A type of another package that the API converts to: a conversion to it is lost even
+				# when the API no longer reaches the package.
+				pool[$2] = 1
 			} else if ($1 == "local") {
 				# An unexported type that the API reaches; only its records of implements, converts and
 				# assigns count.
@@ -1945,10 +1949,11 @@ doc_changes() {
 		$1 == "strictcomparable" { newstrictcomparable[$2] = 1 }
 		$1 == "comparableif" || $1 == "strictif" { newcompif[$1 " " $2] = $3 }
 		$1 == "implements" || $1 == "valueimplements" || $1 == "converts" || $1 == "assigns" { newimpl[$0] = 1 }
+		$1 == "pool" { newtype[$2] = 1 }
 		END {
 			for (k in impl) {
 				split(k, f, " ")
-				if ((f[2] in newtype) && (f[3] in newtype) && !(k in newimpl)) {
+				if (((f[2] in newtype) || (f[2] in pool)) && ((f[3] in newtype) || (f[3] in pool)) && !(k in newimpl)) {
 					if (f[1] == "converts") {
 						print "- " p "." f[2] ": a value of it no longer converts to " p "." f[3] (f[4] == "" ? "" : " with the same type arguments")
 					} else if (f[1] == "assigns") {
