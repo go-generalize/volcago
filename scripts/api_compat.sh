@@ -2224,7 +2224,7 @@ generate() {
 	# A directive loads the output of an earlier one in its package, which can import a module that
 	# only the fixtures of the release require: when volcago fails, the modules that the output
 	# imports are restored, and it runs again from clean output while that requires another module.
-	local failed rc changed
+	local failed rc changed before
 	while :; do
 		failed=""
 		for m in "${modules[@]}"; do
@@ -2272,7 +2272,8 @@ generate() {
 		changed=""
 		if [ -n "$source" ]; then
 			for m in "${modules[@]}"; do
-				cp "$dir/$(tr / _ <<<"$m").mod" "$dir/$(tr / _ <<<"$m").mod.before"
+				# The restore can add checksums only, which a load can need too.
+				before="$(cd "$dir/$m" && cat go.mod go.sum 2>/dev/null | cksum)"
 				if ! (
 					cd "$dir/$m"
 					pkgs=(./...)
@@ -2285,7 +2286,7 @@ generate() {
 					changed=""
 					break
 				fi
-				if ! cmp -s "$dir/$(tr / _ <<<"$m").mod" "$dir/$(tr / _ <<<"$m").mod.before"; then
+				if [ "$(cd "$dir/$m" && cat go.mod go.sum 2>/dev/null | cksum)" != "$before" ]; then
 					changed=1
 				fi
 			done
