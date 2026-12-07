@@ -2051,7 +2051,7 @@ check_graph() {
 # go.mod must be the one in the file SNAPSHOT before, and is written to it after.
 restore_imports() {
 	local name="$1" side="$2" source="$3" original="$4" snapshot="$5" missing reference imp line
-	local path version arrow rpath rversion selected cgo
+	local path version arrow rpath rversion selected cgo lines
 	shift 5
 	if ! cmp -s go.mod "$snapshot"; then
 		echo "the go.mod of the $side side of $name changed while generating" >&2
@@ -2074,27 +2074,27 @@ restore_imports() {
 		previous="$missing"
 		reference="$(cd "$source" && GOFLAGS=-mod=readonly go list -m all)" || exit 1
 		while read -r imp; do
-			# The module with the longest path that holds the import, in either graph, since a module
-			# nested in another provides its packages: as SOURCE has it when it has the module.
-			line="$(awk -v i="$imp" 'FNR > 1 && (i == $1 || index(i, $1 "/") == 1) &&
-				(length($1) > best || (length($1) == best && FILENAME == ARGV[1] && from != 1)) {
-				best = length($1); l = $0; from = FILENAME == ARGV[1] } END { print l }' \
+			# Every module of either graph whose path holds the import, at its pinned version, since a
+			# module nested in another can provide the package or not: Go then finds the one that
+			# does. A module is taken as SOURCE has it when SOURCE has it.
+			lines="$(awk -v i="$imp" 'FNR > 1 && (i == $1 || index(i, $1 "/") == 1) && !seen[$1]++' \
 				<(printf '%s\n' "$reference") "$original")"
-			if [ -z "$line" ]; then
+			if [ -z "$lines" ]; then
 				echo "the output of the $side side of $name imports $imp, which no module of its graph provides" >&2
 				exit 1
 			fi
-			read -r path version arrow rpath rversion <<<"$line"
-			selected="$(awk -v p="$path" '$1 == p { print $2 }' <<<"$reference")"
-			go mod edit -require="$path@$version"
-			if [ -z "$selected" ] && [ -n "$rpath" ]; then
-				if [ -z "$rversion" ]; then
-					echo "the fixtures replace $path by the directory $rpath, which is not supported" >&2
-					exit 1
+			while read -r path version arrow rpath rversion; do
+				selected="$(awk -v p="$path" '$1 == p { print $2 }' <<<"$reference")"
+				go mod edit -require="$path@$version"
+				if [ -z "$selected" ] && [ -n "$rpath" ]; then
+					if [ -z "$rversion" ]; then
+						echo "the fixtures replace $path by the directory $rpath, which is not supported" >&2
+						exit 1
+					fi
+					go mod edit -replace="$path@$version=$rpath@$rversion"
 				fi
-				go mod edit -replace="$path@$version=$rpath@$rversion"
-			fi
-			GOFLAGS=-mod=mod go mod download "$path" || exit 1
+				GOFLAGS=-mod=mod go mod download "$path" || exit 1
+			done <<<"$lines"
 		done <<<"$missing"
 		GOFLAGS=-mod=mod go list -m all >/dev/null || exit 1
 	done
