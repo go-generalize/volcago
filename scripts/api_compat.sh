@@ -2026,7 +2026,8 @@ raise_requirements() {
 # its output would then be loaded with.
 check_graph() {
 	local want graph drift
-	want="$(cd "$3" && GOFLAGS=-mod=mod go list -m all)" || exit 1
+	# Read-only: SOURCE can be the checkout, which is not to change.
+	want="$(cd "$3" && GOFLAGS=-mod=readonly go list -m all)" || exit 1
 	graph="$(GOFLAGS=-mod=mod go list -m all)" || exit 1
 	drift="$(awk -v what="$2" 'NR == FNR { want[$1] = $2; next }
 		($1 in want) && want[$1] != $2 { print $1, want[$1], "in " what ",", $2, "here" }' \
@@ -2070,11 +2071,9 @@ generate() {
 			if [ "$side" = current ] || [ "$side" = devel ] || [ "$side" = installed ]; then
 				drop_module_edits
 				raise_requirements "$root/$m" exact
-				check_graph "$name" "the checkout" "$root/$m"
 			elif [ -n "$version" ]; then
 				drop_module_edits
 				raise_requirements "$tmp/release-modules/$base/$m" exact
-				check_graph "$name" "$base" "$tmp/release-modules/$base/$m"
 			fi
 			# go generate looks for a command in $GOROOT/bin before PATH, so a tool there would run
 			# instead of the one of this side. Each module can select its own toolchain.
@@ -2142,10 +2141,11 @@ generate() {
 			exit 1
 		fi
 	done
-	# The output and its tests can import packages of modules that the fixtures did not, which can
-	# select other versions again. The packages that the comparisons load, those of ./... and the
-	# generated ones wherever they are, are resolved now with each setting of cgo that they use, the
-	# graph is checked again, and the comparisons load both sides read-only.
+	# The requirements of the fixtures that the reference does not have, and that neither the models,
+	# the output nor their tests use, are dropped: they could select other versions of the modules of
+	# the reference. The packages that the comparisons load, those of ./... and the generated ones
+	# wherever they are, are then resolved with each setting of cgo that they use, the module graph
+	# is checked against that of the reference, and the comparisons load both sides read-only.
 	local source=""
 	if [ "$side" = current ] || [ "$side" = devel ] || [ "$side" = installed ]; then
 		source="$root"
@@ -2160,6 +2160,7 @@ generate() {
 		for m in "${modules[@]}"; do
 			(
 				cd "$dir/$m"
+				GOFLAGS= go mod tidy
 				pkgs=(./...)
 				while IFS= read -r rel; do
 					pkgs+=("./$rel")
