@@ -821,12 +821,6 @@ func main() {
 				if u.name == t.name || (!generic(t.typ) && !generic(u.typ)) {
 					continue
 				}
-				if _, ok := types.Unalias(t.typ).(*types.Named); !ok {
-					continue
-				}
-				if _, ok := types.Unalias(u.typ).(*types.Named); !ok {
-					continue
-				}
 				x, y := t.typ.Underlying(), u.typ.Underlying()
 				if types.IsInterface(x) || types.IsInterface(y) {
 					continue
@@ -844,10 +838,9 @@ func main() {
 				names := map[*types.TypeParam]int{}
 				var args []string
 				for _, n := range []types.Type{t.typ, u.typ} {
-					if n, ok := types.Unalias(n).(*types.Named); ok {
-						for i := range n.TypeParams().Len() {
-							args = append(args, show(n.TypeParams().At(i), bound, names))
-						}
+					list := typeParams(n)
+					for i := range list.Len() {
+						args = append(args, show(list.At(i), bound, names))
 					}
 				}
 				fmt.Printf("converts %s %s %x\n", t.name, u.name, strings.Join(args, ", "))
@@ -872,6 +865,17 @@ func main() {
 			}
 		}
 	}
+}
+
+// typeParams lists the type parameters of a generic type or a generic alias.
+func typeParams(t types.Type) *types.TypeParamList {
+	if a, ok := t.(*types.Alias); ok {
+		return a.TypeParams()
+	}
+	if n, ok := types.Unalias(t).(*types.Named); ok {
+		return n.TypeParams()
+	}
+	return nil
 }
 
 // sealedIface is an interface with an unexported method, and the name it is recorded under.
