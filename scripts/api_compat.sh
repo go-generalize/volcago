@@ -739,8 +739,8 @@ func main() {
 				}
 			}
 		}
-		// The interface literals with an unexported method of the package that the API reaches, named
-		// by their encoded text.
+		// The interface literals with an unexported method that the API reaches, named by their encoded
+		// text.
 		anons := make([]string, 0, len(r.anon))
 		for key := range r.anon {
 			anons = append(anons, key)
@@ -846,7 +846,7 @@ type reach struct {
 	instances map[string]*types.Named
 	// The unexported types of pkg, by name.
 	local map[string]*types.TypeName
-	// The interface literals with an unexported method of pkg, by their text.
+	// The interface literals with an unexported method, by their text.
 	anon map[string]*types.Interface
 }
 
@@ -952,8 +952,9 @@ func (r *reach) visit(t types.Type) {
 		}
 	case *types.Interface:
 		for i := range u.NumMethods() {
-			// Not one that holds type parameters, which the check leaves out.
-			if m := u.Method(i); !m.Exported() && m.Pkg() == r.pkg && !strings.Contains(expand(u), "$") {
+			// Not one that holds type parameters, which the check leaves out. Its unexported method
+			// can be one of a dependency, from an interface of it that the literal embeds.
+			if m := u.Method(i); !m.Exported() && !strings.Contains(expand(u), "$") {
 				r.anon[expand(u)] = u
 				break
 			}
@@ -962,8 +963,12 @@ func (r *reach) visit(t types.Type) {
 	}
 }
 
-// visitMethods visits the exported methods of an interface.
+// visitMethods visits the exported methods of an interface and the types it embeds, which callers
+// can name as well.
 func (r *reach) visitMethods(it *types.Interface) {
+	for i := range it.NumEmbeddeds() {
+		r.visit(it.EmbeddedType(i))
+	}
 	for i := range it.NumMethods() {
 		if m := it.Method(i); m.Exported() {
 			r.visit(m.Type())
