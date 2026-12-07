@@ -2020,22 +2020,54 @@ raise_requirements() {
 	fi
 }
 
-# check_graph NAME WHAT SOURCE fails when the module in the current directory, a side of NAME,
-# selects another version of a module than the module in the directory SOURCE, of WHAT, does: the
-# fixtures of the other side can require other versions of the modules it shares with SOURCE, which
-# its output would then be loaded with.
+# check_graph NAME WHAT SOURCE ORIGINAL fails when the module in the current directory, a side of
+# NAME, selects another version of a module than the module in the directory SOURCE, of WHAT, does,
+# or a module that neither SOURCE nor the original graph of its fixtures, in the file ORIGINAL, has
+# at that version: the fixtures of the side can require other versions of the modules it shares
+# with SOURCE, which its output would then be loaded with.
 check_graph() {
 	local want graph drift
 	# Read-only: SOURCE can be the checkout, which is not to change.
 	want="$(cd "$3" && GOFLAGS=-mod=readonly go list -m all)" || exit 1
-	graph="$(GOFLAGS=-mod=mod go list -m all)" || exit 1
-	drift="$(awk -v what="$2" 'NR == FNR { want[$1] = $2; next }
-		($1 in want) && want[$1] != $2 { print $1, want[$1], "in " what ",", $2, "here" }' \
-		<(printf '%s\n' "$want") <(printf '%s\n' "$graph"))"
+	graph="$(GOFLAGS=-mod=readonly go list -m all)" || exit 1
+	drift="$(awk -v what="$2" 'FILENAME == ARGV[1] { want[$1] = $2; next }
+		FILENAME == ARGV[2] { pinned[$1 " " $2] = 1; next }
+		($1 in want) && want[$1] != $2 { print $1, want[$1], "in " what ",", $2, "here" }
+		!($1 in want) && !(($1 " " $2) in pinned) { print $1, $2, "here, which neither " what " nor the fixtures pin" }' \
+		<(printf '%s\n' "$want") "$4" <(printf '%s\n' "$graph"))"
 	if [ -n "$drift" ]; then
 		printf 'The fixtures of %s select other versions than %s:\n%s\n' "$1" "$2" "$drift" >&2
 		exit 1
 	fi
+}
+
+# assemble_requirements SOURCE ORIGINAL gives the module in the current directory the requirements,
+# replacements and exclusions of the module in the directory SOURCE, and adds the modules that its
+# own packages and their tests load and the graph of SOURCE lacks, at the versions it requires
+# them. Its original module graph is written to the file ORIGINAL first. Go then chooses no version
+# of any module: the graph is that of SOURCE, with the modules of the fixtures that it does not have.
+assemble_requirements() {
+	local source="$1" original="$2" used reference path version cgo
+	GOFLAGS=-mod=readonly go list -m all >"$original" || exit 1
+	# Before generating, packages of the fixtures can import output that does not exist yet.
+	used="$(for cgo in "${cgo_list[@]}"; do
+		CGO_ENABLED="$cgo" GOFLAGS=-mod=readonly go list -e -deps -test \
+			-f '{{with .Module}}{{if .Version}}{{.Path}} {{.Version}}{{end}}{{end}}' ./... || exit 1
+	done | sort -u)" || exit 1
+	reference="$(cd "$source" && GOFLAGS=-mod=readonly go list -m all)" || exit 1
+	drop_module_edits
+	while read -r path version; do
+		go mod edit -droprequire="$path"
+	done < <(requirements)
+	raise_requirements "$source" exact
+	while read -r path version; do
+		if [ -n "$path" ] && ! awk -v p="$path" '$1 == p { found = 1 } END { exit !found }' <<<"$reference"; then
+			go mod edit -require="$path@$version"
+		fi
+	done <<<"$used"
+	# The go.mod is completed with the versions that the graph selects, which looks up no import;
+	# check_graph then names each version that differs from SOURCE or the fixtures.
+	GOFLAGS=-mod=mod go list -m all >/dev/null || exit 1
 }
 
 # generate NAME REF SIDE [VERSION [BASE]] writes the fixtures of REF to $tmp/NAME/SIDE, generates them
@@ -2057,27 +2089,33 @@ generate() {
 	fi
 	mkdir "$dir/bin"
 	cp "$tmp/$side/volcago$exe" "$tmp/$side/mockgen$exe" "$dir/bin/"
+	# The module graph of each side is that of its reference, the checkout for the current side and
+	# the release for the released side, with the modules that its fixtures use and the reference
+	# does not have: the fixtures of the other side could hide a change of a dependency. It is
+	# checked before generating, nothing changes it afterwards, and it is checked again at the end.
+	local source="" what="" cgo_list=(0)
+	if [ "$side" = current ] || [ "$side" = devel ] || [ "$side" = installed ]; then
+		source="$root" what="the checkout"
+	elif [ -n "$base" ]; then
+		source="$tmp/release-modules/$base" what="$base"
+	fi
+	if [ "$(go env GOARCH)" = "$(go env GOHOSTARCH)" ] && [ "$(go env GOOS)" = "$(go env GOHOSTOS)" ]; then
+		cgo_list+=(1)
+	fi
 	# A directive can write into the other module, so both are cleaned before either generates, and
 	# the mocks of the output come after all of it.
 	local m want
 	for m in "${modules[@]}"; do
 		(
 			cd "$dir/$m"
-			# The current side gets the requirements of the checkout, and its replacements and
-			# exclusions only: those of the fixtures of a release could hide a change of a dependency.
-			# The released side of the comparison of HEAD gets those of its release, which HEAD may
-			# have dropped, the versions of the release of the modules it requires, and the
-			# replacements and exclusions of the release only, not those of HEAD.
-			if [ "$side" = current ] || [ "$side" = devel ] || [ "$side" = installed ]; then
-				drop_module_edits
-				raise_requirements "$root/$m" exact
-			elif [ -n "$version" ]; then
-				drop_module_edits
-				raise_requirements "$tmp/release-modules/$base/$m" exact
+			if [ -n "$source" ]; then
+				assemble_requirements "$source/$m" "$dir/$(tr / _ <<<"$m").graph"
+				check_graph "$name" "$what" "$source/$m" "$dir/$(tr / _ <<<"$m").graph"
+				cp go.mod "$dir/$(tr / _ <<<"$m").mod"
 			fi
 			# go generate looks for a command in $GOROOT/bin before PATH, so a tool there would run
 			# instead of the one of this side. Each module can select its own toolchain.
-			goroot_bin="$(GOFLAGS=-mod=mod go env GOROOT)/bin"
+			goroot_bin="$(go env GOROOT)/bin"
 			for tool in volcago mockgen; do
 				if [ -e "$goroot_bin/$tool" ] || [ -e "$goroot_bin/$tool.exe" ]; then
 					echo "$goroot_bin/$tool would run instead of the tools of this check; remove it first" >&2
@@ -2097,8 +2135,7 @@ generate() {
 		fi
 		(
 			cd "$dir/$m"
-			# The raised requirements can need checksums that no go.sum has.
-			export GOFLAGS=-mod=mod
+			export GOFLAGS=-mod=readonly
 			# The CLIs load the models with the cgo setting of the environment that runs them. For the
 			# architecture of the host, every CLI generates with the cgo default of the host, as
 			# users run them, the archives built without cgo included; for another one, which has
@@ -2135,43 +2172,33 @@ generate() {
 				{ [ "$(go env GOARCH)" = "$(go env GOHOSTARCH)" ] && [ "$(go env GOOS)" = "$(go env GOHOSTOS)" ]; }; then
 				unset CGO_ENABLED
 			fi
-			GOFLAGS=-mod=mod PATH="$dir/bin:$PATH" go generate -run "$mockgen_directive" ./...
+			GOFLAGS=-mod=readonly PATH="$dir/bin:$PATH" go generate -run "$mockgen_directive" ./...
 		); then
 			echo "mockgen failed on the output of the $side volcago for $name in $m" >&2
 			exit 1
 		fi
 	done
-	# The requirements of the fixtures that the reference does not have, and that neither the models,
-	# the output nor their tests use, are dropped: they could select other versions of the modules of
-	# the reference. The packages that the comparisons load, those of ./... and the generated ones
-	# wherever they are, are then resolved with each setting of cgo that they use, the module graph
-	# is checked against that of the reference, and the comparisons load both sides read-only.
-	local source=""
-	if [ "$side" = current ] || [ "$side" = devel ] || [ "$side" = installed ]; then
-		source="$root"
-	elif [ -n "$base" ]; then
-		source="$tmp/release-modules/$base"
-	fi
+	# Every package that the comparisons load, those of ./... and the generated ones wherever they
+	# are, with each setting of cgo that they use, must load read-only: an import that the graph does
+	# not provide fails here. The graph and the go.mod must not have changed.
 	if [ -n "$source" ]; then
-		local cgo_list=(0)
-		if [ "$(go env GOARCH)" = "$(go env GOHOSTARCH)" ] && [ "$(go env GOOS)" = "$(go env GOHOSTOS)" ]; then
-			cgo_list+=(1)
-		fi
 		for m in "${modules[@]}"; do
 			(
 				cd "$dir/$m"
-				GOFLAGS= go mod tidy
 				pkgs=(./...)
 				while IFS= read -r rel; do
 					pkgs+=("./$rel")
 				done < <(generated_dirs)
 				for cgo in "${cgo_list[@]}"; do
-					CGO_ENABLED="$cgo" GOFLAGS=-mod=mod go list -deps -test "${pkgs[@]}" >/dev/null
+					if ! CGO_ENABLED="$cgo" GOFLAGS=-mod=readonly go list -deps -test "${pkgs[@]}" >/dev/null; then
+						echo "the output of the $side volcago for $name in $m does not load with its module graph" >&2
+						exit 1
+					fi
 				done
-				if [ "$source" = "$root" ]; then
-					check_graph "$name" "the checkout" "$root/$m"
-				else
-					check_graph "$name" "$base" "$source/$m"
+				check_graph "$name" "$what" "$source/$m" "$dir/$(tr / _ <<<"$m").graph"
+				if ! cmp -s go.mod "$dir/$(tr / _ <<<"$m").mod"; then
+					echo "the go.mod of the $side side of $name in $m changed while generating" >&2
+					exit 1
 				fi
 			)
 		done
@@ -2179,19 +2206,19 @@ generate() {
 	# The comparisons load the output for one platform, with cgo off and on. A generated file with a
 	# build constraint could hold an API that only another setting, or another platform, has: a
 	# build tag, an import of "C", which needs cgo, or a name that ends with a GOOS or GOARCH.
-	local f first base cgo
+	local f first fbase cgo
 	while IFS= read -r -d '' f; do
 		first="$(head -n 1 -- "$f" | tr -d '\r')"
 		if [ "$first" != "$volcago_header" ] && [ "$first" != "$mockgen_header" ]; then
 			continue
 		fi
-		base="${f##*/}"
-		base="${base%.go}"
-		base="${base%_test}"
+		fbase="${f##*/}"
+		fbase="${fbase%.go}"
+		fbase="${fbase%_test}"
 		# The imports are parsed: a comment can stand between import and "C".
 		cgo="$("$tmp/tools/typelist$exe" -cgo-files "$f")" || exit 1
 		if grep -qE '^[[:space:]]*//(go:build|[[:space:]]*\+build)' -- "$f" || [ -n "$cgo" ] ||
-			grep -qxE "$platform_suffix" <<<"$base"; then
+			grep -qxE "$platform_suffix" <<<"$fbase"; then
 			echo "${f#"$dir/"}, generated by the $side volcago for $name, is built only under a constraint" >&2
 			exit 1
 		fi
@@ -2561,7 +2588,7 @@ for m in "${modules[@]}"; do
 			fi
 			for cgo in "${cgo_settings[@]}"; do
 				for tags in "" internal; do
-					CGO_ENABLED="$cgo" GOFLAGS=-mod=mod go test -tags="$tags" -count=1 -run '^$' "${pkgs[@]}"
+					CGO_ENABLED="$cgo" GOFLAGS=-mod=readonly go test -tags="$tags" -count=1 -run '^$' "${pkgs[@]}"
 				done
 			done
 		fi
