@@ -2055,6 +2055,28 @@ module_files_sum() {
 	} | cksum
 }
 
+# promote_requirements PKGS... requires, in the module in the current directory, each module that a
+# load of PKGS needs a requirement of and that its graph selects already, at that version, and prints
+# them. The load runs on a copy of the go.mod, without looking up any module.
+promote_requirements() {
+	local copy path version cgo
+	copy="$(mktemp -d "$tmp/promote.XXXXXX")" || exit 1
+	cp go.mod "$copy/go.mod"
+	if [ -e go.sum ]; then
+		cp go.sum "$copy/go.sum"
+	fi
+	for cgo in "${cgo_list[@]}"; do
+		CGO_ENABLED="$cgo" GOPROXY=off GOFLAGS=-mod=mod go list -modfile="$copy/go.mod" -e -deps -test "$@" \
+			>/dev/null 2>&1 || true
+	done
+	while read -r path version; do
+		go mod edit -require="$path@$version"
+		GOFLAGS=-mod=mod go mod download "$path" || exit 1
+		printf '%s %s\n' "$path" "$version"
+	done < <(awk 'NR == FNR { have[$0] = 1; next } !($0 in have)' <(requirements) <(cd "$copy" && requirements))
+	rm -rf "$copy"
+}
+
 # restore_imports NAME SIDE SOURCE ORIGINAL SNAPSHOT PKGS... requires, in the module in the current
 # directory, the modules that provide the imports of PKGS which its graph lacks: generated output can
 # import a module that only the fixtures of its release require. Every module of the graph of SOURCE
@@ -2066,7 +2088,7 @@ module_files_sum() {
 # the file SNAPSHOT before, and is written to it after.
 restore_imports() {
 	local name="$1" side="$2" source="$3" original="$4" snapshot="$5" missing wanted reference imp
-	local main path version arrow rpath rversion selected cgo lines previous=""
+	local main path version arrow rpath rversion selected cgo lines promoted previous=""
 	shift 5
 	if ! cmp -s go.mod "$snapshot"; then
 		echo "the go.mod of the $side side of $name changed while generating" >&2
@@ -2078,6 +2100,20 @@ restore_imports() {
 	# checksum of the module that does, or when a replacement provides it for a module that is not
 	# required. The imports are looked for again until none is.
 	while :; do
+		# A package that is imported from a module which the graph selects only through another one
+		# needs a requirement of that module, and a read-only load stops at it before it reports any
+		# package. The go command adds such requirements, at the versions that the graph selects, to
+		# a copy of the go.mod when it may not look up any module; they are taken first.
+		promoted="$(promote_requirements "$@")" || exit 1
+		if [ -n "$promoted" ]; then
+			if [ "$promoted" = "$previous" ]; then
+				echo "the output of the $side side of $name needs requirements that it cannot take:" >&2
+				printf '%s\n' "$promoted" >&2
+				exit 1
+			fi
+			previous="$promoted"
+			continue
+		fi
 		missing="$(for cgo in "${cgo_list[@]}"; do
 			CGO_ENABLED="$cgo" GOFLAGS=-mod=readonly go list -e -deps -test \
 				-f '{{with .Error}}{{$.ImportPath}} {{.Err}}{{end}}' "$@" || exit 1
