@@ -2057,23 +2057,26 @@ module_files_sum() {
 
 # promote_requirements PKGS... requires, in the module in the current directory, each module that a
 # load of PKGS needs a requirement of and that its graph selects already, at that version, and prints
-# them. The load runs on a copy of the go.mod, without looking up any module.
+# them. The load runs on a copy of the go.mod, which the go command can add any module to: only the
+# modules of the graph are taken.
 promote_requirements() {
-	local copy path version cgo
+	local copy graph path version cgo
+	graph="$(GOFLAGS=-mod=readonly go list -m all)" || exit 1
 	copy="$(mktemp -d "$tmp/promote.XXXXXX")" || exit 1
 	cp go.mod "$copy/go.mod"
 	if [ -e go.sum ]; then
 		cp go.sum "$copy/go.sum"
 	fi
 	for cgo in "${cgo_list[@]}"; do
-		CGO_ENABLED="$cgo" GOPROXY=off GOFLAGS=-mod=mod go list -modfile="$copy/go.mod" -e -deps -test "$@" \
+		CGO_ENABLED="$cgo" GOFLAGS=-mod=mod go list -modfile="$copy/go.mod" -e -deps -test "$@" \
 			>/dev/null 2>&1 || true
 	done
 	while read -r path version; do
 		go mod edit -require="$path@$version"
 		GOFLAGS=-mod=mod go mod download "$path" || exit 1
 		printf '%s %s\n' "$path" "$version"
-	done < <(awk 'NR == FNR { have[$0] = 1; next } !($0 in have)' <(requirements) <(cd "$copy" && requirements))
+	done < <(awk 'FILENAME == ARGV[1] { have[$0] = 1; next } FILENAME == ARGV[2] { selected[$1 " " $2] = 1; next }
+		!($0 in have) && ($0 in selected)' <(requirements) <(printf '%s\n' "$graph") <(cd "$copy" && requirements))
 	rm -rf "$copy"
 }
 
@@ -2103,7 +2106,7 @@ restore_imports() {
 		# A package that is imported from a module which the graph selects only through another one
 		# needs a requirement of that module, and a read-only load stops at it before it reports any
 		# package. The go command adds such requirements, at the versions that the graph selects, to
-		# a copy of the go.mod when it may not look up any module; they are taken first.
+		# a copy of the go.mod; they are taken first.
 		promoted="$(promote_requirements "$@")" || exit 1
 		if [ -n "$promoted" ]; then
 			if [ "$promoted" = "$previous" ]; then
