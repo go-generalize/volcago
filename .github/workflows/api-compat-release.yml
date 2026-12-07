@@ -304,3 +304,39 @@ jobs:
           API_COMPAT_ROOT: "0"
           GITHUB_TOKEN: ${{ github.token }}
         run: scripts/api_compat.sh
+
+  order:
+    # The tags of the major again, once every check passed, from the repository on GitHub: a release
+    # tagged meanwhile was not checked with this one. A version that is not tagged yet must stay the
+    # highest of its major until it is tagged, which follows this run.
+    needs: [build, oldstable, check]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Require the release tags of the build, and no higher tag
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+          TAGS: ${{ needs.build.outputs.tags }}
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          all="$(scripts/release_tags.sh "https://github.com/$GH_REPO" "$VERSION" side)"
+          got="$(awk '$4 == "lower" { print $1, $2, $3 }' <<<"$all" | paste -sd ' ' -)"
+          if [ "$got" != "$TAGS" ]; then
+            echo "The release tags changed since the build; run the workflow again" >&2
+            diff <(tr ' ' '\n' <<<"$TAGS") <(tr ' ' '\n' <<<"$got") >&2 || true
+            exit 1
+          fi
+          # A release whose tag is on the commit already was checked by the build against the higher
+          # tags it may have; the release workflow refuses a higher published one.
+          tagged="$(git ls-remote --tags "https://github.com/$GH_REPO" "refs/tags/$VERSION" "refs/tags/$VERSION^{}" |
+            awk '{ c = $1 } END { print c }')"
+          if [ "$tagged" != "$COMMIT" ]; then
+            higher="$(awk '$4 == "higher" { print $1 }' <<<"$all")"
+            if [ -n "$higher" ]; then
+              echo "Higher release tags appeared since the build: $(paste -sd ' ' - <<<"$higher")" >&2
+              exit 1
+            fi
+          fi
