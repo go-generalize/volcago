@@ -1748,8 +1748,7 @@ apidiff_breaking() {
 # that a selector reaches, promoted ones included, is compared here.
 doc_changes() {
 	local old new
-	# OLD_GOFLAGS, when set, for the old side only.
-	if ! old="$(cd "$1" && GOFLAGS="${OLD_GOFLAGS-${GOFLAGS-}}" "$tmp/tools/typelist$exe" "$3")"; then
+	if ! old="$(cd "$1" && "$tmp/tools/typelist$exe" "$3")"; then
 		echo "cannot list the types of $3 in $1" >&2
 		return 1
 	fi
@@ -2021,19 +2020,19 @@ raise_requirements() {
 	fi
 }
 
-# check_release_graph NAME VERSION MODULE fails when the module in the current directory, the
-# released side of NAME, selects another version of a module than the release VERSION does: a module
-# that only HEAD requires can select newer versions of those of the release, which the released
-# output would then be loaded with.
-check_release_graph() {
-	local release_graph graph drift
-	release_graph="$(cd "$tmp/release-modules/$2/$3" && GOFLAGS=-mod=mod go list -m all)" || exit 1
+# check_graph NAME WHAT SOURCE fails when the module in the current directory, a side of NAME,
+# selects another version of a module than the module in the directory SOURCE, of WHAT, does: the
+# fixtures of the other side can require other versions of the modules it shares with SOURCE, which
+# its output would then be loaded with.
+check_graph() {
+	local want graph drift
+	want="$(cd "$3" && GOFLAGS=-mod=mod go list -m all)" || exit 1
 	graph="$(GOFLAGS=-mod=mod go list -m all)" || exit 1
-	drift="$(awk 'NR == FNR { want[$1] = $2; next }
-		($1 in want) && want[$1] != $2 { print $1, want[$1], "in the release,", $2, "here" }' \
-		<(printf '%s\n' "$release_graph") <(printf '%s\n' "$graph"))"
+	drift="$(awk -v what="$2" 'NR == FNR { want[$1] = $2; next }
+		($1 in want) && want[$1] != $2 { print $1, want[$1], "in " what ",", $2, "here" }' \
+		<(printf '%s\n' "$want") <(printf '%s\n' "$graph"))"
 	if [ -n "$drift" ]; then
-		printf 'The fixtures of %s select other versions than %s for %s:\n%s\n' "$1" "$2" "$3" "$drift" >&2
+		printf 'The fixtures of %s select other versions than %s:\n%s\n' "$1" "$2" "$drift" >&2
 		exit 1
 	fi
 }
@@ -2070,11 +2069,12 @@ generate() {
 			# replacements and exclusions of the release only, not those of HEAD.
 			if [ "$side" = current ] || [ "$side" = devel ] || [ "$side" = installed ]; then
 				drop_module_edits
-				raise_requirements "$root/$m"
+				raise_requirements "$root/$m" exact
+				check_graph "$name" "the checkout" "$root/$m"
 			elif [ -n "$version" ]; then
 				drop_module_edits
 				raise_requirements "$tmp/release-modules/$base/$m" exact
-				check_release_graph "$name" "$base" "$m"
+				check_graph "$name" "$base" "$tmp/release-modules/$base/$m"
 			fi
 			# go generate looks for a command in $GOROOT/bin before PATH, so a tool there would run
 			# instead of the one of this side. Each module can select its own toolchain.
@@ -2143,10 +2143,16 @@ generate() {
 		fi
 	done
 	# The output and its tests can import packages of modules that the fixtures did not, which can
-	# select newer versions again. The packages that the comparisons load, those of ./... and the
-	# generated ones wherever they are, are resolved now with each setting of cgo that they use, and
-	# the comparisons load the released side read-only.
-	if { [ "$side" = released ] || [ "$side" = released_installed ]; } && [ -n "$base" ]; then
+	# select other versions again. The packages that the comparisons load, those of ./... and the
+	# generated ones wherever they are, are resolved now with each setting of cgo that they use, the
+	# graph is checked again, and the comparisons load both sides read-only.
+	local source=""
+	if [ "$side" = current ] || [ "$side" = devel ] || [ "$side" = installed ]; then
+		source="$root"
+	elif [ -n "$base" ]; then
+		source="$tmp/release-modules/$base"
+	fi
+	if [ -n "$source" ]; then
 		local cgo_list=(0)
 		if [ "$(go env GOARCH)" = "$(go env GOHOSTARCH)" ] && [ "$(go env GOOS)" = "$(go env GOHOSTOS)" ]; then
 			cgo_list+=(1)
@@ -2161,7 +2167,11 @@ generate() {
 				for cgo in "${cgo_list[@]}"; do
 					CGO_ENABLED="$cgo" GOFLAGS=-mod=mod go list -deps -test "${pkgs[@]}" >/dev/null
 				done
-				check_release_graph "$name" "$base" "$m"
+				if [ "$source" = "$root" ]; then
+					check_graph "$name" "the checkout" "$root/$m"
+				else
+					check_graph "$name" "$base" "$source/$m"
+				fi
 			)
 		done
 	fi
@@ -2298,7 +2308,7 @@ compare() {
 			# cannot load a module without packages. Packages under internal are part of the API too:
 			# code in the module of the model can import them.
 			released_pkgs="$(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=readonly go list -f '{{.ImportPath}} {{.Name}}' ./...)"
-			current_pkgs="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod go list -f '{{.ImportPath}} {{.Name}}' ./...)"
+			current_pkgs="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=readonly go list -f '{{.ImportPath}} {{.Name}}' ./...)"
 			report="$(awk 'NR == FNR { name[$1] = $2; next }
 				($1 in name) && name[$1] != $2 { print "- package " $1 ": name changed from " name[$1] " to " $2 }' \
 				<(printf '%s\n' "$released_pkgs") <(printf '%s\n' "$current_pkgs"))"
@@ -2308,10 +2318,10 @@ compare() {
 				modpath="$(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=readonly go list -m)"
 				export_file="$tmp/$name/$(echo "$m" | tr / _)-cgo$cgo.export"
 				(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=readonly "$tmp/tools/apidiff$exe" -m -allow-internal -w "$export_file" "$modpath")
-				diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod apidiff_breaking -m -allow-internal "$export_file" "$modpath")"
+				diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=readonly apidiff_breaking -m -allow-internal "$export_file" "$modpath")"
 				while read -r pkg _; do
 					if printf '%s\n' "$current_pkgs" | awk -v p="$pkg" '$1 == p { found = 1 } END { exit !found }'; then
-						diff="$diff"$'\n'"$(GOFLAGS=-mod=mod OLD_GOFLAGS=-mod=readonly doc_changes "$tmp/$name/released/$m" "$tmp/$name/current/$m" "$pkg")"
+						diff="$diff"$'\n'"$(GOFLAGS=-mod=readonly doc_changes "$tmp/$name/released/$m" "$tmp/$name/current/$m" "$pkg")"
 					fi
 				done < <(printf '%s\n' "$released_pkgs")
 				report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d')"
@@ -2331,15 +2341,15 @@ compare() {
 					continue
 				fi
 				old_name="$(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=readonly go list -f '{{.Name}}' "$pkg")"
-				new_name="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod go list -f '{{.Name}}' "$pkg")"
+				new_name="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=readonly go list -f '{{.Name}}' "$pkg")"
 				if [ "$old_name" != "$new_name" ]; then
 					report="$(printf '%s\n%s' "$report" "- package $pkg: name changed from $old_name to $new_name" | sed '/^$/d')"
 				fi
 				export_file="$tmp/$name/$(printf '%s' "$m/$rel" | tr / _)-cgo$cgo.export"
 				(cd "$tmp/$name/released/$m" && GOFLAGS=-mod=readonly "$tmp/tools/apidiff$exe" -allow-internal -w "$export_file" "$pkg")
-				diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=mod apidiff_breaking -allow-internal "$export_file" "$pkg" |
+				diff="$(cd "$tmp/$name/current/$m" && GOFLAGS=-mod=readonly apidiff_breaking -allow-internal "$export_file" "$pkg" |
 					sed "s|^- |- $pkg.|")"
-				diff="$diff"$'\n'"$(GOFLAGS=-mod=mod OLD_GOFLAGS=-mod=readonly doc_changes "$tmp/$name/released/$m" "$tmp/$name/current/$m" "$pkg")"
+				diff="$diff"$'\n'"$(GOFLAGS=-mod=readonly doc_changes "$tmp/$name/released/$m" "$tmp/$name/current/$m" "$pkg")"
 				report="$(printf '%s\n%s' "$report" "$diff" | sed '/^$/d')"
 			done < <(cd "$tmp/$name/released/$m" && generated_dirs)
 			if [ -n "$report" ]; then
