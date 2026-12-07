@@ -2057,14 +2057,15 @@ restore_imports() {
 		echo "the go.mod of the $side side of $name changed while generating" >&2
 		exit 1
 	fi
-	# An import is missing when no module of the graph provides it, or when the go.sum lacks the
-	# checksum of the module that does. The imports are looked for again until none is.
+	# An import is missing when no module of the graph provides it, when the go.sum lacks the
+	# checksum of the module that does, or when a replacement provides it for a module that is not
+	# required. The imports are looked for again until none is.
 	local previous=""
 	while :; do
 		missing="$(for cgo in "${cgo_list[@]}"; do
 			CGO_ENABLED="$cgo" GOFLAGS=-mod=readonly go list -e -deps -test \
 				-f '{{with .Error}}{{$.ImportPath}} {{.Err}}{{end}}' "$@" || exit 1
-		done | awk '/cannot find module providing package|missing go.sum entry/ { print $1 }' | sort -u)" || exit 1
+		done | awk '/cannot find module providing package|missing go.sum entry|is replaced but not required/ { print $1 }' | sort -u)" || exit 1
 		[ -n "$missing" ] || break
 		if [ "$missing" = "$previous" ]; then
 			echo "the output of the $side side of $name imports packages that its graph does not provide:" >&2
