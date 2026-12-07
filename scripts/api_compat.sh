@@ -2116,11 +2116,6 @@ generate() {
 	for m in "${modules[@]}"; do
 		(
 			cd "$dir/$m"
-			if [ -n "$source" ]; then
-				assemble_requirements "$source/$m" "$dir/$(tr / _ <<<"$m").graph"
-				check_graph "$name" "$what" "$source/$m" "$dir/$(tr / _ <<<"$m").graph"
-				cp go.mod "$dir/$(tr / _ <<<"$m").mod"
-			fi
 			# go generate looks for a command in $GOROOT/bin before PATH, so a tool there would run
 			# instead of the one of this side. Each module can select its own toolchain.
 			goroot_bin="$(go env GOROOT)/bin"
@@ -2135,6 +2130,18 @@ generate() {
 	done
 	for m in "${modules[@]}"; do
 		# Every volcago directive must run, or a case would drop out silently. grep exits with 1 when
+	# The graph is assembled from the handwritten files only, once the generated files of both
+	# modules are gone: committed output imports what the templates of its own release emit.
+	if [ -n "$source" ]; then
+		for m in "${modules[@]}"; do
+			(
+				cd "$dir/$m"
+				assemble_requirements "$source/$m" "$dir/$(tr / _ <<<"$m").graph"
+				check_graph "$name" "$what" "$source/$m" "$dir/$(tr / _ <<<"$m").graph"
+				cp go.mod "$dir/$(tr / _ <<<"$m").mod"
+			)
+		done
+	fi
 		# nothing matches.
 		want="$(cd "$dir/$m" && { grep -rE --include='*.go' '^//go:generate[[:space:]].*volcago' . || [ "$?" -eq 1 ]; } | wc -l)"
 		if [ "$want" -eq 0 ]; then
