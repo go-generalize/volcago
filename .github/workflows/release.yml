@@ -4,10 +4,17 @@ on:
   push:
     tags:
     - "v[0-9]+.[0-9]+.[0-9]+"
+  # For a release tag whose run can no longer be rerun, which GitHub allows for 30 days: run this
+  # workflow on the tag (gh workflow run release.yml --ref vX.Y.Z). It builds and checks the commit of
+  # the tag again before publishing.
+  # https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs
+  workflow_dispatch:
 
 jobs:
   api-compat:
     # Builds the release and checks the generated API with each CLI, before anything is published.
+    # Only on a tag: a run on a branch has no release to publish.
+    if: github.ref_type == 'tag'
     permissions:
       contents: read
     uses: ./.github/workflows/api-compat-release.yml
