@@ -1955,11 +1955,12 @@ generate() {
 			# The current side gets the requirements of the checkout, and its replacements and
 			# exclusions only: those of the fixtures of a release could hide a change of a dependency.
 			# The released side of the comparison of HEAD gets those of its release, which HEAD may
-			# have dropped.
+			# have dropped, and the replacements and exclusions of the release only, not those of HEAD.
 			if [ "$side" = current ] || [ "$side" = devel ] || [ "$side" = installed ]; then
 				drop_module_edits
 				raise_requirements "$root/$m"
 			elif [ -n "$version" ]; then
+				drop_module_edits
 				raise_requirements "$tmp/release-modules/$version/$m"
 			fi
 			# go generate looks for a command in $GOROOT/bin before PATH, so a tool there would run
