@@ -1423,7 +1423,9 @@ generate() {
 	for m in "${modules[@]}"; do
 		if ! (
 			cd "$dir/$m"
-			if [ "$side" = installed ] || [ "$side" = released_installed ]; then
+			# With the cgo setting that volcago ran with.
+			if [ "$side" = installed ] || [ "$side" = released_installed ] ||
+				{ [ "$(go env GOARCH)" = "$(go env GOHOSTARCH)" ] && [ "$(go env GOOS)" = "$(go env GOHOSTOS)" ]; }; then
 				unset CGO_ENABLED
 			fi
 			GOFLAGS=-mod=mod PATH="$dir/bin:$PATH" go generate -run "$mockgen_directive" ./...
