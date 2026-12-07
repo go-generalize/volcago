@@ -814,7 +814,8 @@ func main() {
 		}
 		// A generic type converts to another type for the type arguments that callers can give when
 		// their underlying types match with the type parameters taken as any type, used consistently;
-		// constraints are left out.
+		// constraints are left out. The record holds the most general type arguments of both, in the
+		// order of their type parameters, so that a change of which arguments convert is seen.
 		for _, t := range concrete {
 			for _, u := range concrete {
 				if u.name == t.name || (!generic(t.typ) && !generic(u.typ)) {
@@ -830,9 +831,26 @@ func main() {
 				if types.IsInterface(x) || types.IsInterface(y) {
 					continue
 				}
-				if (!hasTypeParam(x) && !hasTypeParam(y) && types.ConvertibleTo(x, y)) || unify(x, y, map[*types.TypeParam]types.Type{}) {
-					fmt.Printf("converts %s %s\n", t.name, u.name)
+				if !hasTypeParam(x) && !hasTypeParam(y) {
+					if types.ConvertibleTo(x, y) {
+						fmt.Printf("converts %s %s\n", t.name, u.name)
+					}
+					continue
 				}
+				bound := map[*types.TypeParam]types.Type{}
+				if !unify(x, y, bound) {
+					continue
+				}
+				names := map[*types.TypeParam]int{}
+				var args []string
+				for _, n := range []types.Type{t.typ, u.typ} {
+					if n, ok := types.Unalias(n).(*types.Named); ok {
+						for i := range n.TypeParams().Len() {
+							args = append(args, show(n.TypeParams().At(i), bound, names))
+						}
+					}
+				}
+				fmt.Printf("converts %s %s %x\n", t.name, u.name, strings.Join(args, ", "))
 			}
 		}
 		for _, key := range names {
@@ -871,25 +889,92 @@ func generic(t types.Type) bool {
 	return ok && n.TypeParams().Len() > 0 && n.TypeArgs().Len() == 0
 }
 
-// unify tells whether x and y are identical when each type parameter in them stands for a type,
-// the same wherever it appears; bound holds the types they stand for. Struct tags are left out, as
-// conversions do.
-func unify(x, y types.Type, bound map[*types.TypeParam]types.Type) bool {
-	x, y = types.Unalias(x), types.Unalias(y)
-	if p, ok := x.(*types.TypeParam); ok {
-		// Two type parameters bound to each other stand for the same type.
-		if q, ok := y.(*types.TypeParam); ok && (p == q || bound[p] == q || bound[q] == p) {
+// walk follows the bindings of a type parameter to the type it stands for.
+func walk(t types.Type, bound map[*types.TypeParam]types.Type) types.Type {
+	for {
+		t = types.Unalias(t)
+		p, ok := t.(*types.TypeParam)
+		if !ok {
+			return t
+		}
+		b, ok := bound[p]
+		if !ok {
+			return t
+		}
+		t = b
+	}
+}
+
+// parts lists the types that t is made of, as unify and show compare them.
+func parts(t types.Type) []types.Type {
+	switch a := t.(type) {
+	case *types.Pointer:
+		return []types.Type{a.Elem()}
+	case *types.Slice:
+		return []types.Type{a.Elem()}
+	case *types.Array:
+		return []types.Type{a.Elem()}
+	case *types.Chan:
+		return []types.Type{a.Elem()}
+	case *types.Map:
+		return []types.Type{a.Key(), a.Elem()}
+	case *types.Struct:
+		var list []types.Type
+		for i := range a.NumFields() {
+			list = append(list, a.Field(i).Type())
+		}
+		return list
+	case *types.Signature:
+		var list []types.Type
+		for i := range a.Params().Len() {
+			list = append(list, a.Params().At(i).Type())
+		}
+		for i := range a.Results().Len() {
+			list = append(list, a.Results().At(i).Type())
+		}
+		return list
+	case *types.Named:
+		var list []types.Type
+		for i := range a.TypeArgs().Len() {
+			list = append(list, a.TypeArgs().At(i))
+		}
+		return list
+	}
+	return nil
+}
+
+// occurs tells whether the type parameter p appears in t, through the bindings.
+func occurs(p *types.TypeParam, t types.Type, bound map[*types.TypeParam]types.Type) bool {
+	t = walk(t, bound)
+	if q, ok := t.(*types.TypeParam); ok {
+		return q == p
+	}
+	for _, e := range parts(t) {
+		if occurs(p, e, bound) {
 			return true
 		}
-		if b, ok := bound[p]; ok && b != p {
-			return unify(b, y, bound)
+	}
+	return false
+}
+
+// unify tells whether x and y are identical when each type parameter in them stands for a type,
+// the same wherever it appears, and binds them in bound to the most general such types. Struct tags
+// are left out, as conversions do.
+func unify(x, y types.Type, bound map[*types.TypeParam]types.Type) bool {
+	x, y = walk(x, bound), walk(y, bound)
+	if p, ok := x.(*types.TypeParam); ok {
+		if q, ok := y.(*types.TypeParam); ok && p == q {
+			return true
+		}
+		if occurs(p, y, bound) {
+			return false
 		}
 		bound[p] = y
 		return true
 	}
 	if p, ok := y.(*types.TypeParam); ok {
-		if b, ok := bound[p]; ok && b != p {
-			return unify(x, b, bound)
+		if occurs(p, x, bound) {
+			return false
 		}
 		bound[p] = x
 		return true
@@ -899,62 +984,97 @@ func unify(x, y types.Type, bound map[*types.TypeParam]types.Type) bool {
 		b, ok := y.(*types.Basic)
 		return ok && a.Kind() == b.Kind()
 	case *types.Pointer:
-		b, ok := y.(*types.Pointer)
-		return ok && unify(a.Elem(), b.Elem(), bound)
+		_, ok := y.(*types.Pointer)
+		return ok && unifyParts(x, y, bound)
 	case *types.Slice:
-		b, ok := y.(*types.Slice)
-		return ok && unify(a.Elem(), b.Elem(), bound)
+		_, ok := y.(*types.Slice)
+		return ok && unifyParts(x, y, bound)
 	case *types.Array:
 		b, ok := y.(*types.Array)
-		return ok && a.Len() == b.Len() && unify(a.Elem(), b.Elem(), bound)
+		return ok && a.Len() == b.Len() && unifyParts(x, y, bound)
 	case *types.Map:
-		b, ok := y.(*types.Map)
-		return ok && unify(a.Key(), b.Key(), bound) && unify(a.Elem(), b.Elem(), bound)
+		_, ok := y.(*types.Map)
+		return ok && unifyParts(x, y, bound)
 	case *types.Chan:
 		b, ok := y.(*types.Chan)
-		return ok && a.Dir() == b.Dir() && unify(a.Elem(), b.Elem(), bound)
+		return ok && a.Dir() == b.Dir() && unifyParts(x, y, bound)
 	case *types.Struct:
 		b, ok := y.(*types.Struct)
 		if !ok || a.NumFields() != b.NumFields() {
 			return false
 		}
 		for i := range a.NumFields() {
-			f, g := a.Field(i), b.Field(i)
-			if f.Id() != g.Id() || f.Anonymous() != g.Anonymous() || !unify(f.Type(), g.Type(), bound) {
+			if f, g := a.Field(i), b.Field(i); f.Id() != g.Id() || f.Anonymous() != g.Anonymous() {
 				return false
 			}
 		}
-		return true
+		return unifyParts(x, y, bound)
 	case *types.Signature:
 		b, ok := y.(*types.Signature)
-		if !ok || a.Variadic() != b.Variadic() || a.Params().Len() != b.Params().Len() ||
-			a.Results().Len() != b.Results().Len() {
-			return false
-		}
-		for i := range a.Params().Len() {
-			if !unify(a.Params().At(i).Type(), b.Params().At(i).Type(), bound) {
-				return false
-			}
-		}
-		for i := range a.Results().Len() {
-			if !unify(a.Results().At(i).Type(), b.Results().At(i).Type(), bound) {
-				return false
-			}
-		}
-		return true
+		return ok && a.Variadic() == b.Variadic() && a.Params().Len() == b.Params().Len() &&
+			a.Results().Len() == b.Results().Len() && unifyParts(x, y, bound)
 	case *types.Named:
 		b, ok := y.(*types.Named)
-		if !ok || a.Origin() != b.Origin() || a.TypeArgs().Len() != b.TypeArgs().Len() {
-			return false
-		}
-		for i := range a.TypeArgs().Len() {
-			if !unify(a.TypeArgs().At(i), b.TypeArgs().At(i), bound) {
-				return false
-			}
-		}
-		return true
+		return ok && a.Origin() == b.Origin() && unifyParts(x, y, bound)
 	}
 	return types.Identical(x, y)
+}
+
+// unifyParts unifies the parts of x and y, which are of the same kind and shape.
+func unifyParts(x, y types.Type, bound map[*types.TypeParam]types.Type) bool {
+	a, b := parts(x), parts(y)
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !unify(a[i], b[i], bound) {
+			return false
+		}
+	}
+	return true
+}
+
+// show prints t with the bindings applied, and the type parameters left unbound numbered in the
+// order they first appear.
+func show(t types.Type, bound map[*types.TypeParam]types.Type, names map[*types.TypeParam]int) string {
+	t = walk(t, bound)
+	switch a := t.(type) {
+	case *types.TypeParam:
+		if _, ok := names[a]; !ok {
+			names[a] = len(names)
+		}
+		return fmt.Sprintf("$%d", names[a])
+	case *types.Pointer:
+		return "*" + show(a.Elem(), bound, names)
+	case *types.Slice:
+		return "[]" + show(a.Elem(), bound, names)
+	case *types.Array:
+		return fmt.Sprintf("[%d]%s", a.Len(), show(a.Elem(), bound, names))
+	case *types.Map:
+		return "map[" + show(a.Key(), bound, names) + "]" + show(a.Elem(), bound, names)
+	case *types.Chan:
+		return fmt.Sprintf("chan%d(%s)", a.Dir(), show(a.Elem(), bound, names))
+	case *types.Struct, *types.Signature, *types.Named:
+		var list []string
+		for _, e := range parts(t) {
+			list = append(list, show(e, bound, names))
+		}
+		// The shape without the types of the parts, which are listed after it.
+		var head string
+		switch a := t.(type) {
+		case *types.Struct:
+			head = "struct"
+			for i := range a.NumFields() {
+				head += fmt.Sprintf(" %s:%t", a.Field(i).Id(), a.Field(i).Anonymous())
+			}
+		case *types.Signature:
+			head = fmt.Sprintf("func %d %d %t", a.Params().Len(), a.Results().Len(), a.Variadic())
+		case *types.Named:
+			head = canon(a.Origin())
+		}
+		return head + "{" + strings.Join(list, ", ") + "}"
+	}
+	return canon(t)
 }
 
 // hasTypeParam tells whether t, as canon prints it, holds a type parameter.
@@ -1385,7 +1505,7 @@ doc_changes() {
 			} else if ($1 == "comparable") {
 				comparable[$2] = 1
 			} else if ($1 == "implements" || $1 == "valueimplements" || $1 == "converts") {
-				impl[$1 " " $2 " " $3] = 1
+				impl[$0] = 1
 			} else if ($1 == "local") {
 				# An unexported type that the API reaches; only its records of implements and converts count.
 			} else {
@@ -1443,13 +1563,13 @@ doc_changes() {
 		$1 == "selector" { newselector[$2, $3] = 1 }
 		$1 == "func" { newfunc[$2] = 1 }
 		$1 == "comparable" { newcomparable[$2] = 1 }
-		$1 == "implements" || $1 == "valueimplements" || $1 == "converts" { newimpl[$1 " " $2 " " $3] = 1 }
+		$1 == "implements" || $1 == "valueimplements" || $1 == "converts" { newimpl[$0] = 1 }
 		END {
 			for (k in impl) {
 				split(k, f, " ")
 				if ((f[2] in newtype) && (f[3] in newtype) && !(k in newimpl)) {
 					if (f[1] == "converts") {
-						print "- " p "." f[2] ": a value of it no longer converts to " p "." f[3]
+						print "- " p "." f[2] ": a value of it no longer converts to " p "." f[3] (f[4] == "" ? "" : " with the same type arguments")
 					} else {
 						print "- " p "." f[2] ": " (f[1] == "implements" ? "a pointer to it" : "a value of it") " no longer implements " p "." f[3]
 					}
