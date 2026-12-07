@@ -874,6 +874,9 @@ func main() {
 			if types.Comparable(r.instances[key]) {
 				fmt.Printf("comparable %s\n", name)
 			}
+			if strictlyComparable(r.instances[key]) {
+				fmt.Printf("strictcomparable %s\n", name)
+			}
 		}
 	}
 }
@@ -984,24 +987,36 @@ func typeParams(t types.Type) *types.TypeParamList {
 	return nil
 }
 
-// comparableIf tells whether a value of t can be comparable, and the indices of the type parameters
-// whose type arguments must be comparable for it to be.
-func comparableIf(t types.Type, seen map[*types.Named]bool) (map[int]bool, bool) {
+// strictlyComparable tells whether t, without type parameters, is strictly comparable: comparable and
+// without interfaces.
+func strictlyComparable(t types.Type) bool {
+	if hasTypeParam(t) {
+		return false
+	}
+	params, ok := comparableIf(t.Underlying(), true, map[*types.Named]bool{})
+	return ok && len(params) == 0
+}
+
+// comparableIf tells whether a value of t can be comparable, or strictly comparable (without
+// interfaces), and the indices of the type parameters whose type arguments must be for it to be.
+func comparableIf(t types.Type, strict bool, seen map[*types.Named]bool) (map[int]bool, bool) {
 	switch u := t.(type) {
 	case *types.Alias:
-		return comparableIf(types.Unalias(u), seen)
+		return comparableIf(types.Unalias(u), strict, seen)
 	case *types.TypeParam:
 		return map[int]bool{u.Index(): true}, true
-	case *types.Basic, *types.Pointer, *types.Chan, *types.Interface:
+	case *types.Interface:
+		return map[int]bool{}, !strict
+	case *types.Basic, *types.Pointer, *types.Chan:
 		return map[int]bool{}, true
 	case *types.Slice, *types.Map, *types.Signature:
 		return nil, false
 	case *types.Array:
-		return comparableIf(u.Elem(), seen)
+		return comparableIf(u.Elem(), strict, seen)
 	case *types.Struct:
 		params := map[int]bool{}
 		for i := range u.NumFields() {
-			p, ok := comparableIf(u.Field(i).Type(), seen)
+			p, ok := comparableIf(u.Field(i).Type(), strict, seen)
 			if !ok {
 				return nil, false
 			}
@@ -1016,7 +1031,7 @@ func comparableIf(t types.Type, seen map[*types.Named]bool) (map[int]bool, bool)
 			return map[int]bool{}, true
 		}
 		seen[u] = true
-		return comparableIf(u.Underlying(), seen)
+		return comparableIf(u.Underlying(), strict, seen)
 	}
 	if types.Comparable(t) {
 		return map[int]bool{}, true
@@ -1554,10 +1569,19 @@ func emitType(name string, obj *types.TypeName, pkg *types.Package) {
 	if types.Comparable(obj.Type()) {
 		fmt.Printf("comparable %s\n", name)
 	}
+	// Values of a strictly comparable type, without interfaces, can also be compared through a type
+	// parameter.
+	if !generic(obj.Type()) && strictlyComparable(obj.Type()) {
+		fmt.Printf("strictcomparable %s\n", name)
+	}
 	// An instance of a generic type is comparable when the type arguments of some of its type
-	// parameters are, or never; callers can instantiate it with any.
+	// parameters are, or never; callers can instantiate it with any. The same for strictly.
 	if generic(obj.Type()) {
-		if params, ok := comparableIf(types.Unalias(obj.Type()).Underlying(), map[*types.Named]bool{}); ok {
+		for _, strict := range []bool{false, true} {
+			params, ok := comparableIf(types.Unalias(obj.Type()).Underlying(), strict, map[*types.Named]bool{})
+			if !ok {
+				continue
+			}
 			list := []string{}
 			for i := range params {
 				list = append(list, strconv.Itoa(i))
@@ -1566,7 +1590,11 @@ func emitType(name string, obj *types.TypeName, pkg *types.Package) {
 			if len(list) == 0 {
 				list = []string{"-"}
 			}
-			fmt.Printf("comparableif %s %s\n", name, strings.Join(list, ","))
+			kind := "comparableif"
+			if strict {
+				kind = "strictif"
+			}
+			fmt.Printf("%s %s %s\n", kind, name, strings.Join(list, ","))
 		}
 	}
 	if st, ok := types.Unalias(obj.Type()).Underlying().(*types.Struct); ok {
@@ -1699,8 +1727,10 @@ doc_changes() {
 				indirect[$2, $3] = $5
 			} else if ($1 == "comparable") {
 				comparable[$2] = 1
-			} else if ($1 == "comparableif") {
-				compif[$2] = $3
+			} else if ($1 == "strictcomparable") {
+				strictcomparable[$2] = 1
+			} else if ($1 == "comparableif" || $1 == "strictif") {
+				compif[$1 " " $2] = $3
 			} else if ($1 == "implements" || $1 == "valueimplements" || $1 == "converts") {
 				impl[$0] = 1
 			} else if ($1 == "local") {
@@ -1760,7 +1790,8 @@ doc_changes() {
 		$1 == "selector" { newselector[$2, $3] = 1 }
 		$1 == "func" { newfunc[$2] = 1 }
 		$1 == "comparable" { newcomparable[$2] = 1 }
-		$1 == "comparableif" { newcompif[$2] = $3 }
+		$1 == "strictcomparable" { newstrictcomparable[$2] = 1 }
+		$1 == "comparableif" || $1 == "strictif" { newcompif[$1 " " $2] = $3 }
 		$1 == "implements" || $1 == "valueimplements" || $1 == "converts" { newimpl[$0] = 1 }
 		END {
 			for (k in impl) {
@@ -1778,17 +1809,26 @@ doc_changes() {
 					print "- " p "." t ": no longer comparable"
 				}
 			}
+			# A type parameter compares only strictly comparable types.
+			for (t in strictcomparable) {
+				if ((t in newtype) && !(t in newstrictcomparable)) {
+					print "- " p "." t ": no longer strictly comparable"
+				}
+			}
 			# The type parameters whose arguments must be comparable for an instance to be.
-			for (t in compif) {
+			for (k in compif) {
+				split(k, f, " ")
+				t = f[2]
+				what = (f[1] == "strictif" ? "strictly comparable" : "comparable")
 				if (!(t in newtype)) continue
-				if (!(t in newcompif)) {
-					print "- " p "." t ": no longer comparable for any type arguments"
+				if (!(k in newcompif)) {
+					print "- " p "." t ": no longer " what " for any type arguments"
 					continue
 				}
-				n = split(newcompif[t], need, ",")
+				n = split(newcompif[k], need, ",")
 				for (i = 1; i <= n; i++) {
-					if (need[i] != "-" && index("," compif[t] ",", "," need[i] ",") == 0) {
-						print "- " p "." t ": comparable for fewer type arguments"
+					if (need[i] != "-" && index("," compif[k] ",", "," need[i] ",") == 0) {
+						print "- " p "." t ": " what " for fewer type arguments"
 						break
 					}
 				}
