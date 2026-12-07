@@ -2030,10 +2030,12 @@ check_graph() {
 	# Read-only: SOURCE can be the checkout, which is not to change.
 	want="$(cd "$3" && GOFLAGS=-mod=readonly go list -m all)" || exit 1
 	graph="$(GOFLAGS=-mod=readonly go list -m all)" || exit 1
-	drift="$(awk -v what="$2" 'FILENAME == ARGV[1] { want[$1] = $2; next }
-		FILENAME == ARGV[2] { pinned[$1 " " $2] = 1; next }
-		($1 in want) && want[$1] != $2 { print $1, want[$1], "in " what ",", $2, "here" }
-		!($1 in want) && !(($1 " " $2) in pinned) { print $1, $2, "here, which neither " what " nor the fixtures pin" }' \
+	# A line of go list -m all is a module path, its version and the module that replaces it, if any.
+	drift="$(awk -v what="$2" '{ v = substr($0, length($1) + 2) }
+		FILENAME == ARGV[1] { want[$1] = v; next }
+		FILENAME == ARGV[2] { pinned[$0] = 1; next }
+		($1 in want) && want[$1] != v { print $1, want[$1], "in " what ",", v, "here" }
+		!($1 in want) && !($0 in pinned) { print $0, "here, which neither " what " nor the fixtures pin" }' \
 		<(printf '%s\n' "$want") "$4" <(printf '%s\n' "$graph"))"
 	if [ -n "$drift" ]; then
 		printf 'The fixtures of %s select other versions than %s:\n%s\n' "$1" "$2" "$drift" >&2
@@ -2052,7 +2054,7 @@ assemble_requirements() {
 	# Before generating, packages of the fixtures can import output that does not exist yet.
 	used="$(for cgo in "${cgo_list[@]}"; do
 		CGO_ENABLED="$cgo" GOFLAGS=-mod=readonly go list -e -deps -test \
-			-f '{{with .Module}}{{if .Version}}{{.Path}} {{.Version}}{{end}}{{end}}' ./... || exit 1
+			-f '{{with .Module}}{{if .Version}}{{.Path}} {{.Version}}{{with .Replace}} {{.Path}} {{.Version}}{{end}}{{end}}{{end}}' ./... || exit 1
 	done | sort -u)" || exit 1
 	reference="$(cd "$source" && GOFLAGS=-mod=readonly go list -m all)" || exit 1
 	drop_module_edits
@@ -2063,15 +2065,23 @@ assemble_requirements() {
 	# A module whose packages the fixtures import must be required explicitly, even when the graph
 	# of SOURCE has it only through another module: at the version that SOURCE selects, or at the
 	# version of the fixtures when SOURCE does not have it.
-	local selected
-	while read -r path version; do
+	# A module that SOURCE does not have keeps the replacement that the fixtures use for it.
+	local selected rpath rversion
+	while read -r path version rpath rversion; do
 		[ -n "$path" ] || continue
 		selected="$(awk -v p="$path" '$1 == p { print $2 }' <<<"$reference")"
 		go mod edit -require="$path@${selected:-$version}"
+		if [ -z "$selected" ] && [ -n "$rpath" ]; then
+			if [ -z "$rversion" ]; then
+				echo "the fixtures replace $path by the directory $rpath, which is not supported" >&2
+				exit 1
+			fi
+			go mod edit -replace="$path@$version=$rpath@$rversion"
+		fi
 	done <<<"$used"
 	# go mod download of a module path adds the checksums of the module that the build list uses,
 	# a replacement included, to go.sum.
-	while read -r path version; do
+	while read -r path version rpath rversion; do
 		[ -n "$path" ] || continue
 		GOFLAGS=-mod=mod go mod download "$path" || exit 1
 	done <<<"$used"
