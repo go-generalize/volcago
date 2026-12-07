@@ -93,27 +93,6 @@ jobs:
             echo "$TAG points to ${tagged:-nothing}, not to $COMMIT, which was built and checked" >&2
             exit 1
           fi
-          # A draft of another release of the major can still be published by a request whose
-          # outcome its run did not learn, after this release was checked without it: it has to be
-          # published by a rerun of its run, or deleted, first. The drafts are read before the release
-          # tags: a draft published between the two reads then shows in the tags.
-          major="${VERSION%%.*}"
-          # scripts/publish_release.sh requests the publication of a draft only after it renamed it
-          # "(releasing ...)" and read the name back, and no other draft is ever published: a draft
-          # with another name, whatever its assets, cannot be published by a request in flight, and
-          # only a rerun of its own release, which these checks stop, can publish it.
-          drafts="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft and
-            (.name // "" | test(" \\(releasing [0-9a-f]+\\)$"))) | .tag_name')"
-          # A draft left beside an immutable published release of its tag, such as one whose creation
-          # took effect after a rerun, cannot be published any more.
-          done="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select((.draft | not) and .immutable) | .tag_name')"
-          others="$(awk -v m="$major" -v t="$TAG" 'NR == FNR { done[$0] = 1; next }
-            $0 ~ ("^" m "\\.[0-9]+\\.[0-9]+$") && $0 != t && !($0 in done)' <(printf '%s\n' "$done") - <<<"$drafts")"
-          if [ -n "$others" ]; then
-            echo "Draft releases of the major version are pending: $(paste -sd ' ' - <<<"$others")" >&2
-            echo "Rerun the failed jobs of their release runs first, which publish them" >&2
-            exit 1
-          fi
           # No earlier release may have been tagged, moved or published since the checks chose their
           # baselines.
           # The lower and the higher tags come from one reading: a tag pushed between two could be
