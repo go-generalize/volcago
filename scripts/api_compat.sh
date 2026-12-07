@@ -831,6 +831,12 @@ func main() {
 					}
 					continue
 				}
+				// Unnamed pointers convert when their base types have the same underlying types.
+				if px, ok := x.(*types.Pointer); ok {
+					if py, ok := y.(*types.Pointer); ok && !isTypeParam(px.Elem()) && !isTypeParam(py.Elem()) {
+						x, y = px.Elem().Underlying(), py.Elem().Underlying()
+					}
+				}
 				bound := map[*types.TypeParam]types.Type{}
 				if !unify(x, y, bound) || !satisfiable(append(paramList(t.typ), paramList(u.typ)...), bound) {
 					continue
@@ -865,6 +871,12 @@ func main() {
 			}
 		}
 	}
+}
+
+// isTypeParam tells whether t is a type parameter.
+func isTypeParam(t types.Type) bool {
+	_, ok := types.Unalias(t).(*types.TypeParam)
+	return ok
 }
 
 // paramList returns the type parameters of a generic type or a generic alias as a slice.
