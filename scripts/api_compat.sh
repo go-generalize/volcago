@@ -2100,8 +2100,8 @@ restore_imports() {
 	main="$(GOFLAGS=-mod=readonly go list -m)" || exit 1
 	reference="$(cd "$source" && GOFLAGS=-mod=readonly go list -m all)" || exit 1
 	# An import is missing when no module of the graph provides it, when the go.sum lacks the
-	# checksum of the module that does, or when a replacement provides it for a module that is not
-	# required. The imports are looked for again until none is.
+	# checksum of the module that does, when a replacement provides it for a module that is not
+	# required, or when the graph selects the module that provides it only through another one. The imports are looked for again until none is.
 	while :; do
 		# A package that is imported from a module which the graph selects only through another one
 		# needs a requirement of that module, and a read-only load stops at it before it reports any
@@ -2120,7 +2120,7 @@ restore_imports() {
 		missing="$(for cgo in "${cgo_list[@]}"; do
 			CGO_ENABLED="$cgo" GOFLAGS=-mod=readonly go list -e -deps -test \
 				-f '{{with .Error}}{{$.ImportPath}} {{.Err}}{{end}}' "$@" || exit 1
-		done | awk '/cannot find module providing package|missing go.sum entry|is replaced but not required/ {
+		done | awk '/cannot find module providing package|missing go.sum entry|is replaced but not required|from implicitly required module/ {
 			print $1 }' | sort -u)" || exit 1
 		wanted=""
 		while read -r imp; do
