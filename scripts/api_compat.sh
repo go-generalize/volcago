@@ -687,7 +687,7 @@ func main() {
 		// records above name them only.
 		r := reach{pkg: pkg.Types, seen: map[string]bool{}, found: map[string]*types.TypeName{},
 			instances: map[string]*types.Named{}, local: map[string]*types.TypeName{},
-			anon: map[string]*types.Interface{}}
+			anon: map[string]*types.Interface{}, structs: map[string]*types.Struct{}}
 		for _, name := range scope.Names() {
 			if obj := scope.Lookup(name); obj.Exported() {
 				r.visit(obj.Type())
@@ -750,6 +750,24 @@ func main() {
 			name := fmt.Sprintf("@%x", key)
 			fmt.Printf("local %s\n", name)
 			sealed = append(sealed, sealedIface{name, r.anon[key]})
+		}
+		// The struct literals with an unexported field that the API reaches, named by their encoded
+		// text too, unless an exported alias of the package names them already.
+		structs := make([]string, 0, len(r.structs))
+		for key := range r.structs {
+			structs = append(structs, key)
+		}
+		sort.Strings(structs)
+	literals:
+		for _, key := range structs {
+			for _, t := range concrete {
+				if types.Identical(t.typ, r.structs[key]) {
+					continue literals
+				}
+			}
+			name := fmt.Sprintf("@%x", key)
+			fmt.Printf("local %s\n", name)
+			concrete = append(concrete, sealedIface{name, r.structs[key]})
 		}
 		// The types of other packages that the API reaches, listed below under their encoded names: a
 		// type of a dependency can stop satisfying an interface of it that callers can name.
@@ -1412,6 +1430,9 @@ type reach struct {
 	local map[string]*types.TypeName
 	// The interface literals with an unexported method, by their text.
 	anon map[string]*types.Interface
+	// The struct literals with an unexported field, by their text: callers cannot write them, but
+	// assign their values to types with the same underlying type.
+	structs map[string]*types.Struct
 }
 
 func internalPath(path string) bool {
@@ -1478,9 +1499,11 @@ func (r *reach) visit(t types.Type) {
 			r.local[obj.Name()] = obj
 			r.found[obj.Pkg().Path()+"."+obj.Name()] = obj
 		}
+		// Named, so not a literal.
 		if it, ok := u.Underlying().(*types.Interface); ok {
-			// Named, so not a literal.
 			r.visitMethods(it)
+		} else if st, ok := u.Underlying().(*types.Struct); ok {
+			r.visitFields(st)
 		} else {
 			r.visit(u.Underlying())
 		}
@@ -1519,10 +1542,12 @@ func (r *reach) visit(t types.Type) {
 		}
 	case *types.Struct:
 		for i := range u.NumFields() {
-			if f := u.Field(i); f.Exported() || f.Anonymous() {
-				r.visit(f.Type())
+			if !u.Field(i).Exported() && !hasTypeParam(u) {
+				r.structs[expand(u)] = u
+				break
 			}
 		}
+		r.visitFields(u)
 	case *types.Interface:
 		for i := range u.NumMethods() {
 			// Not one that holds type parameters, which the check leaves out. Its unexported method
@@ -1533,6 +1558,15 @@ func (r *reach) visit(t types.Type) {
 			}
 		}
 		r.visitMethods(u)
+	}
+}
+
+// visitFields visits the types of the exported and embedded fields of a struct.
+func (r *reach) visitFields(st *types.Struct) {
+	for i := range st.NumFields() {
+		if f := st.Field(i); f.Exported() || f.Anonymous() {
+			r.visit(f.Type())
+		}
 	}
 }
 
