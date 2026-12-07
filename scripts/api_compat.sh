@@ -1344,7 +1344,7 @@ doc_changes() {
 				for (i = 1; i <= k; i++) {
 					# A keyed literal names the direct fields only, which a promoted field of the same
 					# name does not replace.
-					if (!((t, f[i]) in pos) && (t in newtype) && f[i] ~ /^[A-Z]/) {
+					if (!((t, f[i]) in pos) && (t in newtype)) {
 						print "- " p "." t "." f[i] ": no longer a direct field, which a keyed literal names"
 					}
 					if (!((t, f[i]) in pos)) continue
