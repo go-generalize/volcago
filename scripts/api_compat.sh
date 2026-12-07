@@ -2044,6 +2044,17 @@ generate() {
 			elif [ -n "$version" ]; then
 				drop_module_edits
 				raise_requirements "$tmp/release-modules/$version/$m" exact
+				# A module that only HEAD requires can still select newer versions of those of the
+				# release, which the released output would then be loaded with.
+				release_graph="$(cd "$tmp/release-modules/$version/$m" && GOFLAGS=-mod=mod go list -m all)" || exit 1
+				graph="$(GOFLAGS=-mod=mod go list -m all)" || exit 1
+				drift="$(awk 'NR == FNR { want[$1] = $2; next }
+					($1 in want) && want[$1] != $2 { print $1, want[$1], "in the release,", $2, "here" }' \
+					<(printf '%s\n' "$release_graph") <(printf '%s\n' "$graph"))"
+				if [ -n "$drift" ]; then
+					printf 'The fixtures of %s select other versions than %s for %s:\n%s\n' "$name" "$version" "$m" "$drift" >&2
+					exit 1
+				fi
 			fi
 			# go generate looks for a command in $GOROOT/bin before PATH, so a tool there would run
 			# instead of the one of this side. Each module can select its own toolchain.
