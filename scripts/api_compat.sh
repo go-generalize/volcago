@@ -810,6 +810,11 @@ func main() {
 				if u.name != t.name && !generic(u.typ) && types.ConvertibleTo(t.typ, u.typ) {
 					fmt.Printf("converts %s %s\n", t.name, u.name)
 				}
+				// Callers also assign a value of one type to another without a conversion, which takes
+				// the same struct tags too, such as to an alias of a type literal.
+				if u.name != t.name && !generic(u.typ) && types.AssignableTo(t.typ, u.typ) {
+					fmt.Printf("assigns %s %s\n", t.name, u.name)
+				}
 			}
 		}
 		// A generic type converts to another type for the type arguments that callers can give when
@@ -1781,10 +1786,11 @@ doc_changes() {
 				strictcomparable[$2] = 1
 			} else if ($1 == "comparableif" || $1 == "strictif") {
 				compif[$1 " " $2] = $3
-			} else if ($1 == "implements" || $1 == "valueimplements" || $1 == "converts") {
+			} else if ($1 == "implements" || $1 == "valueimplements" || $1 == "converts" || $1 == "assigns") {
 				impl[$0] = 1
 			} else if ($1 == "local") {
-				# An unexported type that the API reaches; only its records of implements and converts count.
+				# An unexported type that the API reaches; only its records of implements, converts and
+				# assigns count.
 			} else {
 				fields[$2] = fields[$2] " " $3
 				tag[$2, $3] = $4
@@ -1842,13 +1848,15 @@ doc_changes() {
 		$1 == "comparable" { newcomparable[$2] = 1 }
 		$1 == "strictcomparable" { newstrictcomparable[$2] = 1 }
 		$1 == "comparableif" || $1 == "strictif" { newcompif[$1 " " $2] = $3 }
-		$1 == "implements" || $1 == "valueimplements" || $1 == "converts" { newimpl[$0] = 1 }
+		$1 == "implements" || $1 == "valueimplements" || $1 == "converts" || $1 == "assigns" { newimpl[$0] = 1 }
 		END {
 			for (k in impl) {
 				split(k, f, " ")
 				if ((f[2] in newtype) && (f[3] in newtype) && !(k in newimpl)) {
 					if (f[1] == "converts") {
 						print "- " p "." f[2] ": a value of it no longer converts to " p "." f[3] (f[4] == "" ? "" : " with the same type arguments")
+					} else if (f[1] == "assigns") {
+						print "- " p "." f[2] ": a value of it is no longer assignable to " p "." f[3]
 					} else {
 						print "- " p "." f[2] ": " (f[1] == "implements" ? "a pointer to it" : "a value of it") " no longer implements " p "." f[3]
 					}
