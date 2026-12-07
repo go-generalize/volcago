@@ -2060,10 +2060,18 @@ assemble_requirements() {
 		go mod edit -droprequire="$path"
 	done < <(requirements)
 	raise_requirements "$source" exact
+	# A module whose packages the fixtures import must be required explicitly, even when the graph
+	# of SOURCE has it only through another module: at the version that SOURCE selects, or at the
+	# version of the fixtures when SOURCE does not have it. Its checksums at that version are added.
+	local selected sums
 	while read -r path version; do
-		if [ -n "$path" ] && ! awk -v p="$path" '$1 == p { found = 1 } END { exit !found }' <<<"$reference"; then
-			go mod edit -require="$path@$version"
-		fi
+		[ -n "$path" ] || continue
+		selected="$(awk -v p="$path" '$1 == p { print $2 }' <<<"$reference")"
+		version="${selected:-$version}"
+		go mod edit -require="$path@$version"
+		sums="$(GOFLAGS=-mod=mod go mod download -json "$path@$version")" || exit 1
+		sed -n 's/^\t"Sum": "\(.*\)",\{0,1\}$/\1/p' <<<"$sums" | sed "s|^|$path $version |" >>go.sum
+		sed -n 's/^\t"GoModSum": "\(.*\)",\{0,1\}$/\1/p' <<<"$sums" | sed "s|^|$path $version/go.mod |" >>go.sum
 	done <<<"$used"
 	# The go.mod is completed with the versions that the graph selects, which looks up no import;
 	# check_graph then names each version that differs from SOURCE or the fixtures.
