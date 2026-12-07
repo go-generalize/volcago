@@ -2043,6 +2043,18 @@ check_graph() {
 	fi
 }
 
+# module_files_sum DIR prints a checksum of the go.mod and go.sum of the module in DIR. A module
+# without dependencies has no go.sum.
+module_files_sum() {
+	{
+		cat -- "$1/go.mod" || exit 1
+		if [ -e "$1/go.sum" ]; then
+			printf '\0'
+			cat -- "$1/go.sum" || exit 1
+		fi
+	} | cksum
+}
+
 # restore_imports NAME SIDE SOURCE ORIGINAL SNAPSHOT PKGS... requires, in the module in the current
 # directory, the modules that provide the imports of PKGS which its graph lacks: generated output can
 # import a module that only the fixtures of its release require. Every module of the graph of SOURCE
@@ -2273,7 +2285,7 @@ generate() {
 		if [ -n "$source" ]; then
 			for m in "${modules[@]}"; do
 				# The restore can add checksums only, which a load can need too.
-				before="$(cd "$dir/$m" && cat go.mod go.sum 2>/dev/null | cksum)"
+				before="$(module_files_sum "$dir/$m")"
 				if ! (
 					cd "$dir/$m"
 					pkgs=(./...)
@@ -2286,7 +2298,7 @@ generate() {
 					changed=""
 					break
 				fi
-				if [ "$(cd "$dir/$m" && cat go.mod go.sum 2>/dev/null | cksum)" != "$before" ]; then
+				if [ "$(module_files_sum "$dir/$m")" != "$before" ]; then
 					changed=1
 				fi
 			done
