@@ -1179,6 +1179,9 @@ doc_changes() {
 		$1 == "type" && kind[$2] == "defined" && $3 == "alias" {
 			print "- " p "." $2 ": changed from a defined type to an alias"
 		}
+		$1 == "type" && kind[$2] == "alias" && $3 == "defined" {
+			print "- " p "." $2 ": changed from an alias to a defined type"
+		}
 		$1 == "field" { pos[$2, $3] = ++count[$2] }
 		$1 == "type" || $1 == "local" { newtype[$2] = 1 }
 		$1 == "valuemethod" { newvmethod[$2] = 1 }
