@@ -2043,6 +2043,55 @@ check_graph() {
 	fi
 }
 
+# restore_imports NAME SIDE SOURCE ORIGINAL SNAPSHOT PKGS... requires, in the module in the current
+# directory, the modules that provide the imports of PKGS which its graph lacks: generated output can
+# import a module that only the fixtures of its release require. A module that the graph of SOURCE
+# has is required at the version it selects; another at the version, and with the replacement, of
+# the original graph of the fixtures, in the file ORIGINAL. An import that neither provides fails. The
+# go.mod must be the one in the file SNAPSHOT before, and is written to it after.
+restore_imports() {
+	local name="$1" side="$2" source="$3" original="$4" snapshot="$5" missing reference imp line
+	local path version arrow rpath rversion selected cgo
+	shift 5
+	if ! cmp -s go.mod "$snapshot"; then
+		echo "the go.mod of the $side side of $name changed while generating" >&2
+		exit 1
+	fi
+	missing="$(for cgo in "${cgo_list[@]}"; do
+		CGO_ENABLED="$cgo" GOFLAGS=-mod=readonly go list -e -deps -test \
+			-f '{{with .Error}}{{$.ImportPath}} {{.Err}}{{end}}' "$@" || exit 1
+	done | awk '/cannot find module providing package/ { print $1 }' | sort -u)" || exit 1
+	if [ -n "$missing" ]; then
+		reference="$(cd "$source" && GOFLAGS=-mod=readonly go list -m all)" || exit 1
+		while read -r imp; do
+			# The module with the longest path that holds the import.
+			line="$(awk -v i="$imp" 'NR > 1 && (i == $1 || index(i, $1 "/") == 1) && length($1) > best {
+				best = length($1); l = $0 } END { print l }' <(printf '%s\n' "$reference"))"
+			if [ -z "$line" ]; then
+				line="$(awk -v i="$imp" 'NR > 1 && (i == $1 || index(i, $1 "/") == 1) && length($1) > best {
+					best = length($1); l = $0 } END { print l }' "$original")"
+				if [ -z "$line" ]; then
+					echo "the output of the $side side of $name imports $imp, which no module of its graph provides" >&2
+					exit 1
+				fi
+			fi
+			read -r path version arrow rpath rversion <<<"$line"
+			selected="$(awk -v p="$path" '$1 == p { print $2 }' <<<"$reference")"
+			go mod edit -require="$path@$version"
+			if [ -z "$selected" ] && [ -n "$rpath" ]; then
+				if [ -z "$rversion" ]; then
+					echo "the fixtures replace $path by the directory $rpath, which is not supported" >&2
+					exit 1
+				fi
+				go mod edit -replace="$path@$version=$rpath@$rversion"
+			fi
+			GOFLAGS=-mod=mod go mod download "$path" || exit 1
+		done <<<"$missing"
+		GOFLAGS=-mod=mod go list -m all >/dev/null || exit 1
+	fi
+	cp go.mod "$snapshot"
+}
+
 # assemble_requirements SOURCE ORIGINAL gives the module in the current directory the requirements,
 # replacements and exclusions of the module in the directory SOURCE, and adds the modules that its
 # own packages and their tests load and the graph of SOURCE lacks, at the versions it requires
@@ -2189,6 +2238,21 @@ generate() {
 			fi
 		)
 	done
+	# The output can import modules that only the fixtures of its release require, which mockgen
+	# loads too.
+	if [ -n "$source" ]; then
+		for m in "${modules[@]}"; do
+			(
+				cd "$dir/$m"
+				pkgs=(./...)
+				while IFS= read -r rel; do
+					pkgs+=("./$rel")
+				done < <(generated_dirs)
+				restore_imports "$name" "$side" "$source/$m" "$dir/$(tr / _ <<<"$m").graph" \
+					"$dir/$(tr / _ <<<"$m").mod" "${pkgs[@]}"
+			)
+		done
+	fi
 	# The mocks are part of the generated API. Every module gets them, since a directive in one module
 	# can write into the other.
 	for m in "${modules[@]}"; do
@@ -2206,8 +2270,8 @@ generate() {
 		fi
 	done
 	# Every package that the comparisons load, those of ./... and the generated ones wherever they
-	# are, with each setting of cgo that they use, must load read-only: an import that the graph does
-	# not provide fails here. The graph and the go.mod must not have changed.
+	# are, with each setting of cgo that they use, must load read-only, once the modules of the
+	# imports of the mocks are restored too. The graph is checked again.
 	if [ -n "$source" ]; then
 		for m in "${modules[@]}"; do
 			(
@@ -2216,6 +2280,8 @@ generate() {
 				while IFS= read -r rel; do
 					pkgs+=("./$rel")
 				done < <(generated_dirs)
+				restore_imports "$name" "$side" "$source/$m" "$dir/$(tr / _ <<<"$m").graph" \
+					"$dir/$(tr / _ <<<"$m").mod" "${pkgs[@]}"
 				for cgo in "${cgo_list[@]}"; do
 					if ! CGO_ENABLED="$cgo" GOFLAGS=-mod=readonly go list -deps -test "${pkgs[@]}" >/dev/null; then
 						echo "the output of the $side volcago for $name in $m does not load with its module graph" >&2
