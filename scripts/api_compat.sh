@@ -717,14 +717,6 @@ func main() {
 				r.visit(obj.Type())
 			}
 		}
-		// The exported types of the packages whose unexported fields the API reaches.
-		for _, q := range r.foreign {
-			for _, name := range q.Scope().Names() {
-				if obj, ok := q.Scope().Lookup(name).(*types.TypeName); ok && obj.Exported() {
-					r.found[q.Path()+"."+name] = obj
-				}
-			}
-		}
 		// Which exported types, and unexported ones that the API reaches, such as the result of an
 		// exported function, satisfy each interface of the package with an unexported method that
 		// callers can name or reach, which no other package can implement: the unexported methods
@@ -850,13 +842,42 @@ func main() {
 				}
 			}
 		}
+		// The exported types of the packages whose unexported fields the API reaches convert to the
+		// types that have them, as callers do: they are compared for that only, with the types above,
+		// and not with each other, since the rest of their API is not part of this one.
+		inAPI := len(concrete)
+		pooled := map[string]bool{}
+		for _, t := range concrete {
+			pooled[t.name] = true
+		}
+		paths := make([]string, 0, len(r.foreign))
+		for path := range r.foreign {
+			paths = append(paths, path)
+		}
+		sort.Strings(paths)
+		for _, path := range paths {
+			q := r.foreign[path]
+			for _, name := range q.Scope().Names() {
+				obj, ok := q.Scope().Lookup(name).(*types.TypeName)
+				key := fmt.Sprintf("@%x", q.Path()+"."+name)
+				if !ok || !obj.Exported() || types.IsInterface(obj.Type()) || generic(obj.Type()) || pooled[key] {
+					continue
+				}
+				pooled[key] = true
+				fmt.Printf("local %s\n", key)
+				concrete = append(concrete, sealedIface{key, obj.Type()})
+			}
+		}
 		// Callers convert a value of one type to another, which takes the same underlying types,
 		// unexported fields included, or the same kinds of basic types.
-		for _, t := range concrete {
+		for i, t := range concrete {
 			if generic(t.typ) {
 				continue
 			}
-			for _, u := range concrete {
+			for j, u := range concrete {
+				if i >= inAPI && j >= inAPI {
+					continue
+				}
 				if u.name != t.name && !generic(u.typ) && types.ConvertibleTo(t.typ, u.typ) {
 					fmt.Printf("converts %s %s\n", t.name, u.name)
 				}
