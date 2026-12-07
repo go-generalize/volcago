@@ -2221,42 +2221,86 @@ generate() {
 			)
 		done
 	fi
-	for m in "${modules[@]}"; do
-		# Every volcago directive must run, or a case would drop out silently. grep exits with 1 when
-		# nothing matches.
-		want="$(cd "$dir/$m" && { grep -rE --include='*.go' '^//go:generate[[:space:]].*volcago' . || [ "$?" -eq 1 ]; } | wc -l)"
-		if [ "$want" -eq 0 ]; then
-			# A module without fixtures, or whose fixtures all declare a later first release.
-			continue
-		fi
-		(
-			cd "$dir/$m"
-			export GOFLAGS=-mod=readonly
-			# The CLIs load the models with the cgo setting of the environment that runs them. For the
-			# architecture of the host, every CLI generates with the cgo default of the host, as
-			# users run them, the archives built without cgo included; for another one, which has
-			# no C compiler here, with cgo off. The CLI installed with go install generates with
-			# the cgo default of the host in any case; compare_installed requires the same output.
-			if [ "$side" = installed ] || [ "$side" = released_installed ] ||
-				{ [ "$(go env GOARCH)" = "$(go env GOHOSTARCH)" ] && [ "$(go env GOOS)" = "$(go env GOHOSTOS)" ]; }; then
-				unset CGO_ENABLED
+	# A directive loads the output of an earlier one in its package, which can import a module that
+	# only the fixtures of the release require: when volcago fails, the modules that the output
+	# imports are restored, and it runs again from clean output while that requires another module.
+	local failed rc changed
+	while :; do
+		failed=""
+		for m in "${modules[@]}"; do
+			# Every volcago directive must run, or a case would drop out silently. grep exits with 1 when
+			# nothing matches.
+			want="$(cd "$dir/$m" && { grep -rE --include='*.go' '^//go:generate[[:space:]].*volcago' . || [ "$?" -eq 1 ]; } | wc -l)"
+			if [ "$want" -eq 0 ]; then
+				# A module without fixtures, or whose fixtures all declare a later first release.
+				continue
 			fi
-			# go generate -n prints the commands to stderr, along with warnings such as one for a
-			# package whose files are all excluded by build constraints. Only the commands count.
-			got="$(PATH="$dir/bin:$PATH" go generate -n -run "$directive" ./... 2>&1 >/dev/null |
-				{ grep -E '^([^[:blank:]]*/)?volcago([[:blank:]]|$)' || [ "$?" -eq 1 ]; } | wc -l)"
-			if [ "$want" -ne "$got" ]; then
-				echo "$name $m: $want volcago directives, $got selected" >&2
-				exit 1
-			fi
-			if ! PATH="$dir/bin:$PATH" go generate -run "$directive" ./...; then
-				echo "the $side volcago cannot generate the fixtures of $name in $m" >&2
-				if [[ "$name" == HEAD* ]] && [ "$side" = released ]; then
-					echo "a fixture for a feature of the next release declares it: //api-compat:since vX.Y.Z" >&2
+			rc=0
+			(
+				cd "$dir/$m"
+				export GOFLAGS=-mod=readonly
+				# The CLIs load the models with the cgo setting of the environment that runs them. For the
+				# architecture of the host, every CLI generates with the cgo default of the host, as
+				# users run them, the archives built without cgo included; for another one, which has
+				# no C compiler here, with cgo off. The CLI installed with go install generates with
+				# the cgo default of the host in any case; compare_installed requires the same output.
+				if [ "$side" = installed ] || [ "$side" = released_installed ] ||
+					{ [ "$(go env GOARCH)" = "$(go env GOHOSTARCH)" ] && [ "$(go env GOOS)" = "$(go env GOHOSTOS)" ]; }; then
+					unset CGO_ENABLED
 				fi
+				# go generate -n prints the commands to stderr, along with warnings such as one for a
+				# package whose files are all excluded by build constraints. Only the commands count.
+				got="$(PATH="$dir/bin:$PATH" go generate -n -run "$directive" ./... 2>&1 >/dev/null |
+					{ grep -E '^([^[:blank:]]*/)?volcago([[:blank:]]|$)' || [ "$?" -eq 1 ]; } | wc -l)"
+				if [ "$want" -ne "$got" ]; then
+					echo "$name $m: $want volcago directives, $got selected" >&2
+					exit 1
+				fi
+				if ! PATH="$dir/bin:$PATH" go generate -run "$directive" ./... 2>"$dir/volcago.err"; then
+					exit 3
+				fi
+				cat "$dir/volcago.err" >&2
+			) || rc=$?
+			if [ "$rc" -eq 3 ]; then
+				failed="$m"
+				break
+			elif [ "$rc" -ne 0 ]; then
 				exit 1
 			fi
-		)
+		done
+		[ -n "$failed" ] || break
+		changed=""
+		if [ -n "$source" ]; then
+			for m in "${modules[@]}"; do
+				cp "$dir/$(tr / _ <<<"$m").mod" "$dir/$(tr / _ <<<"$m").mod.before"
+				if ! (
+					cd "$dir/$m"
+					pkgs=(./...)
+					while IFS= read -r rel; do
+						pkgs+=("./$rel")
+					done < <(generated_dirs)
+					restore_imports "$name" "$side" "$source/$m" "$dir/$(tr / _ <<<"$m").graph" \
+						"$dir/$(tr / _ <<<"$m").mod" "${pkgs[@]}"
+				) 2>/dev/null; then
+					changed=""
+					break
+				fi
+				if ! cmp -s "$dir/$(tr / _ <<<"$m").mod" "$dir/$(tr / _ <<<"$m").mod.before"; then
+					changed=1
+				fi
+			done
+		fi
+		if [ -z "$changed" ]; then
+			cat "$dir/volcago.err" >&2
+			echo "the $side volcago cannot generate the fixtures of $name in $failed" >&2
+			if [[ "$name" == HEAD* ]] && [ "$side" = released ]; then
+				echo "a fixture for a feature of the next release declares it: //api-compat:since vX.Y.Z" >&2
+			fi
+			exit 1
+		fi
+		for m in "${modules[@]}"; do
+			(cd "$dir/$m" && remove_generated)
+		done
 	done
 	# The output can import modules that only the fixtures of its release require, which mockgen
 	# loads too.
