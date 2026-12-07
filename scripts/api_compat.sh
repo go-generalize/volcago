@@ -1812,6 +1812,21 @@ module_edits() {
 		}'
 }
 
+# drop_module_edits removes the versioned replacements and the exclusions of the go.mod in the
+# current directory.
+drop_module_edits() {
+	local edit
+	while IFS= read -r edit; do
+		case "$edit" in
+		-replace=*)
+			edit="${edit#-replace=}"
+			go mod edit -dropreplace="${edit%%=*}"
+			;;
+		-exclude=*) go mod edit -dropexclude="${edit#-exclude=}" ;;
+		esac
+	done < <(module_edits)
+}
+
 # raise_requirements SOURCE raises the requirements of the module in the current directory to those
 # of the module in the directory SOURCE, and adds the checksums of SOURCE. The output of one side
 # may need a module, or a version of one, that the fixtures of the other side no longer require,
@@ -1864,9 +1879,12 @@ generate() {
 	for m in "${modules[@]}"; do
 		(
 			cd "$dir/$m"
-			# The current side gets the requirements of the checkout. The released side of the
-			# comparison of HEAD gets those of its release, which HEAD may have dropped.
+			# The current side gets the requirements of the checkout, and its replacements and
+			# exclusions only: those of the fixtures of a release could hide a change of a dependency.
+			# The released side of the comparison of HEAD gets those of its release, which HEAD may
+			# have dropped.
 			if [ "$side" = current ] || [ "$side" = devel ] || [ "$side" = installed ]; then
+				drop_module_edits
 				raise_requirements "$root/$m"
 			elif [ -n "$version" ]; then
 				raise_requirements "$tmp/release-modules/$version/$m"
