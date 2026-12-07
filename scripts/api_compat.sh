@@ -778,7 +778,7 @@ func main() {
 				continue
 			}
 			for _, i := range sealed {
-				if generic(i.typ) || strings.Contains(expand(i.typ), "$") {
+				if generic(i.typ) || hasTypeParam(i.typ.Underlying()) {
 					continue
 				}
 				if satisfies(types.NewPointer(t.typ), i.typ) {
@@ -823,6 +823,68 @@ func generic(t types.Type) bool {
 	}
 	n, ok := types.Unalias(t).(*types.Named)
 	return ok && n.TypeParams().Len() > 0 && n.TypeArgs().Len() == 0
+}
+
+// hasTypeParam tells whether t, as canon prints it, holds a type parameter.
+func hasTypeParam(t types.Type) bool {
+	switch u := t.(type) {
+	case *types.TypeParam:
+		return true
+	case *types.Alias:
+		return hasTypeParam(types.Unalias(u))
+	case *types.Named:
+		args := u.TypeArgs()
+		for i := range args.Len() {
+			if hasTypeParam(args.At(i)) {
+				return true
+			}
+		}
+	case *types.Pointer:
+		return hasTypeParam(u.Elem())
+	case *types.Slice:
+		return hasTypeParam(u.Elem())
+	case *types.Array:
+		return hasTypeParam(u.Elem())
+	case *types.Chan:
+		return hasTypeParam(u.Elem())
+	case *types.Map:
+		return hasTypeParam(u.Key()) || hasTypeParam(u.Elem())
+	case *types.Signature:
+		if u.TypeParams().Len() > 0 {
+			return true
+		}
+		return hasTypeParam(u.Params()) || hasTypeParam(u.Results())
+	case *types.Tuple:
+		for i := range u.Len() {
+			if hasTypeParam(u.At(i).Type()) {
+				return true
+			}
+		}
+	case *types.Struct:
+		for i := range u.NumFields() {
+			if hasTypeParam(u.Field(i).Type()) {
+				return true
+			}
+		}
+	case *types.Interface:
+		for i := range u.NumMethods() {
+			if hasTypeParam(u.Method(i).Type()) {
+				return true
+			}
+		}
+		for i := range u.NumEmbeddeds() {
+			if hasTypeParam(u.EmbeddedType(i)) {
+				return true
+			}
+		}
+	case *types.Union:
+		for i := range u.Len() {
+			if hasTypeParam(u.Term(i).Type()) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // satisfies tells whether v implements the interface iface, or satisfies it when it is a constraint
@@ -954,7 +1016,7 @@ func (r *reach) visit(t types.Type) {
 		for i := range u.NumMethods() {
 			// Not one that holds type parameters, which the check leaves out. Its unexported method
 			// can be one of a dependency, from an interface of it that the literal embeds.
-			if m := u.Method(i); !m.Exported() && !strings.Contains(expand(u), "$") {
+			if m := u.Method(i); !m.Exported() && !hasTypeParam(u) {
 				r.anon[expand(u)] = u
 				break
 			}
