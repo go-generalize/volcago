@@ -2057,11 +2057,21 @@ restore_imports() {
 		echo "the go.mod of the $side side of $name changed while generating" >&2
 		exit 1
 	fi
-	missing="$(for cgo in "${cgo_list[@]}"; do
-		CGO_ENABLED="$cgo" GOFLAGS=-mod=readonly go list -e -deps -test \
-			-f '{{with .Error}}{{$.ImportPath}} {{.Err}}{{end}}' "$@" || exit 1
-	done | awk '/cannot find module providing package/ { print $1 }' | sort -u)" || exit 1
-	if [ -n "$missing" ]; then
+	# An import is missing when no module of the graph provides it, or when the go.sum lacks the
+	# checksum of the module that does. The imports are looked for again until none is.
+	local previous=""
+	while :; do
+		missing="$(for cgo in "${cgo_list[@]}"; do
+			CGO_ENABLED="$cgo" GOFLAGS=-mod=readonly go list -e -deps -test \
+				-f '{{with .Error}}{{$.ImportPath}} {{.Err}}{{end}}' "$@" || exit 1
+		done | awk '/cannot find module providing package|missing go.sum entry/ { print $1 }' | sort -u)" || exit 1
+		[ -n "$missing" ] || break
+		if [ "$missing" = "$previous" ]; then
+			echo "the output of the $side side of $name imports packages that its graph does not provide:" >&2
+			printf '%s\n' "$missing" >&2
+			exit 1
+		fi
+		previous="$missing"
 		reference="$(cd "$source" && GOFLAGS=-mod=readonly go list -m all)" || exit 1
 		while read -r imp; do
 			# The module with the longest path that holds the import.
@@ -2088,7 +2098,7 @@ restore_imports() {
 			GOFLAGS=-mod=mod go mod download "$path" || exit 1
 		done <<<"$missing"
 		GOFLAGS=-mod=mod go list -m all >/dev/null || exit 1
-	fi
+	done
 	cp go.mod "$snapshot"
 }
 
