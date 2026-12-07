@@ -812,6 +812,28 @@ func main() {
 				}
 			}
 		}
+		// Two generic types convert to each other for the type arguments that callers give both when
+		// one, given the type parameters of the other, has the same underlying type.
+		for _, t := range concrete {
+			tn, ok := t.typ.(*types.Named)
+			if !ok || !generic(tn) {
+				continue
+			}
+			targs := make([]types.Type, tn.TypeParams().Len())
+			for i := range targs {
+				targs[i] = tn.TypeParams().At(i)
+			}
+			for _, u := range concrete {
+				un, ok := u.typ.(*types.Named)
+				if !ok || u.name == t.name || !generic(un) || un.TypeParams().Len() != len(targs) {
+					continue
+				}
+				inst, err := types.Instantiate(nil, un, targs, false)
+				if err == nil && types.ConvertibleTo(tn, inst) {
+					fmt.Printf("converts %s %s\n", t.name, u.name)
+				}
+			}
+		}
 		for _, key := range names {
 			// The name is encoded: the records separate a type from its members with a dot.
 			emitType(fmt.Sprintf("@%x", key), r.found[key], pkg.Types)
