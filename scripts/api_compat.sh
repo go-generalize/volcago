@@ -863,6 +863,12 @@ func (r *reach) visit(t types.Type) {
 		}
 		inside := obj.Pkg() == r.pkg
 		if !inside && !internalPath(obj.Pkg().Path()) {
+			// A type of another public package, whose own API is compared there when it is generated,
+			// but can also change with a dependency: its methods and fields are listed, and what it
+			// reaches is not followed.
+			if obj.Exported() {
+				r.found[obj.Pkg().Path()+"."+obj.Name()] = obj
+			}
 			return
 		}
 		// Each instance is walked with its type arguments substituted, so that the instances it
