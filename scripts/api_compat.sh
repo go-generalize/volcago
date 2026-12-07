@@ -2045,50 +2045,55 @@ check_graph() {
 
 # restore_imports NAME SIDE SOURCE ORIGINAL SNAPSHOT PKGS... requires, in the module in the current
 # directory, the modules that provide the imports of PKGS which its graph lacks: generated output can
-# import a module that only the fixtures of its release require. A module that the graph of SOURCE
-# has is required at the version it selects; another at the version, and with the replacement, of
-# the original graph of the fixtures, in the file ORIGINAL. An import that neither provides fails. The
-# go.mod must be the one in the file SNAPSHOT before, and is written to it after.
+# import a module that only the fixtures of its release require. Every module of the graph of SOURCE
+# or of the original graph of the fixtures, in the file ORIGINAL, whose path holds such an import is
+# required, as SOURCE has it when SOURCE has it, and otherwise at the version and with the
+# replacement of the fixtures: Go then finds the one that provides the package. An import that no
+# such module can provide fails, unless it is a package of the module itself, such as a mock that
+# mockgen has yet to write, which the read-only loads that follow check. The go.mod must be the one in
+# the file SNAPSHOT before, and is written to it after.
 restore_imports() {
-	local name="$1" side="$2" source="$3" original="$4" snapshot="$5" missing reference imp line
-	local path version arrow rpath rversion selected cgo lines
+	local name="$1" side="$2" source="$3" original="$4" snapshot="$5" missing wanted reference imp
+	local main path version arrow rpath rversion selected cgo lines previous=""
 	shift 5
 	if ! cmp -s go.mod "$snapshot"; then
 		echo "the go.mod of the $side side of $name changed while generating" >&2
 		exit 1
 	fi
-	# A package of the module itself, such as a mock that mockgen has yet to write, is left to the
-	# read-only loads that follow: no other module provides it.
-	local main
 	main="$(GOFLAGS=-mod=readonly go list -m)" || exit 1
+	reference="$(cd "$source" && GOFLAGS=-mod=readonly go list -m all)" || exit 1
 	# An import is missing when no module of the graph provides it, when the go.sum lacks the
 	# checksum of the module that does, or when a replacement provides it for a module that is not
 	# required. The imports are looked for again until none is.
-	local previous=""
 	while :; do
 		missing="$(for cgo in "${cgo_list[@]}"; do
 			CGO_ENABLED="$cgo" GOFLAGS=-mod=readonly go list -e -deps -test \
 				-f '{{with .Error}}{{$.ImportPath}} {{.Err}}{{end}}' "$@" || exit 1
-		done | awk -v main="$main" '/cannot find module providing package|missing go.sum entry|is replaced but not required/ &&
-			$1 != main && index($1, main "/") != 1 { print $1 }' | sort -u)" || exit 1
-		[ -n "$missing" ] || break
-		if [ "$missing" = "$previous" ]; then
-			echo "the output of the $side side of $name imports packages that its graph does not provide:" >&2
-			printf '%s\n' "$missing" >&2
-			exit 1
-		fi
-		previous="$missing"
-		reference="$(cd "$source" && GOFLAGS=-mod=readonly go list -m all)" || exit 1
+		done | awk '/cannot find module providing package|missing go.sum entry|is replaced but not required/ {
+			print $1 }' | sort -u)" || exit 1
+		wanted=""
 		while read -r imp; do
-			# Every module of either graph whose path holds the import, at its pinned version, since a
-			# module nested in another can provide the package or not: Go then finds the one that
-			# does. A module is taken as SOURCE has it when SOURCE has it.
+			[ -n "$imp" ] || continue
 			lines="$(awk -v i="$imp" 'FNR > 1 && (i == $1 || index(i, $1 "/") == 1) && !seen[$1]++' \
 				<(printf '%s\n' "$reference") "$original")"
-			if [ -z "$lines" ]; then
+			if [ -n "$lines" ]; then
+				wanted+="$imp"$'\n'
+			elif [ "$imp" != "$main" ] && [[ "$imp" != "$main"/* ]]; then
 				echo "the output of the $side side of $name imports $imp, which no module of its graph provides" >&2
 				exit 1
 			fi
+		done <<<"$missing"
+		[ -n "$wanted" ] || break
+		if [ "$wanted" = "$previous" ]; then
+			echo "the output of the $side side of $name imports packages that its graph does not provide:" >&2
+			printf '%s' "$wanted" >&2
+			exit 1
+		fi
+		previous="$wanted"
+		while read -r imp; do
+			[ -n "$imp" ] || continue
+			lines="$(awk -v i="$imp" 'FNR > 1 && (i == $1 || index(i, $1 "/") == 1) && !seen[$1]++' \
+				<(printf '%s\n' "$reference") "$original")"
 			while read -r path version arrow rpath rversion; do
 				selected="$(awk -v p="$path" '$1 == p { print $2 }' <<<"$reference")"
 				go mod edit -require="$path@$version"
@@ -2101,7 +2106,7 @@ restore_imports() {
 				fi
 				GOFLAGS=-mod=mod go mod download "$path" || exit 1
 			done <<<"$lines"
-		done <<<"$missing"
+		done <<<"$wanted"
 		GOFLAGS=-mod=mod go list -m all >/dev/null || exit 1
 	done
 	cp go.mod "$snapshot"
