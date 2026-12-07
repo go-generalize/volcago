@@ -245,6 +245,22 @@ check_cli() {
 		echo "$1 is not built for $(go env GOOS)/$(go env GOARCH): $got" >&2
 		exit 1
 	fi
+	# The release runs on every CPU of its architecture: the minimum level is the default one. A
+	# toolchain that does not record it builds for the default.
+	local want
+	case "$(go env GOARCH)" in
+	amd64) want=GOAMD64=v1 ;;
+	386) want=GO386=sse2 ;;
+	arm64) want=GOARM64=v8.0 ;;
+	*) want= ;;
+	esac
+	if [ -n "$want" ]; then
+		got="$(go version -m "$1" | awk -v k="${want%%=*}=" '$1 == "build" && index($2, k) == 1 { print $2 }')"
+		if [ -n "$got" ] && [ "$got" != "$want" ]; then
+			echo "$1 is built for $got, not for every CPU of its architecture ($want)" >&2
+			exit 1
+		fi
+	fi
 }
 
 # release_published VERSION tells whether VERSION has a release on GitHub, whose binaries users can
