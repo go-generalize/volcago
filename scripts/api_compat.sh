@@ -527,7 +527,13 @@ func canon(t types.Type) string {
 		var fields []string
 		for i := range u.NumFields() {
 			f := u.Field(i)
-			fields = append(fields, fmt.Sprintf("%s %t %s %q", f.Name(), f.Anonymous(), canon(f.Type()), u.Tag(i)))
+			// An unexported field is of its package: struct types whose fields were declared in
+			// different packages differ.
+			name := f.Name()
+			if !f.Exported() && f.Pkg() != nil {
+				name = f.Pkg().Path() + "." + name
+			}
+			fields = append(fields, fmt.Sprintf("%s %t %s %q", name, f.Anonymous(), canon(f.Type()), u.Tag(i)))
 		}
 		return "struct{" + strings.Join(fields, "; ") + "}"
 	case *types.Interface, *types.Union:
