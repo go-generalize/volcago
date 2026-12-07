@@ -45,6 +45,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       commit: ${{ steps.version.outputs.commit }}
+      tagged: ${{ steps.version.outputs.tagged }}
       artifact: ${{ steps.upload.outputs.artifact-id }}
       tags: ${{ steps.version.outputs.tags }}
       matrix: ${{ steps.targets.outputs.matrix }}
@@ -73,18 +74,12 @@ jobs:
           # Releases of a major version are published in ascending order: the checks compare with
           # earlier versions only, so a release below a later one could add an API that the later one
           # lacks. A pushed tag can be fetched as a Go module whether or not its release is published,
-          # so a release refuses any higher tag; the checks of a change, without a version, refuse a
-          # published one. The publication requires the same list, so none appears later. A rebuild of
-          # a release whose tag is already on this commit, such as one whose publication failed,
-          # refuses only a published higher tag: the higher tags were checked with this tag, whose
-          # source cannot change, and the publication refuses a higher published release too.
-          rebuild=
-          if [ -n "$API_COMPAT_VERSION" ] &&
-            [ "$(git rev-parse -q --verify "refs/tags/$version^{commit}" || true)" = "$(git rev-parse HEAD)" ]; then
-            rebuild=1
-          fi
+          # so a release refuses any higher tag, even when it is built again; the checks of a change,
+          # without a version, refuse a published one. The publication requires the same list, so none
+          # appears later. A release whose publication failed is published by rerunning the failed
+          # jobs of its run, which reuse its build.
           while read -r tag _ state _; do
-            if { { [ -n "$API_COMPAT_VERSION" ] && [ -z "$rebuild" ]; } || [ "$state" = published ]; } &&
+            if { [ -n "$API_COMPAT_VERSION" ] || [ "$state" = published ]; } &&
               [ "$(printf '%s\n' "$version" "$tag" | sort -V | tail -n 1)" = "$tag" ]; then
               echo "$tag is tagged already; $version cannot be released after it" >&2
               exit 1
@@ -98,6 +93,12 @@ jobs:
             echo "version=$version"
             echo "commit=$(git rev-parse HEAD)"
             echo "tags=$(paste -sd ' ' - <<<"$lower")"
+            # Whether the tag of the version was on this commit when the order was checked: a higher
+            # tag pushed after it was checked with it.
+            if [ -n "$API_COMPAT_VERSION" ] &&
+              [ "$(git rev-parse -q --verify "refs/tags/$version^{commit}" || true)" = "$(git rev-parse HEAD)" ]; then
+              echo "tagged=1"
+            fi
           } >>"$GITHUB_OUTPUT"
 
       - name: Build the release
@@ -317,7 +318,9 @@ jobs:
       - name: Require the release tags of the build, and no higher tag
         env:
           VERSION: ${{ needs.build.outputs.version }}
-          COMMIT: ${{ needs.build.outputs.commit }}
+          TAGGED: ${{ needs.build.outputs.tagged }}
+          # Without a version, the checks of a change refuse only a published higher release.
+          API_COMPAT_VERSION: ${{ inputs.version }}
           TAGS: ${{ needs.build.outputs.tags }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
@@ -329,11 +332,9 @@ jobs:
             diff <(tr ' ' '\n' <<<"$TAGS") <(tr ' ' '\n' <<<"$got") >&2 || true
             exit 1
           fi
-          # A release whose tag is on the commit already was checked by the build against the higher
-          # tags it may have; the release workflow refuses a higher published one.
-          tagged="$(git ls-remote --tags "https://github.com/$GH_REPO" "refs/tags/$VERSION" "refs/tags/$VERSION^{}" |
-            awk '{ c = $1 } END { print c }')"
-          if [ "$tagged" != "$COMMIT" ]; then
+          # A higher tag pushed after the tag of this version, which the build found on the commit,
+          # was checked with it.
+          if [ -n "$API_COMPAT_VERSION" ] && [ -z "$TAGGED" ]; then
             higher="$(awk '$4 == "higher" { print $1 }' <<<"$all")"
             if [ -n "$higher" ]; then
               echo "Higher release tags appeared since the build: $(paste -sd ' ' - <<<"$higher")" >&2
