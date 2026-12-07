@@ -1705,6 +1705,13 @@ skipped_release() {
 # from a temporary module proxy, with a module cache of its own and the cgo default of the host.
 install_cli() {
 	local version="$1" src="$2" dest="$3" work proxy gobin gopath modcache cross="" gocmd
+	# The proxy serves the module as it is, while Go resolves a tag of a repository: for a module
+	# path with a major version suffix, it refuses a revision with a nested module of that major,
+	# which it would take for the module instead.
+	if [[ "$root_modpath" =~ /(v[0-9]+)$ ]] && [ -f "$src/${BASH_REMATCH[1]}/go.mod" ]; then
+		echo "$src/${BASH_REMATCH[1]}/go.mod would stand for $root_modpath at $version; remove it" >&2
+		return 1
+	fi
 	work="$(mktemp -d "$tmp/install.XXXXXX")" || return 1
 	mkdir "$work/gopath" || return 1
 	"$tmp/tools/modproxy$exe" "$work/proxy" "$root_modpath" "$version" "$src" || return 1
