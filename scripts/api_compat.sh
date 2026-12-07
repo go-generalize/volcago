@@ -818,7 +818,9 @@ func main() {
 		// order of their type parameters, so that a change of which arguments convert is seen.
 		for _, t := range concrete {
 			for _, u := range concrete {
-				if u.name == t.name || (!generic(t.typ) && !generic(u.typ)) {
+				// The same type can be listed under two names, as an unexported type and as one the API
+				// reaches.
+				if u.name == t.name || t.typ == u.typ || (!generic(t.typ) && !generic(u.typ)) {
 					continue
 				}
 				x, y := t.typ.Underlying(), u.typ.Underlying()
@@ -831,9 +833,12 @@ func main() {
 					}
 					continue
 				}
-				// Unnamed pointers convert when their base types have the same underlying types.
-				if px, ok := x.(*types.Pointer); ok {
-					if py, ok := y.(*types.Pointer); ok && !isTypeParam(px.Elem()) && !isTypeParam(py.Elem()) {
+				// Unnamed pointers convert when their base types have the same underlying types; defined
+				// pointer types only when their underlying types are the same.
+				px, okx := types.Unalias(t.typ).(*types.Pointer)
+				py, oky := types.Unalias(u.typ).(*types.Pointer)
+				if okx && oky {
+					if !isTypeParam(px.Elem()) && !isTypeParam(py.Elem()) {
 						x, y = px.Elem().Underlying(), py.Elem().Underlying()
 					}
 				}
