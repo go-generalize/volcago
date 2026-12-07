@@ -9,6 +9,8 @@
 # digests are checked, and only then is it published. A release that is already published is only
 # checked: it passes only when it has these files or those of another build of the commit. A
 # publication whose response is lost is checked by reading the release again. The release workflow runs one publisher per tag at a time.
+# A request whose response is lost is assumed to have taken effect, if ever, before the next publisher
+# of any release reads the drafts; one that GitHub applies only later is not handled.
 #
 # The repository must have immutable releases enabled: GitHub then refuses to change the assets of a
 # published release, so the changes this script makes to a draft cannot reach a release that was
