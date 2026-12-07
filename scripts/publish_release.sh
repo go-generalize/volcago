@@ -8,7 +8,7 @@
 # Each step can be run again: the release is created as a draft, the files are uploaded to it, their
 # digests are checked, and only then is it published. A release that is already published is only
 # checked: it passes only when it has these files or those of another build of the commit. A
-# publication whose response is lost is checked by reading the release again. The release workflow runs one publisher per tag at a time.
+# publication whose response is lost is checked by reading the release again. The release workflow runs one publisher at a time.
 # A request whose response is lost is assumed to have taken effect, if ever, before the next publisher
 # of any release reads the drafts; one that GitHub applies only later is not handled.
 #
@@ -19,14 +19,12 @@ set -euo pipefail
 
 tag="$1" dir="$2"
 shift 2
-# The name of a new draft, to which nothing has been sent yet: a creation whose response was lost can
-# leave one, which the release workflow does not wait for.
+# The name of a new draft, to which nothing has been sent yet.
 staging="$tag (staging)"
 # The names below carry a digest of the lower release tags that the files were checked against.
 : "${TAGS?}"
 snapshot="$(printf '%s' "$TAGS" | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-16)"
-# The name of a draft that this script may have sent files to. The release workflow stops a release
-# of the same major version while another has such a draft, even one whose uploads are not visible yet.
+# The name of a draft that this script may have sent files to.
 marked="$tag (publishing $snapshot)"
 # The name of a complete draft whose publication may have been requested.
 releasing="$tag (releasing $snapshot)"
@@ -120,42 +118,35 @@ if [ -n "$published" ]; then
 	exit 1
 fi
 
-# Publication and deletion never meet on one draft. Only the run that created a draft renames it
-# "(releasing ...)", after its own uploads were checked and before any other run has seen it, and the
-# rename is read back before the publication is requested; a later run resumes the publication only
-# of such a draft. A draft that has the files of a build but was never seen renamed so can still be
-# renamed by a request that takes effect late: it is kept, neither published nor deleted, and the
-# release is staged on a new draft. Every other draft is retired: renamed, which keeps any later run
-# from publishing it, then deleted. A draft renamed "(deleting)" was seen incomplete by a run that
-# started after the run that created it ended, so no publication of it was requested. Requests to an
-# earlier draft whose responses were lost, such as uploads, can still take effect, but not on another
-# release; no asset is ever deleted from a draft.
+# Only the run that created a draft renames it "(releasing ...)", after its own uploads were checked,
+# and the rename is read back before the publication is requested. A draft that this run finds is
+# not published by a request in flight (see above). The publication is resumed on a complete draft
+# marked so that was checked against the same lower release tags or holds the files checked by this
+# run, the first if there are several; every other draft is retired: renamed, which keeps any later
+# run from publishing it, then deleted, and the release is staged on a new draft when none is
+# resumed. No asset is ever deleted from a draft.
 id=
-retire=()
+others=()
 while read -r d _ state; do
-	if [ "$state" = deleting ]; then
-		retire+=("$d")
-	elif [ "$state" = releasing ] || [ "$state" = sent ]; then
-		if ! complete "$d"; then
-			echo "Draft $d of $tag was sent for publication, but it does not have the files of a build" >&2
-			exit 1
-		fi
-		if [ "$state" = sent ] && [ "$(assets "$d")" != "$want" ]; then
-			echo "Draft $d of $tag was sent for publication with files checked against other release tags;" >&2
-			echo "it is neither published nor deleted by this run" >&2
-			exit 1
-		fi
-		# Requests that take effect late can leave several; the first is published, the others kept.
+	if { [ "$state" = releasing ] || [ "$state" = sent ]; } && complete "$d" &&
+		{ [ "$state" = releasing ] || [ "$(assets "$d")" = "$want" ]; }; then
 		if [ -z "$id" ] || [ "$d" -lt "$id" ]; then
+			[ -n "$id" ] && others+=("$id")
 			id="$d"
+		else
+			others+=("$d")
 		fi
-	elif complete "$d"; then
-		echo "Draft $d of $tag has the files of a build but was not sent for publication; it is kept"
 	else
-		gh api --method PATCH "repos/$GH_REPO/releases/$d" -f name="$retired" >/dev/null
-		retire+=("$d")
+		others+=("$d")
 	fi
 done < <(awk '$2 == "true"' <<<"$releases")
+retire=()
+for d in ${others[@]+"${others[@]}"}; do
+	if [ "$(awk -v d="$d" '$1 == d { print $3 }' <<<"$releases")" != deleting ]; then
+		gh api --method PATCH "repos/$GH_REPO/releases/$d" -f name="$retired" >/dev/null
+	fi
+	retire+=("$d")
+done
 for d in ${retire[@]+"${retire[@]}"}; do
 	echo "Deleting the draft $d of $tag"
 	gh api --method DELETE "repos/$GH_REPO/releases/$d"
