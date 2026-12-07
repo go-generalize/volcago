@@ -645,18 +645,44 @@ func cgoFiles(files []string) {
 	}
 }
 
-func main() {
-	if len(os.Args) > 1 && os.Args[1] == "-cgo-files" {
-		cgoFiles(os.Args[2:])
-		return
-	}
-	pkgs, err := packages.Load(&packages.Config{Mode: packages.NeedName | packages.NeedTypes}, os.Args[1:]...)
+func load(mode packages.LoadMode) []*packages.Package {
+	pkgs, err := packages.Load(&packages.Config{Mode: mode}, os.Args[1:]...)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	if packages.PrintErrors(pkgs) > 0 {
 		os.Exit(1)
+	}
+	return pkgs
+}
+
+func newReach(pkg *types.Package) *reach {
+	return &reach{pkg: pkg, seen: map[string]bool{}, found: map[string]*types.TypeName{},
+		instances: map[string]*types.Named{}, local: map[string]*types.TypeName{},
+		anon: map[string]*types.Interface{}, structs: map[string]*types.Struct{},
+		foreign: map[string]*types.Package{}}
+}
+
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "-cgo-files" {
+		cgoFiles(os.Args[2:])
+		return
+	}
+	pkgs := load(packages.NeedName | packages.NeedTypes)
+	// The types of the packages that the API reaches an unexported field of are listed whole, which
+	// takes the types of the dependencies loaded whole too, at a cost: only then are they.
+	for _, pkg := range pkgs {
+		r := newReach(pkg.Types)
+		for _, name := range pkg.Types.Scope().Names() {
+			if obj := pkg.Types.Scope().Lookup(name); obj.Exported() {
+				r.visit(obj.Type())
+			}
+		}
+		if len(r.foreign) > 0 {
+			pkgs = load(packages.NeedName | packages.NeedTypes | packages.NeedImports | packages.NeedDeps)
+			break
+		}
 	}
 	for _, pkg := range pkgs {
 		scope := pkg.Types.Scope()
@@ -685,12 +711,18 @@ func main() {
 		// The types of internal packages, and the unexported types of the package, that the API
 		// reaches: callers use their methods and fields on the values they get, while apidiff and the
 		// records above name them only.
-		r := reach{pkg: pkg.Types, seen: map[string]bool{}, found: map[string]*types.TypeName{},
-			instances: map[string]*types.Named{}, local: map[string]*types.TypeName{},
-			anon: map[string]*types.Interface{}, structs: map[string]*types.Struct{}}
+		r := newReach(pkg.Types)
 		for _, name := range scope.Names() {
 			if obj := scope.Lookup(name); obj.Exported() {
 				r.visit(obj.Type())
+			}
+		}
+		// The exported types of the packages whose unexported fields the API reaches.
+		for _, q := range r.foreign {
+			for _, name := range q.Scope().Names() {
+				if obj, ok := q.Scope().Lookup(name).(*types.TypeName); ok && obj.Exported() {
+					r.found[q.Path()+"."+name] = obj
+				}
 			}
 		}
 		// Which exported types, and unexported ones that the API reaches, such as the result of an
@@ -1433,6 +1465,9 @@ type reach struct {
 	// The struct literals with an unexported field, by their text: callers cannot write them, but
 	// assign their values to types with the same underlying type.
 	structs map[string]*types.Struct
+	// The public packages other than pkg whose unexported fields the structs that it reaches have, by
+	// path: their types convert to those structs.
+	foreign map[string]*types.Package
 }
 
 func internalPath(path string) bool {
@@ -1561,10 +1596,16 @@ func (r *reach) visit(t types.Type) {
 	}
 }
 
-// visitFields visits the types of the exported and embedded fields of a struct.
+// visitFields visits the types of the exported and embedded fields of a struct. An unexported field
+// of another public package makes the struct convertible to the types of that package with the same
+// underlying type, which callers convert from: those types are listed too.
 func (r *reach) visitFields(st *types.Struct) {
 	for i := range st.NumFields() {
-		if f := st.Field(i); f.Exported() || f.Anonymous() {
+		f := st.Field(i)
+		if q := f.Pkg(); !f.Exported() && q != nil && q != r.pkg && !internalPath(q.Path()) {
+			r.foreign[q.Path()] = q
+		}
+		if f.Exported() || f.Anonymous() {
 			r.visit(f.Type())
 		}
 	}
