@@ -924,6 +924,10 @@ func (r *reach) visit(t types.Type) {
 		for i := range args.Len() {
 			r.visit(args.At(i))
 		}
+		// The constraints of a generic alias, which callers instantiate it with types that satisfy.
+		for i := range u.Origin().TypeParams().Len() {
+			r.visit(u.Origin().TypeParams().At(i).Constraint())
+		}
 		// An exported alias of another public package can stand for an unexported type, whose
 		// methods and fields are listed under the name of the alias.
 		if obj := u.Obj(); obj.Pkg() != nil && obj.Pkg() != r.pkg && obj.Exported() && !internalPath(obj.Pkg().Path()) {
