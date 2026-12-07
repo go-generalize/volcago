@@ -845,6 +845,11 @@ func (r *reach) visit(t types.Type) {
 		for i := range args.Len() {
 			r.visit(args.At(i))
 		}
+		// An exported alias of another public package can stand for an unexported type, whose
+		// methods and fields are listed under the name of the alias.
+		if obj := u.Obj(); obj.Pkg() != nil && obj.Pkg() != r.pkg && obj.Exported() && !internalPath(obj.Pkg().Path()) {
+			r.found[obj.Pkg().Path()+"."+obj.Name()] = obj
+		}
 		r.visit(types.Unalias(u))
 	case *types.Named:
 		args := u.TypeArgs()
