@@ -1376,10 +1376,13 @@ generate() {
 			cd "$dir/$m"
 			# The raised requirements can need checksums that no go.sum has.
 			export GOFLAGS=-mod=mod
-			# The CLI installed with go install generates with the cgo default of the host, as
-			# users run it, while the others generate with cgo off; compare_installed requires the
-			# same output.
-			if [ "$side" = installed ] || [ "$side" = released_installed ]; then
+			# The CLIs load the models with the cgo setting of the environment that runs them. For the
+			# architecture of the host, every CLI generates with the cgo default of the host, as
+			# users run them, the archives built without cgo included; for another one, which has
+			# no C compiler here, with cgo off. The CLI installed with go install generates with
+			# the cgo default of the host in any case; compare_installed requires the same output.
+			if [ "$side" = installed ] || [ "$side" = released_installed ] ||
+				{ [ "$(go env GOARCH)" = "$(go env GOHOSTARCH)" ] && [ "$(go env GOOS)" = "$(go env GOHOSTOS)" ]; }; then
 				unset CGO_ENABLED
 			fi
 			# go generate -n prints the commands to stderr, along with warnings such as one for a
