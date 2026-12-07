@@ -995,6 +995,11 @@ func (r *reach) visit(t types.Type) {
 		r.visit(u.Elem())
 	case *types.Chan:
 		r.visit(u.Elem())
+	case *types.Union:
+		// The terms of a constraint, whose types callers instantiate it with.
+		for i := range u.Len() {
+			r.visit(u.Term(i).Type())
+		}
 	case *types.Signature:
 		// The constraints of a generic function: callers pass types that satisfy them.
 		for i := range u.TypeParams().Len() {
