@@ -939,6 +939,17 @@ func parts(t types.Type) []types.Type {
 			list = append(list, a.TypeArgs().At(i))
 		}
 		return list
+	case *types.Interface:
+		// The signatures of its methods, sorted by id; an interface with type restrictions is
+		// compared whole.
+		if !a.IsMethodSet() {
+			return nil
+		}
+		var list []types.Type
+		for i := range a.NumMethods() {
+			list = append(list, a.Method(i).Type())
+		}
+		return list
 	}
 	return nil
 }
@@ -1016,6 +1027,17 @@ func unify(x, y types.Type, bound map[*types.TypeParam]types.Type) bool {
 	case *types.Named:
 		b, ok := y.(*types.Named)
 		return ok && a.Origin() == b.Origin() && unifyParts(x, y, bound)
+	case *types.Interface:
+		b, ok := y.(*types.Interface)
+		if !ok || !a.IsMethodSet() || !b.IsMethodSet() || a.NumMethods() != b.NumMethods() {
+			break
+		}
+		for i := range a.NumMethods() {
+			if a.Method(i).Id() != b.Method(i).Id() {
+				return false
+			}
+		}
+		return unifyParts(x, y, bound)
 	}
 	return types.Identical(x, y)
 }
@@ -1054,7 +1076,10 @@ func show(t types.Type, bound map[*types.TypeParam]types.Type, names map[*types.
 		return "map[" + show(a.Key(), bound, names) + "]" + show(a.Elem(), bound, names)
 	case *types.Chan:
 		return fmt.Sprintf("chan%d(%s)", a.Dir(), show(a.Elem(), bound, names))
-	case *types.Struct, *types.Signature, *types.Named:
+	case *types.Struct, *types.Signature, *types.Named, *types.Interface:
+		if it, ok := t.(*types.Interface); ok && !it.IsMethodSet() {
+			return canon(t)
+		}
 		var list []string
 		for _, e := range parts(t) {
 			list = append(list, show(e, bound, names))
@@ -1071,6 +1096,11 @@ func show(t types.Type, bound map[*types.TypeParam]types.Type, names map[*types.
 			head = fmt.Sprintf("func %d %d %t", a.Params().Len(), a.Results().Len(), a.Variadic())
 		case *types.Named:
 			head = canon(a.Origin())
+		case *types.Interface:
+			head = "interface"
+			for i := range a.NumMethods() {
+				head += " " + a.Method(i).Id()
+			}
 		}
 		return head + "{" + strings.Join(list, ", ") + "}"
 	}
