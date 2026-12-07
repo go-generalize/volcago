@@ -827,16 +827,20 @@ func main() {
 				if types.IsInterface(x) || types.IsInterface(y) {
 					continue
 				}
-				if !hasTypeParam(x) && !hasTypeParam(y) {
-					if types.ConvertibleTo(x, y) {
-						fmt.Printf("converts %s %s\n", t.name, u.name)
-					}
-					continue
-				}
 				// Unnamed pointers convert when their base types have the same underlying types; defined
 				// pointer types only when their underlying types are the same.
 				px, okx := types.Unalias(t.typ).(*types.Pointer)
 				py, oky := types.Unalias(u.typ).(*types.Pointer)
+				if !hasTypeParam(x) && !hasTypeParam(y) {
+					// ConvertibleTo on the underlying types would take defined pointers for unnamed ones.
+					_, xp := x.(*types.Pointer)
+					_, yp := y.(*types.Pointer)
+					if (xp && yp && !(okx && oky) && unify(x, y, map[*types.TypeParam]types.Type{})) ||
+						(!(xp && yp && !(okx && oky)) && types.ConvertibleTo(x, y)) {
+						fmt.Printf("converts %s %s\n", t.name, u.name)
+					}
+					continue
+				}
 				if okx && oky {
 					if !isTypeParam(px.Elem()) && !isTypeParam(py.Elem()) {
 						x, y = px.Elem().Underlying(), py.Elem().Underlying()
