@@ -773,6 +773,17 @@ func main() {
 				}
 			}
 		}
+		// The instances of generic types that the API reaches, under the names they are listed by below.
+		instances := make([]string, 0, len(r.instances))
+		for key := range r.instances {
+			instances = append(instances, key)
+		}
+		sort.Strings(instances)
+		for _, key := range instances {
+			if inst := r.instances[key]; !types.IsInterface(inst) && !hasTypeParam(inst) {
+				concrete = append(concrete, sealedIface{fmt.Sprintf("@%x", key), inst})
+			}
+		}
 		for _, t := range concrete {
 			if generic(t.typ) {
 				continue
