@@ -832,7 +832,7 @@ func main() {
 					continue
 				}
 				bound := map[*types.TypeParam]types.Type{}
-				if !unify(x, y, bound) {
+				if !unify(x, y, bound) || !satisfiable(append(paramList(t.typ), paramList(u.typ)...), bound) {
 					continue
 				}
 				names := map[*types.TypeParam]int{}
@@ -865,6 +865,91 @@ func main() {
 			}
 		}
 	}
+}
+
+// paramList returns the type parameters of a generic type or a generic alias as a slice.
+func paramList(t types.Type) []*types.TypeParam {
+	list := typeParams(t)
+	params := make([]*types.TypeParam, list.Len())
+	for i := range params {
+		params[i] = list.At(i)
+	}
+	return params
+}
+
+// terms lists the type terms of a constraint whose type set is given by one union or one type, and
+// tells whether it is.
+func terms(t types.Type) ([]*types.Term, bool) {
+	it, ok := t.Underlying().(*types.Interface)
+	if !ok || it.NumEmbeddeds() != 1 {
+		return nil, false
+	}
+	switch e := it.EmbeddedType(0).(type) {
+	case *types.Union:
+		var list []*types.Term
+		for i := range e.Len() {
+			if types.IsInterface(e.Term(i).Type()) {
+				return nil, false
+			}
+			list = append(list, e.Term(i))
+		}
+		return list, true
+	default:
+		if types.IsInterface(e) {
+			return terms(e)
+		}
+		return []*types.Term{types.NewTerm(false, e)}, true
+	}
+}
+
+// overlap tells whether two type terms have a type in common.
+func overlap(a, b *types.Term) bool {
+	switch {
+	case a.Tilde() && b.Tilde():
+		return types.Identical(a.Type(), b.Type())
+	case a.Tilde():
+		return types.Identical(a.Type(), b.Type().Underlying())
+	case b.Tilde():
+		return types.Identical(a.Type().Underlying(), b.Type())
+	}
+	return types.Identical(a.Type(), b.Type())
+}
+
+// satisfiable tells whether type arguments can satisfy the constraints of params as bound: a type
+// parameter bound to a type without type parameters satisfies its constraint, and type parameters
+// bound to each other have constraints with a term in common. What it cannot tell is taken as
+// satisfiable.
+func satisfiable(params []*types.TypeParam, bound map[*types.TypeParam]types.Type) bool {
+	for i, p := range params {
+		t := walk(p, bound)
+		if q, ok := t.(*types.TypeParam); ok {
+			for _, o := range params[:i] {
+				if walk(o, bound) != q {
+					continue
+				}
+				a, okA := terms(p.Constraint())
+				b, okB := terms(o.Constraint())
+				if !okA || !okB {
+					continue
+				}
+				common := false
+				for _, x := range a {
+					for _, y := range b {
+						common = common || overlap(x, y)
+					}
+				}
+				if !common {
+					return false
+				}
+			}
+			continue
+		}
+		if c, ok := p.Constraint().Underlying().(*types.Interface); ok && !hasTypeParam(c) && !hasTypeParam(t) &&
+			!types.Satisfies(t, c) {
+			return false
+		}
+	}
+	return true
 }
 
 // typeParams lists the type parameters of a generic type or a generic alias.
