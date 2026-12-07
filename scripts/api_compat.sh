@@ -987,6 +987,38 @@ func typeParams(t types.Type) *types.TypeParamList {
 	return nil
 }
 
+// strictConstraint tells whether every type that satisfies the constraint c is strictly comparable:
+// whether it embeds a type restriction, or an interface with one, whose types all are. The type set
+// of c is the intersection of those of its elements.
+func strictConstraint(c types.Type) bool {
+	it, ok := c.Underlying().(*types.Interface)
+	if !ok {
+		return false
+	}
+	for i := range it.NumEmbeddeds() {
+		switch e := it.EmbeddedType(i).(type) {
+		case *types.Union:
+			all := true
+			for j := range e.Len() {
+				t := e.Term(j).Type()
+				all = all && !types.IsInterface(t) && strictlyComparable(t)
+			}
+			if all {
+				return true
+			}
+		default:
+			if types.IsInterface(e) {
+				if strictConstraint(e) {
+					return true
+				}
+			} else if strictlyComparable(e) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // strictlyComparable tells whether t, without type parameters, is strictly comparable: comparable and
 // without interfaces.
 func strictlyComparable(t types.Type) bool {
@@ -1009,14 +1041,8 @@ func comparableIf(t types.Type, strict bool, seen map[*types.Named]bool) (map[in
 		if !strict && types.Comparable(u) {
 			return map[int]bool{}, true
 		}
-		if list, ok := terms(u.Constraint()); strict && ok {
-			all := true
-			for _, term := range list {
-				all = all && strictlyComparable(term.Type())
-			}
-			if all {
-				return map[int]bool{}, true
-			}
+		if strict && strictConstraint(u.Constraint()) {
+			return map[int]bool{}, true
 		}
 		return map[int]bool{u.Index(): true}, true
 	case *types.Interface:
