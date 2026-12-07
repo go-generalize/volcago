@@ -2034,20 +2034,22 @@ check_release_graph() {
 	fi
 }
 
-# generate NAME REF SIDE [VERSION] writes the fixtures of REF to $tmp/NAME/SIDE, generates them with
-# the volcago in $tmp/SIDE and runs the mockgen directives of the output with the mockgen there.
+# generate NAME REF SIDE [VERSION [BASE]] writes the fixtures of REF to $tmp/NAME/SIDE, generates them
+# with the volcago in $tmp/SIDE and runs the mockgen directives of the output with the mockgen there.
 # With VERSION, the files that declare a later first release (//api-compat:since) are removed
-# first. The directives in examples call ../bin/volcago and ../../bin/mockgen.
+# first, and the released side gets the requirements of that release. BASE, VERSION by default, is
+# the release that a released side is compared as: its module graph is checked after generating.
+# The directives in examples call ../bin/volcago and ../../bin/mockgen.
 generate() {
-	local name="$1" ref="$2" side="$3" version="${4:-}" dir="$tmp/$1/$3"
+	local name="$1" ref="$2" side="$3" version="${4:-}" base="${5:-${4:-}}" dir="$tmp/$1/$3"
 	mkdir -p "$dir"
 	module_source "$ref" "$dir" "${modules[@]}"
 	if [ -n "$version" ]; then
 		skip_newer_fixtures "$dir" "$version"
 	fi
-	if [ -n "$version" ] && [ ! -d "$tmp/release-modules/$version" ]; then
-		mkdir -p "$tmp/release-modules/$version"
-		module_source "refs/tags/$version" "$tmp/release-modules/$version" "${modules[@]}"
+	if [ -n "$base" ] && [ ! -d "$tmp/release-modules/$base" ]; then
+		mkdir -p "$tmp/release-modules/$base"
+		module_source "refs/tags/$base" "$tmp/release-modules/$base" "${modules[@]}"
 	fi
 	mkdir "$dir/bin"
 	cp "$tmp/$side/volcago$exe" "$tmp/$side/mockgen$exe" "$dir/bin/"
@@ -2067,8 +2069,8 @@ generate() {
 				raise_requirements "$root/$m"
 			elif [ -n "$version" ]; then
 				drop_module_edits
-				raise_requirements "$tmp/release-modules/$version/$m" exact
-				check_release_graph "$name" "$version" "$m"
+				raise_requirements "$tmp/release-modules/$base/$m" exact
+				check_release_graph "$name" "$base" "$m"
 			fi
 			# go generate looks for a command in $GOROOT/bin before PATH, so a tool there would run
 			# instead of the one of this side. Each module can select its own toolchain.
@@ -2140,7 +2142,7 @@ generate() {
 	# select newer versions again. The packages that the comparisons load, those of ./... and the
 	# generated ones wherever they are, are resolved now with each setting of cgo that they use, and
 	# the comparisons load the released side read-only.
-	if { [ "$side" = released ] || [ "$side" = released_installed ]; } && [ -n "$version" ]; then
+	if { [ "$side" = released ] || [ "$side" = released_installed ]; } && [ -n "$base" ]; then
 		local cgo_list=(0)
 		if [ "$(go env GOARCH)" = "$(go env GOHOSTARCH)" ] && [ "$(go env GOOS)" = "$(go env GOHOSTOS)" ]; then
 			cgo_list+=(1)
@@ -2155,7 +2157,7 @@ generate() {
 				for cgo in "${cgo_list[@]}"; do
 					CGO_ENABLED="$cgo" GOFLAGS=-mod=mod go list -deps -test "${pkgs[@]}" >/dev/null
 				done
-				check_release_graph "$name" "$version" "$m"
+				check_release_graph "$name" "$base" "$m"
 			)
 		done
 	fi
@@ -2250,7 +2252,7 @@ compare() {
 		rm -r "$tmp/released/src"
 	fi
 	install_mockgen "$tmp/released" "$(git show "refs/tags/$version:Makefile")"
-	generate "$name" "$ref" released "$skip_from"
+	generate "$name" "$ref" released "$skip_from" "$version"
 	if [ "$action" = build ]; then
 		# Users could install the tag with go install, which builds with the cgo default of the host.
 		# The build from the tag is a baseline only when that CLI generates the same files.
@@ -2262,7 +2264,7 @@ compare() {
 			exit 1
 		fi
 		cp "$tmp/released/mockgen$exe" "$tmp/released_installed/"
-		generate "$name" "$ref" released_installed "$skip_from"
+		generate "$name" "$ref" released_installed "$skip_from" "$version"
 		for m in "${modules[@]}"; do
 			if ! diff -r -x go.mod -x go.sum "$tmp/$name/released/$m" "$tmp/$name/released_installed/$m"; then
 				echo "volcago $version installed with go install generates the fixtures of $name in $m differently from its build; list it in scripts/api_compat_unreleased.txt to skip" >&2
