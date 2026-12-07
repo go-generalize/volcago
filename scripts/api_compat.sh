@@ -645,17 +645,48 @@ func cgoFiles(files []string) {
 	}
 }
 
+// load loads the packages of the arguments, and the packages of the pool of the other side as well,
+// which it may not find: their types are those of the same graph.
 func load(mode packages.LoadMode) []*packages.Package {
-	pkgs, err := packages.Load(&packages.Config{Mode: mode}, os.Args[1:]...)
+	args := map[string]bool{}
+	for _, arg := range os.Args[1:] {
+		args[arg] = true
+	}
+	patterns := os.Args[1:]
+	for _, key := range otherPool {
+		if path := key[:strings.LastIndex(key, ".")]; !args[path] {
+			patterns = append(patterns, path)
+		}
+	}
+	all, err := packages.Load(&packages.Config{Mode: mode}, patterns...)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if packages.PrintErrors(pkgs) > 0 {
+	var pkgs []*packages.Package
+	for _, pkg := range all {
+		if args[pkg.PkgPath] || args[pkg.ID] {
+			pkgs = append(pkgs, pkg)
+		}
+	}
+	if len(pkgs) != len(os.Args[1:]) || packages.PrintErrors(pkgs) > 0 {
 		os.Exit(1)
 	}
+	packages.Visit(all, nil, func(pkg *packages.Package) {
+		if pkg.Types != nil && len(pkg.Errors) == 0 {
+			loaded[pkg.PkgPath] = pkg.Types
+		}
+	})
 	return pkgs
 }
+
+// otherPool holds the types of other packages that the other side of a comparison converts to, as
+// path.Name, and loaded the packages by path: a conversion to one of them is compared even when this
+// side no longer reaches its package.
+var (
+	otherPool = strings.Fields(os.Getenv("API_COMPAT_POOL"))
+	loaded    = map[string]*types.Package{}
+)
 
 func newReach(pkg *types.Package) *reach {
 	return &reach{pkg: pkg, seen: map[string]bool{}, found: map[string]*types.TypeName{},
@@ -669,10 +700,19 @@ func main() {
 		cgoFiles(os.Args[2:])
 		return
 	}
-	pkgs := load(packages.NeedName | packages.NeedTypes)
+	deep := packages.NeedName | packages.NeedTypes | packages.NeedImports | packages.NeedDeps
+	var pkgs []*packages.Package
+	if len(otherPool) > 0 {
+		pkgs = load(deep)
+	} else {
+		pkgs = load(packages.NeedName | packages.NeedTypes)
+	}
 	// The types of the packages that the API reaches an unexported field of are listed whole, which
 	// takes the types of the dependencies loaded whole too, at a cost: only then are they.
 	for _, pkg := range pkgs {
+		if len(otherPool) > 0 {
+			break
+		}
 		r := newReach(pkg.Types)
 		for _, name := range pkg.Types.Scope().Names() {
 			if obj := pkg.Types.Scope().Lookup(name); obj.Exported() {
@@ -680,7 +720,7 @@ func main() {
 			}
 		}
 		if len(r.foreign) > 0 {
-			pkgs = load(packages.NeedName | packages.NeedTypes | packages.NeedImports | packages.NeedDeps)
+			pkgs = load(deep)
 			break
 		}
 	}
@@ -855,18 +895,32 @@ func main() {
 			paths = append(paths, path)
 		}
 		sort.Strings(paths)
+		var candidates []*types.TypeName
 		for _, path := range paths {
 			q := r.foreign[path]
 			for _, name := range q.Scope().Names() {
-				obj, ok := q.Scope().Lookup(name).(*types.TypeName)
-				key := fmt.Sprintf("@%x", q.Path()+"."+name)
-				if !ok || !obj.Exported() || types.IsInterface(obj.Type()) || generic(obj.Type()) || pooled[key] {
-					continue
+				if obj, ok := q.Scope().Lookup(name).(*types.TypeName); ok {
+					candidates = append(candidates, obj)
 				}
-				pooled[key] = true
-				fmt.Printf("pool %s\n", key)
-				concrete = append(concrete, sealedIface{key, obj.Type()})
 			}
+		}
+		// Those of the other side, which this side can still convert to.
+		for _, key := range otherPool {
+			i := strings.LastIndex(key, ".")
+			if q := loaded[key[:i]]; q != nil {
+				if obj, ok := q.Scope().Lookup(key[i+1:]).(*types.TypeName); ok {
+					candidates = append(candidates, obj)
+				}
+			}
+		}
+		for _, obj := range candidates {
+			key := fmt.Sprintf("@%x", obj.Pkg().Path()+"."+obj.Name())
+			if !obj.Exported() || types.IsInterface(obj.Type()) || generic(obj.Type()) || pooled[key] {
+				continue
+			}
+			pooled[key] = true
+			fmt.Printf("pool %s\n", key)
+			concrete = append(concrete, sealedIface{key, obj.Type()})
 		}
 		// Callers convert a value of one type to another, which takes the same underlying types,
 		// unexported fields included, or the same kinds of basic types.
@@ -1853,7 +1907,13 @@ doc_changes() {
 		echo "cannot list the types of $3 in $1" >&2
 		return 1
 	fi
-	if ! new="$(cd "$2" && "$tmp/tools/typelist$exe" "$3")"; then
+	# The types of other packages that the old side converts to are looked up on the new side too,
+	# which may no longer reach their packages.
+	local pool
+	pool="$(awk '$1 == "pool" { print substr($2, 2) }' <<<"$old" | while read -r hex; do
+		printf '%b\n' "$(sed 's/../\\x&/g' <<<"$hex")"
+	done)"
+	if ! new="$(cd "$2" && API_COMPAT_POOL="$pool" "$tmp/tools/typelist$exe" "$3")"; then
 		echo "cannot list the types of $3 in $2" >&2
 		return 1
 	fi
