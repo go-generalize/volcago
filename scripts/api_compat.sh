@@ -2062,16 +2062,18 @@ assemble_requirements() {
 	raise_requirements "$source" exact
 	# A module whose packages the fixtures import must be required explicitly, even when the graph
 	# of SOURCE has it only through another module: at the version that SOURCE selects, or at the
-	# version of the fixtures when SOURCE does not have it. Its checksums at that version are added.
-	local selected sums
+	# version of the fixtures when SOURCE does not have it.
+	local selected
 	while read -r path version; do
 		[ -n "$path" ] || continue
 		selected="$(awk -v p="$path" '$1 == p { print $2 }' <<<"$reference")"
-		version="${selected:-$version}"
-		go mod edit -require="$path@$version"
-		sums="$(GOFLAGS=-mod=mod go mod download -json "$path@$version")" || exit 1
-		sed -n 's/^\t"Sum": "\(.*\)",\{0,1\}$/\1/p' <<<"$sums" | sed "s|^|$path $version |" >>go.sum
-		sed -n 's/^\t"GoModSum": "\(.*\)",\{0,1\}$/\1/p' <<<"$sums" | sed "s|^|$path $version/go.mod |" >>go.sum
+		go mod edit -require="$path@${selected:-$version}"
+	done <<<"$used"
+	# go mod download of a module path adds the checksums of the module that the build list uses,
+	# a replacement included, to go.sum.
+	while read -r path version; do
+		[ -n "$path" ] || continue
+		GOFLAGS=-mod=mod go mod download "$path" || exit 1
 	done <<<"$used"
 	# The go.mod is completed with the versions that the graph selects, which looks up no import;
 	# check_graph then names each version that differs from SOURCE or the fixtures.
@@ -2128,8 +2130,6 @@ generate() {
 			remove_generated
 		)
 	done
-	for m in "${modules[@]}"; do
-		# Every volcago directive must run, or a case would drop out silently. grep exits with 1 when
 	# The graph is assembled from the handwritten files only, once the generated files of both
 	# modules are gone: committed output imports what the templates of its own release emit.
 	if [ -n "$source" ]; then
@@ -2142,6 +2142,8 @@ generate() {
 			)
 		done
 	fi
+	for m in "${modules[@]}"; do
+		# Every volcago directive must run, or a case would drop out silently. grep exits with 1 when
 		# nothing matches.
 		want="$(cd "$dir/$m" && { grep -rE --include='*.go' '^//go:generate[[:space:]].*volcago' . || [ "$?" -eq 1 ]; } | wc -l)"
 		if [ "$want" -eq 0 ]; then
