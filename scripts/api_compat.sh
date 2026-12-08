@@ -3062,13 +3062,14 @@ package_dirs() {
 }
 
 # root_packages DIR... prints the import path and the name of the package in each DIR, a directory of
-# package_dirs in the current directory, for the platform of the environment.
+# package_dirs in the current directory, for the platform of the environment. It compiles them, so
+# that a package with an error fails it, one that no other check builds included.
 root_packages() {
 	local listed
 	if [ "$#" -eq 0 ]; then
 		return 0
 	fi
-	listed="$(go list -e -f '{{if .Error}}!{{printf "%q" .Error.Err}}{{else}}{{.ImportPath}} {{.Name}}{{end}}' "$@")" || return 1
+	listed="$(go list -e -export -f '{{if .Error}}!{{printf "%q" .Error.Err}}{{else}}{{.ImportPath}} {{.Name}}{{end}}' "$@")" || return 1
 	# A package that the build constraints of this platform exclude has none here; any other error
 	# stops the comparison.
 	printf '%s\n' "$listed" | awk '
@@ -3095,13 +3096,37 @@ root_constraints() {
 	fi
 }
 
+# The API can differ by platform and by cgo, through build constraints. These are the platforms that
+# the release builds the CLI for, the defaults of GoReleaser. Library users can build with cgo on or
+# off; the root module has no cgo code, so no C compiler is needed to load it.
+root_platforms=({linux/386,linux/amd64,linux/arm64,windows/386,windows/amd64,windows/arm64,darwin/amd64,darwin/arm64}/{0,1})
+
+# list_current_root lists the packages of the candidate root module in DIR, the files of its zip
+# file, for each of root_platforms into DIR.PLATFORM.pkgs, compiling each, so that a package that does
+# not build fails the check even without a release to compare it with.
+list_current_root() {
+	local list d dirs=() platform target
+	list="$(cd "$1" && package_dirs)" || exit 1
+	while IFS= read -r d; do
+		[ -z "$d" ] || dirs+=("$d")
+	done <<<"$list"
+	for platform in "${root_platforms[@]}"; do
+		target="${platform%/*}"
+		export GOOS="${target%/*}" GOARCH="${target#*/}" CGO_ENABLED="${platform##*/}"
+		if ! (cd "$1" && root_packages ${dirs[@]+"${dirs[@]}"}) >"$1.${platform//\//-}.pkgs"; then
+			echo "The root module $candidate does not build for $target with cgo ${platform##*/}" >&2
+			exit 1
+		fi
+	done
+	restore_platform
+}
+
 # compare_root VERSION compares the API of the root module with that of the tag VERSION: its path,
 # the names of its packages, which apidiff ignores, and the rest with apidiff. Packages under
 # internal cannot be imported by other modules.
 compare_root() {
 	local version="$1" dir="$tmp/root-$1" current="$tmp/root-current" released_pkgs current_pkgs \
-		report names diff platform pkg pkgname export_file target released_dirs=() current_dirs=() d \
-		list
+		report names diff platform pkg pkgname export_file target released_dirs=() d list
 	# Both sides as other modules get them: the files of the module zip files, which leave out
 	# symbolic links, the packages under vendor directories and nested modules.
 	mkdir "$dir.src"
@@ -3121,19 +3146,12 @@ compare_root() {
 	while IFS= read -r d; do
 		[ -z "$d" ] || released_dirs+=("$d")
 	done <<<"$list"
-	list="$(cd "$current" && package_dirs)" || exit 1
-	while IFS= read -r d; do
-		[ -z "$d" ] || current_dirs+=("$d")
-	done <<<"$list"
 	report=""
-	# The API can differ by platform and by cgo, through build constraints. These are the platforms
-	# that the release builds the CLI for, the defaults of GoReleaser. Library users can build with
-	# cgo on or off; the root module has no cgo code, so no C compiler is needed to load it.
-	for platform in {linux/386,linux/amd64,linux/arm64,windows/386,windows/amd64,windows/arm64,darwin/amd64,darwin/arm64}/{0,1}; do
+	for platform in "${root_platforms[@]}"; do
 		target="${platform%/*}"
 		export GOOS="${target%/*}" GOARCH="${target#*/}" CGO_ENABLED="${platform##*/}"
 		released_pkgs="$(cd "$dir" && root_packages ${released_dirs[@]+"${released_dirs[@]}"})" || exit 1
-		current_pkgs="$(cd "$current" && root_packages ${current_dirs[@]+"${current_dirs[@]}"})" || exit 1
+		current_pkgs="$(cat "$current.${platform//\//-}.pkgs")"
 		names="$(awk 'NR == FNR { name[$1] = $2; next }
 			$1 !~ /(^|\/)internal(\/|$)/ && ($1 in name) && name[$1] != $2 {
 				print "- package " $1 ": name changed from " name[$1] " to " $2
@@ -3256,6 +3274,7 @@ if [ "${API_COMPAT_ROOT:-1}" != 0 ]; then
 	if ! root_constraints "$tmp/root-current" "$candidate"; then
 		status=1
 	fi
+	list_current_root "$tmp/root-current"
 fi
 usable=()
 for v in ${releases[@]+"${releases[@]}"}; do
