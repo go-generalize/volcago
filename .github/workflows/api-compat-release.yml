@@ -39,6 +39,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # The Go that setup-go installs, never a newer one that a go.mod would select: an oldstable job
+  # must fail when a module needs a newer Go than oldstable.
+  GOTOOLCHAIN: local
+
 jobs:
   build:
     runs-on: ubuntu-latest
