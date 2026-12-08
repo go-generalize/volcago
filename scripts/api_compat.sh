@@ -3071,11 +3071,12 @@ root_packages() {
 	fi
 	# The go command leaves a package whose dependency fails without an error of its own, and without
 	# export data, which it did not compile.
-	listed="$(go list -e -export -f '{{if .Error}}!{{printf "%q" .Error.Err}}{{else if .DepsErrors}}!{{printf "%q" (index .DepsErrors 0).Err}}{{else if not .Export}}!{{printf "%q" .ImportPath}} not compiled{{else}}{{.ImportPath}} {{.Name}}{{end}}' "$@")" || return 1
+	listed="$(go list -e -export -f '{{if .Error}}!{{printf "%q" .Error.Err}}{{else if .DepsErrors}}?{{printf "%q" (index .DepsErrors 0).Err}}{{else if not .Export}}?{{printf "%q" .ImportPath}} not compiled{{else}}{{.ImportPath}} {{.Name}}{{end}}' "$@")" || return 1
 	# A package that the build constraints of this platform exclude has none here; any other error
-	# stops the comparison.
+	# stops the comparison, as does an error of a dependency, which can be an exclusion too.
 	printf '%s\n' "$listed" | awk '
 		/^!/ { if ($0 !~ /build constraints exclude all Go files in /) { print "cannot load a package of the root module: " substr($0, 2) > "/dev/stderr"; bad = 1 }; next }
+		/^\?/ { print "cannot build a package of the root module: " substr($0, 2) > "/dev/stderr"; bad = 1; next }
 		{ print }
 		END { exit bad }'
 }
