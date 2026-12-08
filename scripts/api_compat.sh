@@ -935,8 +935,9 @@ func main() {
 				if satisfies(t.typ, i.typ) {
 					fmt.Printf("valueimplements %s %s\n", t.name, i.name)
 				}
-				// Each unexported method of the interface that the type has, with the same signature:
-				// callers can embed the type and add the other methods to implement the interface.
+				// Each unexported method of the interface that the type has, with the same signature, and
+				// the depth it is promoted from: callers can embed the type, next to others too, and add
+				// the other methods to implement the interface.
 				it, ok := i.typ.Underlying().(*types.Interface)
 				if !ok {
 					continue
@@ -952,7 +953,7 @@ func main() {
 					}{{"provides", types.NewPointer(t.typ)}, {"valueprovides", t.typ}} {
 						sel := types.NewMethodSet(v.typ).Lookup(m.Pkg(), m.Name())
 						if sel != nil && types.Identical(sel.Obj().Type(), m.Type()) {
-							fmt.Printf("%s %s %s %s\n", v.kind, t.name, i.name, m.Id())
+							fmt.Printf("%s %s %s %s depth:%d\n", v.kind, t.name, i.name, m.Id(), len(sel.Index())-1)
 						}
 					}
 				}
@@ -1829,7 +1830,7 @@ func emitMethods(name string, ptr, base types.Type, listed func(types.Object) bo
 	ms := types.NewMethodSet(ptr)
 	for i := range ms.Len() {
 		if m := ms.At(i).Obj(); listed(m) {
-			fmt.Printf("func %s.%s %x\n", name, m.Id(), canon(ms.At(i).Type()))
+			fmt.Printf("func %s.%s %x depth:%d\n", name, m.Id(), canon(ms.At(i).Type()), len(ms.At(i).Index())-1)
 		}
 	}
 	ms = types.NewMethodSet(base)
@@ -2335,6 +2336,7 @@ doc_changes() {
 				under[$2] = $7
 			} else if ($1 == "func") {
 				sig[$2] = $3
+				mdepth[$2] = $4
 			} else if ($1 == "var") {
 				vtype[$2] = $3
 			} else if ($1 == "const") {
@@ -2387,6 +2389,11 @@ doc_changes() {
 		$1 == "func" && ($2 in sig) && sig[$2] != $3 {
 			print "- " p "." $2 ": signature changed"
 		}
+		# A method promoted from another depth can become ambiguous, or hide another, where callers
+		# embed the type next to others.
+		$1 == "func" && ($2 in sig) && mdepth[$2] != $4 {
+			print "- " p "." $2 ": promoted from another depth"
+		}
 		$1 == "var" && ($2 in vtype) && vtype[$2] != $3 {
 			print "- " p "." $2 ": type changed"
 		}
@@ -2425,7 +2432,7 @@ doc_changes() {
 					if (f[1] == "converts") {
 						print "- " p "." f[2] ": a value of it no longer converts to " p "." f[3] (f[4] == "" ? "" : " with the same type arguments")
 					} else if (f[1] == "provides" || f[1] == "valueprovides") {
-						print "- " p "." f[2] ": " (f[1] == "provides" ? "a pointer to it" : "a value of it") " no longer has the method " f[4] " of " p "." f[3]
+						print "- " p "." f[2] ": " (f[1] == "provides" ? "a pointer to it" : "a value of it") " no longer has the method " f[4] " of " p "." f[3] " at " f[5]
 					} else if (f[1] == "assigns") {
 						print "- " p "." f[2] ": a value of it is no longer assignable to " p "." f[3]
 					} else {
