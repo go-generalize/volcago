@@ -1879,6 +1879,7 @@ import (
 	"go/build/constraint"
 	"go/parser"
 	"go/token"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -1947,13 +1948,31 @@ func run(dir, path, version, src string) error {
 // tree leaves out what a module zip file does not hold, as symbolic links, the packages under vendor
 // directories and nested modules, and fails where the zip file cannot be made.
 func tree(dir, path, version, src string) error {
+	// The go command makes the zip file of a revision from the files of its Git archive with
+	// zip.Create, which keeps the directories of other version control systems that CreateFromDir
+	// leaves out; it skips symbolic links.
+	var files []zip.File
+	err := filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return err
+		}
+		rel, err := filepath.Rel(src, p)
+		if err != nil {
+			return err
+		}
+		files = append(files, srcFile{filepath.ToSlash(rel), p})
+		return nil
+	})
+	if err != nil {
+		return err
+	}
 	f, err := os.CreateTemp("", "module-*.zip")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(f.Name())
 	mv := module.Version{Path: path, Version: version}
-	if err := zip.CreateFromDir(f, mv, src); err != nil {
+	if err := zip.Create(f, mv, files); err != nil {
 		f.Close()
 		return err
 	}
@@ -1962,6 +1981,13 @@ func tree(dir, path, version, src string) error {
 	}
 	return zip.Unzip(dir, mv, f.Name())
 }
+
+// srcFile is a file of a tree for zip.Create.
+type srcFile struct{ path, file string }
+
+func (f srcFile) Path() string                 { return f.path }
+func (f srcFile) Lstat() (os.FileInfo, error)  { return os.Lstat(f.file) }
+func (f srcFile) Open() (io.ReadCloser, error) { return os.Open(f.file) }
 
 // constraints reads the build constraints above the package clause of each file, both forms.
 // Directories of nested modules are skipped, as are the files that the go command ignores. The tree
@@ -2004,9 +2030,6 @@ func constraints(dir string, tags []string) error {
 		if d.IsDir() {
 			if path == dir {
 				return nil
-			}
-			if name == ".git" || name == ".hg" || name == ".svn" || name == ".bzr" {
-				return filepath.SkipDir
 			}
 			if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
 				return filepath.SkipDir
@@ -3023,8 +3046,7 @@ compare() {
 # starting with _ or . and those that an ignore directive of go.mod lists.
 package_dirs() {
 	local f d p files
-	files="$(find . \( -name .git -o -name .hg -o -name .svn -o -name .bzr \) -prune -o \
-		-name '*.go' -not -name '*_test.go' -not -name '_*' -not -name '.*' -print)" || return 1
+	files="$(find . -name '*.go' -not -name '*_test.go' -not -name '_*' -not -name '.*' -print)" || return 1
 	while IFS= read -r f; do
 		[ -n "$f" ] || continue
 		d="${f%/*}"
