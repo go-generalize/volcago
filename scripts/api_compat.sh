@@ -2051,8 +2051,14 @@ func constraints(dir string, tags []string) error {
 				lines = append(lines, line)
 			}
 		}
-		// The suffixes that go/build reads as constraints, after the first element of the name.
-		if l := strings.Split(strings.TrimSuffix(name, ext), "_")[1:]; len(l) > 0 {
+		// The suffixes that go/build reads as constraints: in the name up to its first dot, after its
+		// first element, and before a last element test.
+		base, _, _ := strings.Cut(name, ".")
+		l := strings.Split(base, "_")[1:]
+		if n := len(l); n > 0 && l[n-1] == "test" {
+			l = l[:n-1]
+		}
+		if len(l) > 0 {
 			n := len(l)
 			if knownOS[l[n-1]] || knownArch[l[n-1]] {
 				fmt.Printf("%s: suffix %s\n", filepath.ToSlash(rel), l[n-1])
