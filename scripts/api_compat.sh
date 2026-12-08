@@ -2035,20 +2035,24 @@ func constraints(dir string, tags []string) error {
 				}
 			}
 		} else if ext != ".syso" {
-			// The comment lines at the top, as go/build reads them in a file of another language.
+			// The line comments at the top, as go/build reads them in a file of another language: after
+			// a byte order mark, and between block comments.
 			data, err := os.ReadFile(path)
 			if err != nil {
 				return err
 			}
-			for _, line := range strings.Split(string(data), "\n") {
-				line = strings.TrimSpace(line)
-				if line == "" {
-					continue
-				}
-				if !strings.HasPrefix(line, "//") {
+			text := strings.TrimPrefix(string(data), "\ufeff")
+			for {
+				text = strings.TrimLeft(text, " \t\r\n")
+				if strings.HasPrefix(text, "//") {
+					var line string
+					line, text, _ = strings.Cut(text, "\n")
+					lines = append(lines, strings.TrimSpace(line))
+				} else if _, rest, found := strings.Cut(strings.TrimPrefix(text, "/*"), "*/"); strings.HasPrefix(text, "/*") && found {
+					text = rest
+				} else {
 					break
 				}
-				lines = append(lines, line)
 			}
 		}
 		// The suffixes that go/build reads as constraints: in the name up to its first dot, after its
