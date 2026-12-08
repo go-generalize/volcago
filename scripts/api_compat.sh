@@ -958,7 +958,21 @@ func main() {
 						sel := types.NewMethodSet(v.typ).Lookup(m.Pkg(), m.Name())
 						if sel != nil {
 							fmt.Printf("%s %s %s %s depth:%d match:%t\n", v.kind, t.name, i.name, m.Id(), len(sel.Index())-1, types.Identical(sel.Obj().Type(), m.Type()))
+							continue
 						}
+						// No method of the method set, but a selector of the name: several at the same
+						// depth, a field, or a method of the pointer only, which hides those deeper too.
+						obj, index, _ := types.LookupFieldOrMethod(v.typ, false, m.Pkg(), m.Name())
+						if index == nil {
+							continue
+						}
+						what := "pointer"
+						if obj == nil {
+							what = "ambiguous"
+						} else if _, ok := obj.(*types.Var); ok {
+							what = "field"
+						}
+						fmt.Printf("%s %s %s %s depth:%d match:%s\n", v.kind, t.name, i.name, m.Id(), len(index)-1, what)
 					}
 				}
 			}
@@ -2456,7 +2470,7 @@ doc_changes() {
 					if (f[1] == "converts") {
 						print "- " p "." f[2] ": a value of it no longer converts to " p "." f[3] (f[4] == "" ? "" : " with the same type arguments")
 					} else if (f[1] == "provides" || f[1] == "valueprovides") {
-						print "- " p "." f[2] ": " (f[1] == "provides" ? "a pointer to it" : "a value of it") " no longer has the method " f[4] " of " p "." f[3] " at " f[5] (f[6] == "match:true" ? "" : " with another signature")
+						print "- " p "." f[2] ": " (f[1] == "provides" ? "a pointer to it" : "a value of it") " no longer has the method " f[4] " of " p "." f[3] " at " f[5] (f[6] == "match:true" ? "" : f[6] == "match:false" ? " with another signature" : " (" substr(f[6], 7) ")")
 					} else if (f[1] == "assigns") {
 						print "- " p "." f[2] ": a value of it is no longer assignable to " p "." f[3]
 					} else {
