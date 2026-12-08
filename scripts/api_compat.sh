@@ -3069,7 +3069,9 @@ root_packages() {
 	if [ "$#" -eq 0 ]; then
 		return 0
 	fi
-	listed="$(go list -e -export -f '{{if .Error}}!{{printf "%q" .Error.Err}}{{else}}{{.ImportPath}} {{.Name}}{{end}}' "$@")" || return 1
+	# The go command leaves a package whose dependency fails without an error of its own, and without
+	# export data, which it did not compile.
+	listed="$(go list -e -export -f '{{if .Error}}!{{printf "%q" .Error.Err}}{{else if .DepsErrors}}!{{printf "%q" (index .DepsErrors 0).Err}}{{else if not .Export}}!{{printf "%q" .ImportPath}} not compiled{{else}}{{.ImportPath}} {{.Name}}{{end}}' "$@")" || return 1
 	# A package that the build constraints of this platform exclude has none here; any other error
 	# stops the comparison.
 	printf '%s\n' "$listed" | awk '
