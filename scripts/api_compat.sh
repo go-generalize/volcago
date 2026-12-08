@@ -865,7 +865,7 @@ func main() {
 			}
 		}
 		// Whether the struct literals can be compared, for the type arguments of those that hold type
-		// parameters.
+		// parameters, and the types they convert to.
 		literals := make([]string, 0, len(r.literals))
 		for key := range r.literals {
 			literals = append(literals, key)
@@ -875,6 +875,18 @@ func main() {
 			name := fmt.Sprintf("@%x", key)
 			fmt.Printf("local %s\n", name)
 			emitComparability(name, r.literals[key])
+			// Callers convert and assign a value of one to the defined types with the same underlying
+			// type, which a field added to one of them breaks.
+			known := hasTypeParam(r.literals[key])
+			for _, t := range concrete {
+				if types.Identical(t.typ, r.literals[key]) {
+					known = true
+					break
+				}
+			}
+			if !known {
+				concrete = append(concrete, sealedIface{name, r.literals[key]})
+			}
 		}
 		// The types of other packages that the API reaches, listed below under their encoded names: a
 		// type of a dependency can stop satisfying an interface of it that callers can name.
