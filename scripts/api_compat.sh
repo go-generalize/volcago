@@ -952,7 +952,7 @@ func main() {
 					}{{"provides", types.NewPointer(t.typ)}, {"valueprovides", t.typ}} {
 						sel := types.NewMethodSet(v.typ).Lookup(m.Pkg(), m.Name())
 						if sel != nil && types.Identical(sel.Obj().Type(), m.Type()) {
-							fmt.Printf("%s %s %s %s\n", v.kind, t.name, i.name, m.Name())
+							fmt.Printf("%s %s %s %s\n", v.kind, t.name, i.name, m.Id())
 						}
 					}
 				}
