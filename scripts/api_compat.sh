@@ -849,8 +849,9 @@ func main() {
 			emitMethods(name, types.NewPointer(r.embeds[key]), r.embeds[key], func(m types.Object) bool {
 				return m.Exported() || (m.Pkg() != nil && m.Pkg() != pkg.Types)
 			})
-			// A promoted method, an unexported one too, lets it satisfy a sealed interface.
-			known := false
+			// A promoted method, an unexported one too, lets it satisfy a sealed interface; the check
+			// leaves out the types that hold type parameters.
+			known := hasTypeParam(r.embeds[key])
 			for _, t := range concrete {
 				if types.Identical(t.typ, r.embeds[key]) {
 					known = true
@@ -1568,8 +1569,9 @@ type reach struct {
 	// The struct literals with an unexported field, by their text: callers cannot write them, but
 	// assign their values to types with the same underlying type.
 	structs map[string]*types.Struct
-	// The struct literals with an embedded field, by their text: a field that callers select on a
-	// value of one is promoted from a type that can change, which can hide it or make it ambiguous.
+	// The struct literals with an embedded field, by their text, those that hold type parameters too,
+	// as the result of a generic function: a field or a method that callers select on a value of one
+	// is promoted from a type that can change, which can hide it or make it ambiguous.
 	embeds map[string]*types.Struct
 	// The public packages other than pkg whose unexported fields the structs that it reaches have, by
 	// path: their types convert to those structs.
@@ -1688,7 +1690,7 @@ func (r *reach) visit(t types.Type) {
 			}
 		}
 		for i := range u.NumFields() {
-			if u.Field(i).Anonymous() && !hasTypeParam(u) {
+			if u.Field(i).Anonymous() {
 				r.embeds[expand(u)] = u
 				break
 			}
