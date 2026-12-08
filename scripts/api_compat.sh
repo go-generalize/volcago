@@ -3400,6 +3400,14 @@ for m in "${modules[@]}"; do
 		echo "volcago $candidate generates the fixtures of HEAD in $m differently from a development build" >&2
 		exit 1
 	fi
+	# Every fixture of HEAD, those that later releases compare with included, even without a release
+	# to compare with now: one under a constraint that the comparisons do not cover would block them.
+	untested="$("$tmp/tools/modproxy$exe" -constraints "$tmp/HEAD-all/current/$m" cgo)" || exit 1
+	if [ -n "$untested" ]; then
+		echo "The fixtures of HEAD in $m have build constraints that the comparison does not cover:"
+		printf '%s\n' "$untested" | sed 's/^/- /'
+		status=1
+	fi
 	(
 		cd "$tmp/HEAD-all/current/$m"
 		if [ -n "$(find . -name '*.go' -print -quit)" ]; then
