@@ -2770,15 +2770,17 @@ compare() {
 
 # root_packages prints the import path and the name of each package of the module in the current
 # directory: those of ./..., and those that ./... leaves out but other modules import by path, in
-# directories named testdata or starting with _, outside nested modules and vendor directories.
+# directories named testdata or starting with _ or ., outside nested modules, vendor directories and
+# the metadata of version control systems.
 root_packages() {
 	local f d p dirs=()
 	go list -f '{{.ImportPath}} {{.Name}}' ./... || return 1
 	while IFS= read -r d; do
 		dirs+=("$d")
-	done < <(find . -name '*.go' -not -name '*_test.go' -print | while IFS= read -r f; do
+	done < <(find . \( -name .git -o -name .hg -o -name .svn -o -name .bzr \) -prune -o \
+		-name '*.go' -not -name '*_test.go' -print | while IFS= read -r f; do
 		d="$(dirname -- "$f")"
-		if ! [[ "$d/" =~ /(testdata|_[^/]*)/ ]] || [[ "$d/" =~ /(vendor|\.[^/]+)/ ]]; then
+		if ! [[ "$d/" =~ /(testdata|[_.][^/]*)/ ]] || [[ "$d/" =~ /vendor/ ]]; then
 			continue
 		fi
 		p="$d"
