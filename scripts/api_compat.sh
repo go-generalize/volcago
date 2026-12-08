@@ -849,6 +849,17 @@ func main() {
 			emitMethods(name, types.NewPointer(r.embeds[key]), r.embeds[key], func(m types.Object) bool {
 				return m.Exported() || (m.Pkg() != nil && m.Pkg() != pkg.Types)
 			})
+			// A promoted method, an unexported one too, lets it satisfy a sealed interface.
+			known := false
+			for _, t := range concrete {
+				if types.Identical(t.typ, r.embeds[key]) {
+					known = true
+					break
+				}
+			}
+			if !known {
+				concrete = append(concrete, sealedIface{name, r.embeds[key]})
+			}
 		}
 		// The types of other packages that the API reaches, listed below under their encoded names: a
 		// type of a dependency can stop satisfying an interface of it that callers can name.
