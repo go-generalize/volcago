@@ -94,7 +94,8 @@ complete() {
 # before it writes anything.
 releases="$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.tag_name == \"$tag\") |
 	\"\\(.id) \\(.draft) \\(if .name == \"$retired\" then \"deleting\" elif .name == \"$marked\" then \"publishing\"
-	elif .name == \"$releasing\" then \"releasing\" elif (.name // \"\" | startswith(\"$tag (releasing \")) then \"sent\" else \"other\" end)\"")"
+	elif .name == \"$releasing\" then \"releasing\" elif (.name // \"\" | startswith(\"$tag (releasing \")) then \"sent\"
+	elif .name == \"$staging\" or (.name // \"\" | startswith(\"$tag (publishing \")) then \"owned\" else \"other\" end)\"")"
 published="$(awk '$2 == "false" { print $1 }' <<<"$releases")"
 if [ "$(printf '%s' "$published" | grep -c .)" -gt 1 ]; then
 	echo "There are several published releases of $tag" >&2
@@ -125,6 +126,16 @@ fi
 # run, the first if there are several; every other draft is retired: renamed, which keeps any later
 # run from publishing it, then deleted, and the release is staged on a new draft when none is
 # resumed. No asset is ever deleted from a draft.
+#
+# A draft of the tag under any other name was not created by this workflow: its notes and assets may
+# have been prepared by hand, so the script stops before it changes any draft, for a maintainer to
+# move what it holds and delete it.
+foreign="$(awk '$2 == "true" && $3 == "other" { print $1 }' <<<"$releases")"
+if [ -n "$foreign" ]; then
+	echo "Drafts of $tag that this workflow did not create: $(paste -sd ' ' - <<<"$foreign")" >&2
+	echo "Move what they hold and delete them, then rerun the failed jobs of this run" >&2
+	exit 1
+fi
 id=
 others=()
 while read -r d _ state; do
