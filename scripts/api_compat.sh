@@ -1819,7 +1819,9 @@ func emitType(name string, obj *types.TypeName, pkg *types.Package) {
 }
 GO
 	# modproxy DIR PATH VERSION SRC writes the module PATH at VERSION, made of the directory SRC,
-	# into DIR as a module proxy of files. golang.org/x/mod comes with x/exp too.
+	# into DIR as a module proxy of files. modproxy -tree DIR PATH VERSION SRC writes the files of
+	# that module into DIR as the go command extracts them from its zip file. golang.org/x/mod
+	# comes with x/exp too.
 	mkdir modproxy
 	cat >modproxy/main.go <<'GO'
 package main
@@ -1836,7 +1838,13 @@ import (
 )
 
 func main() {
-	if err := run(os.Args[1], os.Args[2], os.Args[3], os.Args[4]); err != nil {
+	var err error
+	if os.Args[1] == "-tree" {
+		err = tree(os.Args[2], os.Args[3], os.Args[4], os.Args[5])
+	} else {
+		err = run(os.Args[1], os.Args[2], os.Args[3], os.Args[4])
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
@@ -1877,6 +1885,25 @@ func run(dir, path, version, src string) error {
 		return err
 	}
 	return f.Close()
+}
+
+// tree leaves out what a module zip file does not hold, as symbolic links, vendor directories and
+// nested modules, and fails where the zip file cannot be made.
+func tree(dir, path, version, src string) error {
+	f, err := os.CreateTemp("", "module-*.zip")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	mv := module.Version{Path: path, Version: version}
+	if err := zip.CreateFromDir(f, mv, src); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return zip.Unzip(dir, mv, f.Name())
 }
 GO
 	GOFLAGS=-mod=mod go get "golang.org/x/exp@$apidiff_version"
@@ -2810,12 +2837,18 @@ root_packages() {
 # the names of its packages, which apidiff ignores, and the rest with apidiff. Packages under
 # internal cannot be imported by other modules.
 compare_root() {
-	local version="$1" dir="$tmp/root-$1" released_pkgs current_pkgs report names diff platform pkg \
-		pkgname export_file target
-	mkdir "$dir"
-	module_source "refs/tags/$version" "$dir"
-	if [ "$(cd "$dir" && go list -m)" != "$(go list -m)" ]; then
-		echo "The path of the root module changed since $version: $(cd "$dir" && go list -m) to $(go list -m)"
+	local version="$1" dir="$tmp/root-$1" current="$tmp/root-current" released_pkgs current_pkgs \
+		report names diff platform pkg pkgname export_file target
+	# Both sides as other modules get them: the files of the module zip files, which leave out
+	# symbolic links, vendor directories and nested modules.
+	mkdir "$dir.src"
+	module_source "refs/tags/$version" "$dir.src"
+	"$tmp/tools/modproxy$exe" -tree "$dir" "$root_modpath" "$version" "$dir.src" || exit 1
+	if [ ! -d "$current" ]; then
+		"$tmp/tools/modproxy$exe" -tree "$current" "$root_modpath" "$candidate" "$tmp/src" || exit 1
+	fi
+	if [ "$(cd "$dir" && go list -m)" != "$root_modpath" ]; then
+		echo "The path of the root module changed since $version: $(cd "$dir" && go list -m) to $root_modpath"
 		status=1
 		return
 	fi
@@ -2827,7 +2860,7 @@ compare_root() {
 		target="${platform%/*}"
 		export GOOS="${target%/*}" GOARCH="${target#*/}" CGO_ENABLED="${platform##*/}"
 		released_pkgs="$(cd "$dir" && root_packages)" || exit 1
-		current_pkgs="$(root_packages)" || exit 1
+		current_pkgs="$(cd "$current" && root_packages)" || exit 1
 		names="$(awk 'NR == FNR { name[$1] = $2; next }
 			$1 !~ /(^|\/)internal(\/|$)/ && ($1 in name) && name[$1] != $2 {
 				print "- package " $1 ": name changed from " name[$1] " to " $2
@@ -2844,8 +2877,8 @@ compare_root() {
 			fi
 			export_file="$tmp/root-$version-${platform//\//-}-$(printf '%s' "$pkg" | tr / _).export"
 			(cd "$dir" && "$tmp/tools/apidiff$exe" -w "$export_file" "$pkg")
-			diff="$diff"$'\n'"$(apidiff_breaking "$export_file" "$pkg" | sed "s|^- |- $pkg.|")"
-			diff="$diff"$'\n'"$(doc_changes "$dir" . "$pkg")"
+			diff="$diff"$'\n'"$(cd "$current" && apidiff_breaking "$export_file" "$pkg" | sed "s|^- |- $pkg.|")"
+			diff="$diff"$'\n'"$(doc_changes "$dir" "$current" "$pkg")"
 		done < <(printf '%s\n' "$released_pkgs")
 		restore_platform
 		report="$(printf '%s\n%s\n%s' "$report" "$names" "$diff" | sed '/^$/d')"
