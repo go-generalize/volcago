@@ -3060,7 +3060,9 @@ install_cli() {
 	# The proxy serves the module as it is, while Go resolves a tag of a repository: for a module
 	# path with a major version suffix, it refuses a revision with a nested module of that major,
 	# which it would take for the module instead.
-	if [[ "$root_modpath" =~ /(v[0-9]+)$ ]] && [ -f "$src/${BASH_REMATCH[1]}/go.mod" ]; then
+	# A symbolic link there, even a dangling one, which the zip file leaves out, is read as the
+	# go.mod of the revision by the go command, which takes it from Git.
+	if [[ "$root_modpath" =~ /(v[0-9]+)$ ]] && { [ -e "$src/${BASH_REMATCH[1]}/go.mod" ] || [ -L "$src/${BASH_REMATCH[1]}/go.mod" ]; }; then
 		echo "$src/${BASH_REMATCH[1]}/go.mod would stand for $root_modpath at $version; remove it" >&2
 		return 1
 	fi
