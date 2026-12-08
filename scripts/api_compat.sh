@@ -2159,6 +2159,33 @@ func constraints(dir string, tags []string) error {
 				fmt.Printf("%s: suffix %s\n", filepath.ToSlash(rel), l[n-2])
 			}
 		}
+		// The conditions of the #cgo directives of a preamble, which go/build evaluates with the same
+		// tags: space-separated alternatives of comma-separated terms. Any such line of a Go file is
+		// read, in or out of a preamble.
+		if ext == ".go" {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			for _, line := range strings.Split(string(data), "\n") {
+				line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "//"))
+				if !strings.HasPrefix(line, "#cgo ") && !strings.HasPrefix(line, "#cgo\t") {
+					continue
+				}
+				head, _, _ := strings.Cut(line, ":")
+				fields := strings.Fields(head)
+				if len(fields) < 3 {
+					continue
+				}
+				for _, cond := range fields[1 : len(fields)-1] {
+					for _, term := range strings.Split(cond, ",") {
+						if tag := strings.TrimPrefix(term, "!"); !ok(tag) {
+							fmt.Printf("%s: #cgo %s\n", filepath.ToSlash(rel), tag)
+						}
+					}
+				}
+			}
+		}
 		for _, line := range lines {
 			if !constraint.IsGoBuild(line) && !constraint.IsPlusBuild(line) {
 				continue
