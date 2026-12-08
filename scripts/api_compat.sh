@@ -833,8 +833,8 @@ func main() {
 			fmt.Printf("local %s\n", name)
 			concrete = append(concrete, sealedIface{name, r.structs[key]})
 		}
-		// The fields that selectors reach on the struct literals with an embedded field, named by their
-		// encoded text.
+		// The fields that selectors reach on the struct literals with an embedded field, and the methods
+		// promoted to them, named by their encoded text.
 		embeds := make([]string, 0, len(r.embeds))
 		for key := range r.embeds {
 			embeds = append(embeds, key)
@@ -846,6 +846,9 @@ func main() {
 			for _, f := range selectable(r.embeds[key], pkg.Types) {
 				fmt.Printf("selector %s %s type:%x indirect:%t\n", name, f.Name(), canon(f.Type()), f.indirect)
 			}
+			emitMethods(name, types.NewPointer(r.embeds[key]), r.embeds[key], func(m types.Object) bool {
+				return m.Exported() || (m.Pkg() != nil && m.Pkg() != pkg.Types)
+			})
 		}
 		// The types of other packages that the API reaches, listed below under their encoded names: a
 		// type of a dependency can stop satisfying an interface of it that callers can name.
@@ -1722,6 +1725,24 @@ func (r *reach) visitMethods(it *types.Interface) {
 }
 
 // emitType prints the records of the type obj under name.
+// emitMethods prints the methods of the method set of ptr, a pointer to base or base itself, that
+// listed accepts, and which of them the method set of base, a value, holds: one whose receiver
+// becomes a pointer leaves it.
+func emitMethods(name string, ptr, base types.Type, listed func(types.Object) bool) {
+	ms := types.NewMethodSet(ptr)
+	for i := range ms.Len() {
+		if m := ms.At(i).Obj(); listed(m) {
+			fmt.Printf("func %s.%s %x\n", name, m.Id(), canon(ms.At(i).Type()))
+		}
+	}
+	ms = types.NewMethodSet(base)
+	for i := range ms.Len() {
+		if m := ms.At(i).Obj(); listed(m) {
+			fmt.Printf("valuemethod %s.%s\n", name, m.Id())
+		}
+	}
+}
+
 func emitType(name string, obj *types.TypeName, pkg *types.Package) {
 	// The method set of a pointer to the type holds every method that callers can reach,
 	// promoted ones included; through an alias, those of the type it stands for, which can be
@@ -1740,20 +1761,7 @@ func emitType(name string, obj *types.TypeName, pkg *types.Package) {
 		listed := func(m types.Object) bool {
 			return m.Exported() || (m.Pkg() != nil && m.Pkg() != pkg && !(external && m.Pkg() == obj.Pkg()))
 		}
-		ms := types.NewMethodSet(ptr)
-		for i := range ms.Len() {
-			if m := ms.At(i).Obj(); listed(m) {
-				fmt.Printf("func %s.%s %x\n", name, m.Id(), canon(ms.At(i).Type()))
-			}
-		}
-		// The method set of a value of the type, which loses a method whose receiver
-		// becomes a pointer.
-		ms = types.NewMethodSet(base)
-		for i := range ms.Len() {
-			if m := ms.At(i).Obj(); listed(m) {
-				fmt.Printf("valuemethod %s.%s\n", name, m.Id())
-			}
-		}
+		emitMethods(name, ptr, base, listed)
 	}
 	kind := "defined"
 	if obj.IsAlias() {
