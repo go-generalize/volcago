@@ -2944,37 +2944,42 @@ root_packages() {
 		END { exit bad }'
 }
 
+# root_constraints DIR VERSION fails, listing them, at the build constraints of the root module VERSION
+# in DIR, the files of its zip file, that the comparison of its API does not cover. The platforms of
+# compare_root differ in GOOS, GOARCH and cgo only. A build constraint on anything else, as a feature
+# level of an architecture (amd64.v2), an experiment or a custom tag, could change the API for some
+# users where none of them does. The candidate is checked even without a release to compare it with,
+# so that no release becomes a baseline that the next one cannot be compared with.
+root_constraints() {
+	local list tags untested
+	list="$(go tool dist list | tr -d '\r')" || exit 1
+	tags=($(printf '%s\n' "$list" | tr / '\n' | sort -u) cgo unix)
+	untested="$("$tmp/tools/modproxy$exe" -constraints "$1" "${tags[@]}")" || exit 1
+	if [ -n "$untested" ]; then
+		echo "The root module $2 has build constraints that the comparison of its API does not cover; extend compare_root first:"
+		printf '%s\n' "$untested" | sed 's/^/- /'
+		return 1
+	fi
+}
+
 # compare_root VERSION compares the API of the root module with that of the tag VERSION: its path,
 # the names of its packages, which apidiff ignores, and the rest with apidiff. Packages under
 # internal cannot be imported by other modules.
 compare_root() {
 	local version="$1" dir="$tmp/root-$1" current="$tmp/root-current" released_pkgs current_pkgs \
 		report names diff platform pkg pkgname export_file target released_dirs=() current_dirs=() d \
-		tags untested list
+		list
 	# Both sides as other modules get them: the files of the module zip files, which leave out
 	# symbolic links, the packages under vendor directories and nested modules.
 	mkdir "$dir.src"
 	module_source "refs/tags/$version" "$dir.src"
 	"$tmp/tools/modproxy$exe" -tree "$dir" "$root_modpath" "$version" "$dir.src" || exit 1
-	if [ ! -d "$current" ]; then
-		"$tmp/tools/modproxy$exe" -tree "$current" "$root_modpath" "$candidate" "$tmp/src" || exit 1
-	fi
 	if [ "$(cd "$dir" && go list -m)" != "$root_modpath" ]; then
 		echo "The path of the root module changed since $version: $(cd "$dir" && go list -m) to $root_modpath"
 		status=1
 		return
 	fi
-	# The platforms below differ in GOOS, GOARCH and cgo only. A build constraint on anything else,
-	# as a feature level of an architecture (amd64.v2), an experiment or a custom tag, could change
-	# the API for some users where none of them does; the comparison stops at it, to be extended.
-	list="$(go tool dist list | tr -d '\r')" || exit 1
-	tags=($(printf '%s\n' "$list" | tr / '\n' | sort -u) cgo unix)
-	untested="$("$tmp/tools/modproxy$exe" -constraints "$dir" "${tags[@]}" | sed "s|^|$version: |")" || exit 1
-	untested="$untested"$'\n'"$("$tmp/tools/modproxy$exe" -constraints "$current" "${tags[@]}" | sed "s|^|$candidate: |")" || exit 1
-	untested="$(printf '%s\n' "$untested" | sed '/^$/d')"
-	if [ -n "$untested" ]; then
-		echo "The root module has build constraints that the comparison of its API does not cover; extend compare_root first:"
-		printf '%s\n' "$untested" | sed 's/^/- /'
+	if ! root_constraints "$dir" "$version"; then
 		status=1
 		return
 	fi
@@ -3111,6 +3116,12 @@ compare_installed() {
 	done
 }
 
+if [ "${API_COMPAT_ROOT:-1}" != 0 ]; then
+	"$tmp/tools/modproxy$exe" -tree "$tmp/root-current" "$root_modpath" "$candidate" "$tmp/src" || exit 1
+	if ! root_constraints "$tmp/root-current" "$candidate"; then
+		status=1
+	fi
+fi
 usable=()
 for v in ${releases[@]+"${releases[@]}"}; do
 	# The root module is compared for every platform in each run; API_COMPAT_ROOT=0 leaves it out
