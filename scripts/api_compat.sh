@@ -1899,8 +1899,8 @@ func run(dir, path, version, src string) error {
 	return f.Close()
 }
 
-// tree leaves out what a module zip file does not hold, as symbolic links, vendor directories and
-// nested modules, and fails where the zip file cannot be made.
+// tree leaves out what a module zip file does not hold, as symbolic links, the packages under vendor
+// directories and nested modules, and fails where the zip file cannot be made.
 func tree(dir, path, version, src string) error {
 	f, err := os.CreateTemp("", "module-*.zip")
 	if err != nil {
@@ -1919,8 +1919,9 @@ func tree(dir, path, version, src string) error {
 }
 
 // constraints reads the build constraints above the package clause of each file, both forms.
-// Directories of nested modules and vendor directories, which a module zip file leaves out, are
-// skipped, as are the files that the go command ignores.
+// Directories of nested modules are skipped, as are the files that the go command ignores. The tree
+// is that of a module zip file, which holds the files directly in a vendor directory, a package
+// other modules can import, and none below.
 func constraints(dir string, tags []string) error {
 	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 	if err != nil {
@@ -1959,7 +1960,7 @@ func constraints(dir string, tags []string) error {
 			if path == dir {
 				return nil
 			}
-			if name == "vendor" || name == ".git" || name == ".hg" || name == ".svn" || name == ".bzr" {
+			if name == ".git" || name == ".hg" || name == ".svn" || name == ".bzr" {
 				return filepath.SkipDir
 			}
 			if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
@@ -2905,12 +2906,13 @@ compare() {
 }
 
 # package_dirs prints each directory of the module in the current directory, the files of its zip
-# file, that has Go files outside its tests and outside vendor directories and nested modules. Each is
+# file, that has Go files outside its tests and outside nested modules; the zip file keeps only the
+# files directly in a vendor directory, a package that other modules import too. Each is
 # loaded by its path: ./... leaves out some that other modules import by path, as testdata, those
 # starting with _ or . and those that an ignore directive of go.mod lists.
 package_dirs() {
 	local f d p files
-	files="$(find . \( -name .git -o -name .hg -o -name .svn -o -name .bzr -o -name vendor \) -prune -o \
+	files="$(find . \( -name .git -o -name .hg -o -name .svn -o -name .bzr \) -prune -o \
 		-name '*.go' -not -name '*_test.go' -not -name '_*' -not -name '.*' -print)" || return 1
 	while IFS= read -r f; do
 		[ -n "$f" ] || continue
@@ -2950,7 +2952,7 @@ compare_root() {
 		report names diff platform pkg pkgname export_file target released_dirs=() current_dirs=() d \
 		tags untested list
 	# Both sides as other modules get them: the files of the module zip files, which leave out
-	# symbolic links, vendor directories and nested modules.
+	# symbolic links, the packages under vendor directories and nested modules.
 	mkdir "$dir.src"
 	module_source "refs/tags/$version" "$dir.src"
 	"$tmp/tools/modproxy$exe" -tree "$dir" "$root_modpath" "$version" "$dir.src" || exit 1
