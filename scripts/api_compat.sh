@@ -2077,9 +2077,11 @@ func constraints(dir string, tags []string) error {
 		if known[tag] {
 			return true
 		}
+		// The release tags that the go command sets, go1.1 up to that of the go directive, spelled
+		// as it spells them; another spelling is a custom tag.
 		if v, found := strings.CutPrefix(tag, "go1."); found {
 			n, err := strconv.Atoi(v)
-			return err == nil && n <= minor
+			return err == nil && n >= 1 && n <= minor && strconv.Itoa(n) == v
 		}
 		return false
 	}
