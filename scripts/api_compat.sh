@@ -993,14 +993,27 @@ func main() {
 				}
 			}
 		}
+		poolListed := map[string]bool{}
 		for _, obj := range candidates {
 			key := fmt.Sprintf("@%x", obj.Pkg().Path()+"."+obj.Name())
 			if !obj.Exported() || types.IsInterface(obj.Type()) || generic(obj.Type()) || pooled[key] {
 				continue
 			}
 			pooled[key] = true
+			poolListed[key] = true
 			fmt.Printf("pool %s\n", key)
 			concrete = append(concrete, sealedIface{key, obj.Type()})
+		}
+		// The types of other packages that the API reaches are listed in the pool too: the other side
+		// looks them up when it no longer reaches them, so that a conversion to them is still compared.
+		for _, key := range names {
+			obj := r.found[key]
+			name := fmt.Sprintf("@%x", key)
+			if obj.Pkg() == pkg.Types || !obj.Exported() || types.IsInterface(obj.Type()) || generic(obj.Type()) || poolListed[name] {
+				continue
+			}
+			poolListed[name] = true
+			fmt.Printf("pool %s\n", name)
 		}
 		// Callers convert a value of one type to another, which takes the same underlying types,
 		// unexported fields included, or the same kinds of basic types.
@@ -2431,11 +2444,12 @@ doc_changes() {
 		$1 == "strictcomparable" { newstrictcomparable[$2] = 1 }
 		$1 == "comparableif" || $1 == "strictif" { newcompif[$1 " " $2] = $3 }
 		$1 == "implements" || $1 == "valueimplements" || $1 == "converts" || $1 == "assigns" || $1 == "provides" || $1 == "valueprovides" { newimpl[$0] = 1 }
-		$1 == "pool" { newtype[$2] = 1 }
+		# A type that only the pool lists is looked up for its conversions, not for the rest of its API.
+		$1 == "pool" { newpool[$2] = 1 }
 		END {
 			for (k in impl) {
 				split(k, f, " ")
-				if (((f[2] in newtype) || (f[2] in pool)) && ((f[3] in newtype) || (f[3] in pool)) && !(k in newimpl)) {
+				if (((f[2] in newtype) || (f[2] in newpool) || (f[2] in pool)) && ((f[3] in newtype) || (f[3] in newpool) || (f[3] in pool)) && !(k in newimpl)) {
 					if (f[1] == "converts") {
 						print "- " p "." f[2] ": a value of it no longer converts to " p "." f[3] (f[4] == "" ? "" : " with the same type arguments")
 					} else if (f[1] == "provides" || f[1] == "valueprovides") {
