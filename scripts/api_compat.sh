@@ -692,7 +692,7 @@ func newReach(pkg *types.Package) *reach {
 	return &reach{pkg: pkg, seen: map[string]bool{}, found: map[string]*types.TypeName{},
 		instances: map[string]*types.Named{}, local: map[string]*types.TypeName{},
 		anon: map[string]*types.Interface{}, structs: map[string]*types.Struct{},
-		foreign: map[string]*types.Package{}}
+		embeds: map[string]*types.Struct{}, foreign: map[string]*types.Package{}}
 }
 
 func main() {
@@ -832,6 +832,20 @@ func main() {
 			name := fmt.Sprintf("@%x", key)
 			fmt.Printf("local %s\n", name)
 			concrete = append(concrete, sealedIface{name, r.structs[key]})
+		}
+		// The fields that selectors reach on the struct literals with an embedded field, named by their
+		// encoded text.
+		embeds := make([]string, 0, len(r.embeds))
+		for key := range r.embeds {
+			embeds = append(embeds, key)
+		}
+		sort.Strings(embeds)
+		for _, key := range embeds {
+			name := fmt.Sprintf("@%x", key)
+			fmt.Printf("local %s\n", name)
+			for _, f := range selectable(r.embeds[key], pkg.Types) {
+				fmt.Printf("selector %s %s type:%x indirect:%t\n", name, f.Name(), canon(f.Type()), f.indirect)
+			}
 		}
 		// The types of other packages that the API reaches, listed below under their encoded names: a
 		// type of a dependency can stop satisfying an interface of it that callers can name.
@@ -1540,6 +1554,9 @@ type reach struct {
 	// The struct literals with an unexported field, by their text: callers cannot write them, but
 	// assign their values to types with the same underlying type.
 	structs map[string]*types.Struct
+	// The struct literals with an embedded field, by their text: a field that callers select on a
+	// value of one is promoted from a type that can change, which can hide it or make it ambiguous.
+	embeds map[string]*types.Struct
 	// The public packages other than pkg whose unexported fields the structs that it reaches have, by
 	// path: their types convert to those structs.
 	foreign map[string]*types.Package
@@ -1653,6 +1670,12 @@ func (r *reach) visit(t types.Type) {
 		for i := range u.NumFields() {
 			if !u.Field(i).Exported() && !hasTypeParam(u) {
 				r.structs[expand(u)] = u
+				break
+			}
+		}
+		for i := range u.NumFields() {
+			if u.Field(i).Anonymous() && !hasTypeParam(u) {
+				r.embeds[expand(u)] = u
 				break
 			}
 		}
