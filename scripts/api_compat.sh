@@ -2796,18 +2796,17 @@ compare() {
 }
 
 # root_packages prints the import path and the name of each package of the module in the current
-# directory: those of ./..., and those that ./... leaves out but other modules import by path, in
-# directories named testdata or starting with _ or ., outside nested modules, vendor directories and
-# the metadata of version control systems.
+# directory, the files of its zip file. Each directory with Go files is loaded by its path: ./...
+# leaves out some that other modules import by path, as testdata, those starting with _ or . and
+# those that an ignore directive of go.mod lists.
 root_packages() {
 	local f d p files dirs=() listed
-	go list -f '{{.ImportPath}} {{.Name}}' ./... || return 1
 	files="$(find . \( -name .git -o -name .hg -o -name .svn -o -name .bzr \) -prune -o \
-		-name '*.go' -not -name '*_test.go' -print)" || return 1
+		-name '*.go' -not -name '*_test.go' -not -name '_*' -not -name '.*' -print)" || return 1
 	while IFS= read -r f; do
 		[ -n "$f" ] || continue
 		d="$(dirname -- "$f")"
-		if ! [[ "$d/" =~ /(testdata|[_.][^/]*)/ ]] || [[ "$d/" =~ /vendor/ ]]; then
+		if [[ "$d/" =~ /vendor/ ]]; then
 			continue
 		fi
 		p="$d"
