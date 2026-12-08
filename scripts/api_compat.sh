@@ -52,9 +52,11 @@ export CGO_ENABLED=0
 orig_goos="${GOOS-}" orig_goarch="${GOARCH-}"
 # The executables end with .exe on Windows.
 exe="$(go env GOEXE)"
-# A file name that ends with _GOOS, _GOARCH or _GOOS_GOARCH is built only there.
-platform_list="$(go tool dist list)"
-platform_suffix=".*_($(cut -d/ -f1 <<<"$platform_list" | sort -u | paste -sd '|' -))(_($(cut -d/ -f2 <<<"$platform_list" | sort -u | paste -sd '|' -)))?|.*_($(cut -d/ -f2 <<<"$platform_list" | sort -u | paste -sd '|' -))"
+# A file name that ends with _GOOS, _GOARCH or _GOOS_GOARCH is built only there: the names that
+# go/build knows, from internal/syslist, which go tool dist list does not all print.
+known_os="aix|android|darwin|dragonfly|freebsd|hurd|illumos|ios|js|linux|nacl|netbsd|openbsd|plan9|solaris|wasip1|windows|zos"
+known_arch="386|amd64|amd64p32|arm|armbe|arm64|arm64be|loong64|mips|mipsle|mips64|mips64le|mips64p32|mips64p32le|ppc|ppc64|ppc64le|riscv|riscv64|s390|s390x|sparc|sparc64|wasm"
+platform_suffix=".*_($known_os)(_($known_arch))?|.*_($known_arch)"
 
 # build_tool OUT MODULE VERSION PACKAGE builds PACKAGE of MODULE at VERSION into the file OUT, for
 # the platform of the generators. go install refuses to put a binary for another architecture into
@@ -2835,8 +2837,9 @@ generate() {
 		if [ "$first" != "$volcago_header" ] && [ "$first" != "$mockgen_header" ]; then
 			continue
 		fi
+		# As go/build reads it: up to the first dot, without a last element test.
 		fbase="${f##*/}"
-		fbase="${fbase%.go}"
+		fbase="${fbase%%.*}"
 		fbase="${fbase%_test}"
 		# The imports are parsed: a comment can stand between import and "C".
 		cgo="$("$tmp/tools/typelist$exe" -cgo-files "$f")" || exit 1
