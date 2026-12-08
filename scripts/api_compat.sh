@@ -1820,7 +1820,9 @@ func emitType(name string, obj *types.TypeName, pkg *types.Package) {
 GO
 	# modproxy DIR PATH VERSION SRC writes the module PATH at VERSION, made of the directory SRC,
 	# into DIR as a module proxy of files. modproxy -tree DIR PATH VERSION SRC writes the files of
-	# that module into DIR as the go command extracts them from its zip file. golang.org/x/mod
+	# that module into DIR as the go command extracts them from its zip file. modproxy -constraints
+	# DIR TAG... prints each build tag of a Go file of the module in DIR, outside its tests, that is
+	# not a TAG, a release tag up to the go directive of its go.mod or ignore. golang.org/x/mod
 	# comes with x/exp too.
 	mkdir modproxy
 	cat >modproxy/main.go <<'GO'
@@ -1829,19 +1831,29 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"go/build/constraint"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"time"
 
+	"golang.org/x/mod/modfile"
 	"golang.org/x/mod/module"
 	"golang.org/x/mod/zip"
 )
 
 func main() {
 	var err error
-	if os.Args[1] == "-tree" {
+	switch os.Args[1] {
+	case "-tree":
 		err = tree(os.Args[2], os.Args[3], os.Args[4], os.Args[5])
-	} else {
+	case "-constraints":
+		err = constraints(os.Args[2], os.Args[3:])
+	default:
 		err = run(os.Args[1], os.Args[2], os.Args[3], os.Args[4])
 	}
 	if err != nil {
@@ -1904,6 +1916,103 @@ func tree(dir, path, version, src string) error {
 		return err
 	}
 	return zip.Unzip(dir, mv, f.Name())
+}
+
+// constraints reads the build constraints above the package clause of each file, both forms.
+// Directories of nested modules and vendor directories, which a module zip file leaves out, are
+// skipped, as are the files that the go command ignores.
+func constraints(dir string, tags []string) error {
+	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		return err
+	}
+	mf, err := modfile.ParseLax("go.mod", data, nil)
+	if err != nil {
+		return err
+	}
+	minor := -1
+	if mf.Go != nil {
+		if parts := strings.Split(mf.Go.Version, "."); len(parts) > 1 {
+			minor, _ = strconv.Atoi(parts[1])
+		}
+	}
+	known := map[string]bool{"ignore": true}
+	for _, t := range tags {
+		known[t] = true
+	}
+	ok := func(tag string) bool {
+		if known[tag] {
+			return true
+		}
+		if v, found := strings.CutPrefix(tag, "go1."); found {
+			n, err := strconv.Atoi(v)
+			return err == nil && n <= minor
+		}
+		return false
+	}
+	return filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		name := d.Name()
+		if d.IsDir() {
+			if path == dir {
+				return nil
+			}
+			if name == "vendor" || name == ".git" || name == ".hg" || name == ".svn" || name == ".bzr" {
+				return filepath.SkipDir
+			}
+			if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") ||
+			strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".") || !d.Type().IsRegular() {
+			return nil
+		}
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, path, nil, parser.PackageClauseOnly|parser.ParseComments)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, path)
+		for _, g := range f.Comments {
+			if g.Pos() >= f.Package {
+				break
+			}
+			for _, c := range g.List {
+				if !constraint.IsGoBuild(c.Text) && !constraint.IsPlusBuild(c.Text) {
+					continue
+				}
+				expr, err := constraint.Parse(c.Text)
+				if err != nil {
+					return fmt.Errorf("%s: %v", rel, err)
+				}
+				for _, tag := range exprTags(expr) {
+					if !ok(tag) {
+						fmt.Printf("%s: %s\n", filepath.ToSlash(rel), tag)
+					}
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// exprTags lists every tag of the expression; Eval stops at the first operand that decides it.
+func exprTags(x constraint.Expr) []string {
+	switch x := x.(type) {
+	case *constraint.TagExpr:
+		return []string{x.Tag}
+	case *constraint.NotExpr:
+		return exprTags(x.X)
+	case *constraint.AndExpr:
+		return append(exprTags(x.X), exprTags(x.Y)...)
+	case *constraint.OrExpr:
+		return append(exprTags(x.X), exprTags(x.Y)...)
+	}
+	return nil
 }
 GO
 	GOFLAGS=-mod=mod go get "golang.org/x/exp@$apidiff_version"
@@ -2795,35 +2904,36 @@ compare() {
 	export CGO_ENABLED=0
 }
 
-# root_packages prints the import path and the name of each package of the module in the current
-# directory, the files of its zip file. Each directory with Go files is loaded by its path: ./...
-# leaves out some that other modules import by path, as testdata, those starting with _ or . and
-# those that an ignore directive of go.mod lists.
-root_packages() {
-	local f d p files dirs=() listed
-	files="$(find . \( -name .git -o -name .hg -o -name .svn -o -name .bzr \) -prune -o \
+# package_dirs prints each directory of the module in the current directory, the files of its zip
+# file, that has Go files outside its tests and outside vendor directories and nested modules. Each is
+# loaded by its path: ./... leaves out some that other modules import by path, as testdata, those
+# starting with _ or . and those that an ignore directive of go.mod lists.
+package_dirs() {
+	local f d p files
+	files="$(find . \( -name .git -o -name .hg -o -name .svn -o -name .bzr -o -name vendor \) -prune -o \
 		-name '*.go' -not -name '*_test.go' -not -name '_*' -not -name '.*' -print)" || return 1
 	while IFS= read -r f; do
 		[ -n "$f" ] || continue
-		d="$(dirname -- "$f")"
-		if [[ "$d/" =~ /vendor/ ]]; then
-			continue
-		fi
+		d="${f%/*}"
 		p="$d"
 		while [ "$p" != . ]; do
 			if [ -e "$p/go.mod" ]; then
 				continue 2
 			fi
-			p="$(dirname -- "$p")"
+			p="${p%/*}"
 		done
-		if ! printf '%s\n' "${dirs[@]}" | grep -qxF -- "$d"; then
-			dirs+=("$d")
-		fi
-	done <<<"$files"
-	if [ "${#dirs[@]}" -eq 0 ]; then
+		printf '%s\n' "$d"
+	done <<<"$files" | sort -u
+}
+
+# root_packages DIR... prints the import path and the name of the package in each DIR, a directory of
+# package_dirs in the current directory, for the platform of the environment.
+root_packages() {
+	local listed
+	if [ "$#" -eq 0 ]; then
 		return 0
 	fi
-	listed="$(go list -e -f '{{if .Error}}!{{printf "%q" .Error.Err}}{{else}}{{.ImportPath}} {{.Name}}{{end}}' "${dirs[@]}")" || return 1
+	listed="$(go list -e -f '{{if .Error}}!{{printf "%q" .Error.Err}}{{else}}{{.ImportPath}} {{.Name}}{{end}}' "$@")" || return 1
 	# A package that the build constraints of this platform exclude has none here; any other error
 	# stops the comparison.
 	printf '%s\n' "$listed" | awk '
@@ -2837,7 +2947,8 @@ root_packages() {
 # internal cannot be imported by other modules.
 compare_root() {
 	local version="$1" dir="$tmp/root-$1" current="$tmp/root-current" released_pkgs current_pkgs \
-		report names diff platform pkg pkgname export_file target
+		report names diff platform pkg pkgname export_file target released_dirs=() current_dirs=() d \
+		tags untested list
 	# Both sides as other modules get them: the files of the module zip files, which leave out
 	# symbolic links, vendor directories and nested modules.
 	mkdir "$dir.src"
@@ -2851,6 +2962,29 @@ compare_root() {
 		status=1
 		return
 	fi
+	# The platforms below differ in GOOS, GOARCH and cgo only. A build constraint on anything else,
+	# as a feature level of an architecture (amd64.v2), an experiment or a custom tag, could change
+	# the API for some users where none of them does; the comparison stops at it, to be extended.
+	list="$(go tool dist list | tr -d '\r')" || exit 1
+	tags=($(printf '%s\n' "$list" | tr / '\n' | sort -u) cgo unix)
+	untested="$("$tmp/tools/modproxy$exe" -constraints "$dir" "${tags[@]}" | sed "s|^|$version: |")" || exit 1
+	untested="$untested"$'\n'"$("$tmp/tools/modproxy$exe" -constraints "$current" "${tags[@]}" | sed "s|^|$candidate: |")" || exit 1
+	untested="$(printf '%s\n' "$untested" | sed '/^$/d')"
+	if [ -n "$untested" ]; then
+		echo "The root module has build constraints that the comparison of its API does not cover; extend compare_root first:"
+		printf '%s\n' "$untested" | sed 's/^/- /'
+		status=1
+		return
+	fi
+	# The directories do not depend on the platform.
+	list="$(cd "$dir" && package_dirs)" || exit 1
+	while IFS= read -r d; do
+		[ -z "$d" ] || released_dirs+=("$d")
+	done <<<"$list"
+	list="$(cd "$current" && package_dirs)" || exit 1
+	while IFS= read -r d; do
+		[ -z "$d" ] || current_dirs+=("$d")
+	done <<<"$list"
 	report=""
 	# The API can differ by platform and by cgo, through build constraints. These are the platforms
 	# that the release builds the CLI for, the defaults of GoReleaser. Library users can build with
@@ -2858,8 +2992,8 @@ compare_root() {
 	for platform in {linux/386,linux/amd64,linux/arm64,windows/386,windows/amd64,windows/arm64,darwin/amd64,darwin/arm64}/{0,1}; do
 		target="${platform%/*}"
 		export GOOS="${target%/*}" GOARCH="${target#*/}" CGO_ENABLED="${platform##*/}"
-		released_pkgs="$(cd "$dir" && root_packages)" || exit 1
-		current_pkgs="$(cd "$current" && root_packages)" || exit 1
+		released_pkgs="$(cd "$dir" && root_packages ${released_dirs[@]+"${released_dirs[@]}"})" || exit 1
+		current_pkgs="$(cd "$current" && root_packages ${current_dirs[@]+"${current_dirs[@]}"})" || exit 1
 		names="$(awk 'NR == FNR { name[$1] = $2; next }
 			$1 !~ /(^|\/)internal(\/|$)/ && ($1 in name) && name[$1] != $2 {
 				print "- package " $1 ": name changed from " name[$1] " to " $2
