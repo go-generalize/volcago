@@ -633,6 +633,61 @@ type selected struct {
 	depth    int
 }
 
+// emitAmbiguous prints each exported name of a field or method promoted to t that a selector on t
+// cannot select because several are at the shallowest depth, with that depth: where callers embed t
+// next to a type with a member of the same name, the depth decides which of them they select.
+func emitAmbiguous(name string, t types.Type, pkg *types.Package) {
+	names := map[string]bool{}
+	seen := map[*types.Named]bool{}
+	var walk func(t types.Type)
+	walk = func(t types.Type) {
+		t = types.Unalias(t)
+		if p, ok := t.(*types.Pointer); ok {
+			t = types.Unalias(p.Elem())
+		}
+		if n, ok := t.(*types.Named); ok {
+			if seen[n.Origin()] {
+				return
+			}
+			seen[n.Origin()] = true
+			for i := range n.NumMethods() {
+				if n.Method(i).Exported() {
+					names[n.Method(i).Name()] = true
+				}
+			}
+		}
+		switch u := t.Underlying().(type) {
+		case *types.Interface:
+			for i := range u.NumMethods() {
+				if u.Method(i).Exported() {
+					names[u.Method(i).Name()] = true
+				}
+			}
+		case *types.Struct:
+			for i := range u.NumFields() {
+				f := u.Field(i)
+				if f.Exported() {
+					names[f.Name()] = true
+				}
+				if f.Anonymous() {
+					walk(f.Type())
+				}
+			}
+		}
+	}
+	walk(t)
+	sorted := make([]string, 0, len(names))
+	for n := range names {
+		sorted = append(sorted, n)
+	}
+	sort.Strings(sorted)
+	for _, n := range sorted {
+		if obj, index, _ := types.LookupFieldOrMethod(t, true, pkg, n); obj == nil && index != nil {
+			fmt.Printf("ambiguous %s %s depth:%d\n", name, n, len(index)-1)
+		}
+	}
+}
+
 // cgoFiles prints each of the files that imports "C", which only a cgo build compiles.
 func cgoFiles(files []string) {
 	for _, file := range files {
@@ -854,6 +909,7 @@ func main() {
 			emitMethods(name, types.NewPointer(r.embeds[key]), r.embeds[key], func(m types.Object) bool {
 				return m.Exported() || (m.Pkg() != nil && m.Pkg() != pkg.Types)
 			})
+			emitAmbiguous(name, r.embeds[key], pkg.Types)
 			// A promoted method, an unexported one too, lets it satisfy a sealed interface; the check
 			// leaves out the types that hold type parameters.
 			known := hasTypeParam(r.embeds[key])
@@ -1975,6 +2031,9 @@ func emitType(name string, obj *types.TypeName, pkg *types.Package) {
 	for _, f := range selectable(obj.Type(), pkg) {
 		fmt.Printf("selector %s %s type:%x indirect:%t depth:%d\n", name, f.Name(), canon(f.Type()), f.indirect, f.depth)
 	}
+	if !types.IsInterface(obj.Type()) {
+		emitAmbiguous(name, obj.Type(), pkg)
+	}
 }
 GO
 	# modproxy DIR PATH VERSION SRC writes the module PATH at VERSION, made of the directory SRC,
@@ -2390,6 +2449,8 @@ doc_changes() {
 				# A type of another package that the API converts to: a conversion to it is lost even
 				# when the API no longer reaches the package.
 				pool[$2] = 1
+			} else if ($1 == "ambiguous") {
+				ambiguous[$2, $3] = $4
 			} else if ($1 == "local") {
 				# An unexported type that the API reaches; only its records of implements, provides, converts
 				# and assigns count.
@@ -2454,6 +2515,7 @@ doc_changes() {
 		$1 == "type" || $1 == "local" { newtype[$2] = 1 }
 		$1 == "valuemethod" { newvmethod[$2] = 1 }
 		$1 == "selector" { newselector[$2, $3] = 1 }
+		$1 == "ambiguous" { newambiguous[$2, $3] = $4 }
 		$1 == "func" { newfunc[$2] = 1 }
 		$1 == "comparable" { newcomparable[$2] = 1 }
 		$1 == "strictcomparable" { newstrictcomparable[$2] = 1 }
@@ -2522,6 +2584,14 @@ doc_changes() {
 				split(k, f, SUBSEP)
 				if ((f[1] in newtype) && !(k in newselector)) {
 					print "- " p "." f[1] "." f[2] ": no longer a field"
+				}
+			}
+			# A selector that is ambiguous at another depth, or no longer ambiguous, changes which
+			# member callers select where they embed the type next to another.
+			for (k in ambiguous) {
+				split(k, f, SUBSEP)
+				if ((f[1] in newtype) && newambiguous[k] != ambiguous[k]) {
+					print "- " p "." f[1] "." f[2] ": ambiguous at " substr(ambiguous[k], 7) (newambiguous[k] == "" ? ", no longer" : ", now at " substr(newambiguous[k], 7))
 				}
 			}
 			for (m in vmethod) {
