@@ -1865,8 +1865,8 @@ GO
 	# into DIR as a module proxy of files. modproxy -tree DIR PATH VERSION SRC writes the files of
 	# that module into DIR as the go command extracts them from its zip file. modproxy -constraints
 	# DIR TAG... prints each build tag of a Go file of the module in DIR, outside its tests, that is
-	# not a TAG, a release tag up to the go directive of its go.mod or ignore. golang.org/x/mod
-	# comes with x/exp too.
+	# not a TAG, a release tag up to the go directive of its go.mod or ignore, and each GOOS or GOARCH
+	# suffix of the name of such a file. golang.org/x/mod comes with x/exp too.
 	mkdir modproxy
 	cat >modproxy/main.go <<'GO'
 package main
@@ -2021,6 +2021,16 @@ func constraints(dir string, tags []string) error {
 			return err
 		}
 		rel, _ := filepath.Rel(dir, path)
+		// The suffixes that go/build reads as constraints, after the first element of the name.
+		if l := strings.Split(strings.TrimSuffix(name, ".go"), "_")[1:]; len(l) > 0 {
+			n := len(l)
+			if knownOS[l[n-1]] || knownArch[l[n-1]] {
+				fmt.Printf("%s: suffix %s\n", filepath.ToSlash(rel), l[n-1])
+			}
+			if n >= 2 && knownOS[l[n-2]] && knownArch[l[n-1]] {
+				fmt.Printf("%s: suffix %s\n", filepath.ToSlash(rel), l[n-2])
+			}
+		}
 		for _, g := range f.Comments {
 			if g.Pos() >= f.Package {
 				break
@@ -2042,6 +2052,22 @@ func constraints(dir string, tags []string) error {
 		}
 		return nil
 	})
+}
+
+// knownOS and knownArch are the names that go/build reads in a file name, from internal/syslist.
+var knownOS = setOf("aix", "android", "darwin", "dragonfly", "freebsd", "hurd", "illumos", "ios", "js",
+	"linux", "nacl", "netbsd", "openbsd", "plan9", "solaris", "wasip1", "windows", "zos")
+
+var knownArch = setOf("386", "amd64", "amd64p32", "arm", "armbe", "arm64", "arm64be", "loong64", "mips",
+	"mipsle", "mips64", "mips64le", "mips64p32", "mips64p32le", "ppc", "ppc64", "ppc64le", "riscv",
+	"riscv64", "s390", "s390x", "sparc", "sparc64", "wasm")
+
+func setOf(names ...string) map[string]bool {
+	m := map[string]bool{}
+	for _, n := range names {
+		m[n] = true
+	}
+	return m
 }
 
 // exprTags lists every tag of the expression; Eval stops at the first operand that decides it.
@@ -2988,16 +3014,16 @@ root_packages() {
 }
 
 # root_constraints DIR VERSION fails, listing them, at the build constraints of the root module VERSION
-# in DIR, the files of its zip file, that the comparison of its API does not cover. The platforms of
-# compare_root differ in GOOS, GOARCH and cgo only. A build constraint on anything else, as a feature
-# level of an architecture (amd64.v2), an experiment or a custom tag, could change the API for some
-# users where none of them does. The candidate is checked even without a release to compare it with,
-# so that no release becomes a baseline that the next one cannot be compared with.
+# in DIR, the files of its zip file, that the comparison of its API does not cover. Other modules
+# import the root module on any platform, while compare_root loads a few: a constraint on a platform,
+# as a GOOS or GOARCH tag or suffix or unix, could change the API on one that none of them is, and one
+# on anything else, as a feature level of an architecture (amd64.v2), an experiment or a custom tag,
+# for users who set it. Only cgo, which compare_root sets both ways, is evaluated. The candidate is
+# checked even without a release to compare it with, so that no release becomes a baseline that the
+# next one cannot be compared with.
 root_constraints() {
-	local list tags untested
-	list="$(go tool dist list | tr -d '\r')" || exit 1
-	tags=($(printf '%s\n' "$list" | tr / '\n' | sort -u) cgo unix)
-	untested="$("$tmp/tools/modproxy$exe" -constraints "$1" "${tags[@]}")" || exit 1
+	local untested
+	untested="$("$tmp/tools/modproxy$exe" -constraints "$1" cgo)" || exit 1
 	if [ -n "$untested" ]; then
 		echo "The root module $2 has build constraints that the comparison of its API does not cover; extend compare_root first:"
 		printf '%s\n' "$untested" | sed 's/^/- /'
