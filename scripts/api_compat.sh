@@ -2123,23 +2123,40 @@ func constraints(dir string, tags []string) error {
 				}
 			}
 		} else if ext != ".syso" {
-			// The line comments at the top, as go/build reads them in a file of another language: after
-			// a byte order mark, and between block comments.
+			// The line comments at the top, read line by line as parseFileHeader in go/build reads a file
+			// of another language: each line trimmed of white space (form feeds included), blank lines
+			// and block comments skipped, up to the first text outside a comment. A byte order mark is
+			// skipped too.
 			data, err := os.ReadFile(path)
 			if err != nil {
 				return err
 			}
-			text := strings.TrimPrefix(string(data), "\ufeff")
-			for {
-				text = strings.TrimLeft(text, " \t\r\n")
-				if strings.HasPrefix(text, "//") {
-					var line string
-					line, text, _ = strings.Cut(text, "\n")
-					lines = append(lines, strings.TrimSpace(line))
-				} else if _, rest, found := strings.Cut(strings.TrimPrefix(text, "/*"), "*/"); strings.HasPrefix(text, "/*") && found {
-					text = rest
-				} else {
-					break
+			inSlashStar := false
+		header:
+			for _, line := range strings.Split(strings.TrimPrefix(string(data), "\ufeff"), "\n") {
+				line = strings.TrimSpace(line)
+				if !inSlashStar && strings.HasPrefix(line, "//") {
+					lines = append(lines, line)
+				}
+				for len(line) > 0 {
+					if inSlashStar {
+						i := strings.Index(line, "*/")
+						if i < 0 {
+							continue header
+						}
+						inSlashStar = false
+						line = strings.TrimSpace(line[i+2:])
+						continue
+					}
+					if strings.HasPrefix(line, "//") {
+						continue header
+					}
+					if strings.HasPrefix(line, "/*") {
+						inSlashStar = true
+						line = strings.TrimSpace(line[2:])
+						continue
+					}
+					break header
 				}
 			}
 		}
