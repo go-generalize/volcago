@@ -1866,7 +1866,7 @@ GO
 	# that module into DIR as the go command extracts them from its zip file. modproxy -constraints
 	# DIR TAG... prints each build tag of a Go file of the module in DIR, outside its tests, that is
 	# not a TAG, a release tag up to the go directive of its go.mod or ignore, and each GOOS or GOARCH
-	# suffix of the name of such a file. golang.org/x/mod comes with x/exp too.
+	# suffix of the name of such a file; assembly and the other sources of a package too. golang.org/x/mod comes with x/exp too.
 	mkdir modproxy
 	cat >modproxy/main.go <<'GO'
 package main
@@ -2011,18 +2011,48 @@ func constraints(dir string, tags []string) error {
 			}
 			return nil
 		}
-		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") ||
+		// The files that the go command builds a package from, assembly and cgo sources included: an
+		// implementation of a declaration can be one of them.
+		ext := filepath.Ext(name)
+		if !sourceExt[ext] || strings.HasSuffix(name, "_test.go") ||
 			strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".") || !d.Type().IsRegular() {
 			return nil
 		}
-		fset := token.NewFileSet()
-		f, err := parser.ParseFile(fset, path, nil, parser.PackageClauseOnly|parser.ParseComments)
-		if err != nil {
-			return err
-		}
 		rel, _ := filepath.Rel(dir, path)
+		var lines []string
+		if ext == ".go" {
+			fset := token.NewFileSet()
+			f, err := parser.ParseFile(fset, path, nil, parser.PackageClauseOnly|parser.ParseComments)
+			if err != nil {
+				return err
+			}
+			for _, g := range f.Comments {
+				if g.Pos() >= f.Package {
+					break
+				}
+				for _, c := range g.List {
+					lines = append(lines, c.Text)
+				}
+			}
+		} else if ext != ".syso" {
+			// The comment lines at the top, as go/build reads them in a file of another language.
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			for _, line := range strings.Split(string(data), "\n") {
+				line = strings.TrimSpace(line)
+				if line == "" {
+					continue
+				}
+				if !strings.HasPrefix(line, "//") {
+					break
+				}
+				lines = append(lines, line)
+			}
+		}
 		// The suffixes that go/build reads as constraints, after the first element of the name.
-		if l := strings.Split(strings.TrimSuffix(name, ".go"), "_")[1:]; len(l) > 0 {
+		if l := strings.Split(strings.TrimSuffix(name, ext), "_")[1:]; len(l) > 0 {
 			n := len(l)
 			if knownOS[l[n-1]] || knownArch[l[n-1]] {
 				fmt.Printf("%s: suffix %s\n", filepath.ToSlash(rel), l[n-1])
@@ -2031,28 +2061,27 @@ func constraints(dir string, tags []string) error {
 				fmt.Printf("%s: suffix %s\n", filepath.ToSlash(rel), l[n-2])
 			}
 		}
-		for _, g := range f.Comments {
-			if g.Pos() >= f.Package {
-				break
+		for _, line := range lines {
+			if !constraint.IsGoBuild(line) && !constraint.IsPlusBuild(line) {
+				continue
 			}
-			for _, c := range g.List {
-				if !constraint.IsGoBuild(c.Text) && !constraint.IsPlusBuild(c.Text) {
-					continue
-				}
-				expr, err := constraint.Parse(c.Text)
-				if err != nil {
-					return fmt.Errorf("%s: %v", rel, err)
-				}
-				for _, tag := range exprTags(expr) {
-					if !ok(tag) {
-						fmt.Printf("%s: %s\n", filepath.ToSlash(rel), tag)
-					}
+			expr, err := constraint.Parse(line)
+			if err != nil {
+				return fmt.Errorf("%s: %v", rel, err)
+			}
+			for _, tag := range exprTags(expr) {
+				if !ok(tag) {
+					fmt.Printf("%s: %s\n", filepath.ToSlash(rel), tag)
 				}
 			}
 		}
 		return nil
 	})
 }
+
+// sourceExt are the extensions of the files that go/build gives a package.
+var sourceExt = setOf(".go", ".c", ".cc", ".cpp", ".cxx", ".m", ".h", ".hh", ".hpp", ".hxx", ".f", ".F",
+	".for", ".f90", ".s", ".S", ".sx", ".swig", ".swigcxx", ".syso")
 
 // knownOS and knownArch are the names that go/build reads in a file name, from internal/syslist.
 var knownOS = setOf("aix", "android", "darwin", "dragonfly", "freebsd", "hurd", "illumos", "ios", "js",
