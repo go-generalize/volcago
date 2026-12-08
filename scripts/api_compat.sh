@@ -2982,7 +2982,7 @@ skip_newer_fixtures() {
 # volcago of this checkout, and compares their API. With SKIP, set to VERSION, the fixtures that
 # declare a later first release are left out.
 compare() {
-	local name="$1" ref="$2" version="$3" skip_from="${4:-}" action
+	local name="$1" ref="$2" version="$3" skip_from="${4:-}" action untested side
 	echo "Comparing the generated API with volcago $version, fixtures of $name"
 	mkdir "$tmp/released"
 	action="$(unreleased "$version")" || exit 1
@@ -3039,6 +3039,20 @@ compare() {
 	if [ "$(go env GOARCH)" = "$(go env GOHOSTARCH)" ] && [ "$(go env GOOS)" = "$(go env GOHOSTOS)" ]; then
 		cgo_settings+=(1)
 	fi
+	# The comparisons load the fixtures without build tags, with cgo off and on, for the platform of
+	# this run: a handwritten file under another constraint, as the internal tag of the tests, could
+	# give the output an API that they do not see. Only cgo and the tags that no build sets are
+	# allowed outside the tests.
+	for m in "${modules[@]}"; do
+		for side in released current; do
+			untested="$("$tmp/tools/modproxy$exe" -constraints "$tmp/$name/$side/$m" cgo)" || exit 1
+			if [ -n "$untested" ]; then
+				echo "The fixtures of $name in $m on the $side side have build constraints that the comparison does not cover:"
+				printf '%s\n' "$untested" | sed 's/^/- /'
+				status=1
+			fi
+		done
+	done
 	for cgo in "${cgo_settings[@]}"; do
 		export CGO_ENABLED="$cgo"
 		for m in "${modules[@]}"; do
