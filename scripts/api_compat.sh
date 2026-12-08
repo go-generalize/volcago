@@ -935,6 +935,27 @@ func main() {
 				if satisfies(t.typ, i.typ) {
 					fmt.Printf("valueimplements %s %s\n", t.name, i.name)
 				}
+				// Each unexported method of the interface that the type has, with the same signature:
+				// callers can embed the type and add the other methods to implement the interface.
+				it, ok := i.typ.Underlying().(*types.Interface)
+				if !ok {
+					continue
+				}
+				for k := range it.NumMethods() {
+					m := it.Method(k)
+					if m.Exported() {
+						continue
+					}
+					for _, v := range []struct {
+						kind string
+						typ  types.Type
+					}{{"provides", types.NewPointer(t.typ)}, {"valueprovides", t.typ}} {
+						sel := types.NewMethodSet(v.typ).Lookup(m.Pkg(), m.Name())
+						if sel != nil && types.Identical(sel.Obj().Type(), m.Type()) {
+							fmt.Printf("%s %s %s %s\n", v.kind, t.name, i.name, m.Name())
+						}
+					}
+				}
 			}
 		}
 		// The exported types of the packages whose unexported fields the API reaches convert to the
@@ -2329,15 +2350,15 @@ doc_changes() {
 				strictcomparable[$2] = 1
 			} else if ($1 == "comparableif" || $1 == "strictif") {
 				compif[$1 " " $2] = $3
-			} else if ($1 == "implements" || $1 == "valueimplements" || $1 == "converts" || $1 == "assigns") {
+			} else if ($1 == "implements" || $1 == "valueimplements" || $1 == "converts" || $1 == "assigns" || $1 == "provides" || $1 == "valueprovides") {
 				impl[$0] = 1
 			} else if ($1 == "pool") {
 				# A type of another package that the API converts to: a conversion to it is lost even
 				# when the API no longer reaches the package.
 				pool[$2] = 1
 			} else if ($1 == "local") {
-				# An unexported type that the API reaches; only its records of implements, converts and
-				# assigns count.
+				# An unexported type that the API reaches; only its records of implements, provides, converts
+				# and assigns count.
 			} else {
 				fields[$2] = fields[$2] " " $3
 				tag[$2, $3] = $4
@@ -2395,7 +2416,7 @@ doc_changes() {
 		$1 == "comparable" { newcomparable[$2] = 1 }
 		$1 == "strictcomparable" { newstrictcomparable[$2] = 1 }
 		$1 == "comparableif" || $1 == "strictif" { newcompif[$1 " " $2] = $3 }
-		$1 == "implements" || $1 == "valueimplements" || $1 == "converts" || $1 == "assigns" { newimpl[$0] = 1 }
+		$1 == "implements" || $1 == "valueimplements" || $1 == "converts" || $1 == "assigns" || $1 == "provides" || $1 == "valueprovides" { newimpl[$0] = 1 }
 		$1 == "pool" { newtype[$2] = 1 }
 		END {
 			for (k in impl) {
@@ -2403,6 +2424,8 @@ doc_changes() {
 				if (((f[2] in newtype) || (f[2] in pool)) && ((f[3] in newtype) || (f[3] in pool)) && !(k in newimpl)) {
 					if (f[1] == "converts") {
 						print "- " p "." f[2] ": a value of it no longer converts to " p "." f[3] (f[4] == "" ? "" : " with the same type arguments")
+					} else if (f[1] == "provides" || f[1] == "valueprovides") {
+						print "- " p "." f[2] ": " (f[1] == "provides" ? "a pointer to it" : "a value of it") " no longer has the method " f[4] " of " p "." f[3]
 					} else if (f[1] == "assigns") {
 						print "- " p "." f[2] ": a value of it is no longer assignable to " p "." f[3]
 					} else {
