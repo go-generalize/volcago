@@ -2450,7 +2450,9 @@ doc_changes() {
 		END {
 			for (k in impl) {
 				split(k, f, " ")
-				if (((f[2] in newtype) || (f[2] in newpool) || (f[2] in pool)) && ((f[3] in newtype) || (f[3] in newpool) || (f[3] in pool)) && !(k in newimpl)) {
+				# An instance that the old API reached, with type arguments that it fixed, cannot be looked
+				# up on the new side by name: when the new API no longer reaches it, its records are lost.
+				if (((f[2] in newtype) || (f[2] in newpool) || (f[2] in pool) || kind[f[2]] == "instance") && ((f[3] in newtype) || (f[3] in newpool) || (f[3] in pool) || kind[f[3]] == "instance") && !(k in newimpl)) {
 					if (f[1] == "converts") {
 						print "- " p "." f[2] ": a value of it no longer converts to " p "." f[3] (f[4] == "" ? "" : " with the same type arguments")
 					} else if (f[1] == "provides" || f[1] == "valueprovides") {
