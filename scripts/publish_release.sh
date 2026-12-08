@@ -94,8 +94,8 @@ complete() {
 # before it writes anything.
 releases="$(gh api --paginate "repos/$GH_REPO/releases" --jq ".[] | select(.tag_name == \"$tag\") |
 	\"\\(.id) \\(.draft) \\(if .name == \"$retired\" then \"deleting\" elif .name == \"$marked\" then \"publishing\"
-	elif .name == \"$releasing\" then \"releasing\" elif (.name // \"\" | startswith(\"$tag (releasing \")) then \"sent\"
-	elif .name == \"$staging\" or (.name // \"\" | startswith(\"$tag (publishing \")) then \"owned\" else \"other\" end)\"")"
+	elif .name == \"$releasing\" then \"releasing\" elif (.name // \"\" | startswith(\"$tag (releasing \") and (ltrimstr(\"$tag (releasing \") | test(\"^[0-9a-f]{16}[)]$\"))) then \"sent\"
+	elif .name == \"$staging\" or (.name // \"\" | startswith(\"$tag (publishing \") and (ltrimstr(\"$tag (publishing \") | test(\"^[0-9a-f]{16}[)]$\"))) then \"owned\" else \"other\" end)\"")"
 published="$(awk '$2 == "false" { print $1 }' <<<"$releases")"
 if [ "$(printf '%s' "$published" | grep -c .)" -gt 1 ]; then
 	echo "There are several published releases of $tag" >&2
