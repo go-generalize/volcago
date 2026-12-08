@@ -2773,12 +2773,12 @@ compare() {
 # directories named testdata or starting with _ or ., outside nested modules, vendor directories and
 # the metadata of version control systems.
 root_packages() {
-	local f d p dirs=()
+	local f d p files dirs=() listed
 	go list -f '{{.ImportPath}} {{.Name}}' ./... || return 1
-	while IFS= read -r d; do
-		dirs+=("$d")
-	done < <(find . \( -name .git -o -name .hg -o -name .svn -o -name .bzr \) -prune -o \
-		-name '*.go' -not -name '*_test.go' -print | while IFS= read -r f; do
+	files="$(find . \( -name .git -o -name .hg -o -name .svn -o -name .bzr \) -prune -o \
+		-name '*.go' -not -name '*_test.go' -print)" || return 1
+	while IFS= read -r f; do
+		[ -n "$f" ] || continue
 		d="$(dirname -- "$f")"
 		if ! [[ "$d/" =~ /(testdata|[_.][^/]*)/ ]] || [[ "$d/" =~ /vendor/ ]]; then
 			continue
@@ -2790,12 +2790,20 @@ root_packages() {
 			fi
 			p="$(dirname -- "$p")"
 		done
-		printf '%s\n' "$d"
-	done | sort -u)
-	# A package that the build constraints of this platform exclude has none here.
-	if [ "${#dirs[@]}" -gt 0 ]; then
-		go list -e -f '{{if not .Error}}{{.ImportPath}} {{.Name}}{{end}}' "${dirs[@]}" | sed '/^$/d'
+		if ! printf '%s\n' "${dirs[@]}" | grep -qxF -- "$d"; then
+			dirs+=("$d")
+		fi
+	done <<<"$files"
+	if [ "${#dirs[@]}" -eq 0 ]; then
+		return 0
 	fi
+	listed="$(go list -e -f '{{if .Error}}!{{printf "%q" .Error.Err}}{{else}}{{.ImportPath}} {{.Name}}{{end}}' "${dirs[@]}")" || return 1
+	# A package that the build constraints of this platform exclude has none here; any other error
+	# stops the comparison.
+	printf '%s\n' "$listed" | awk '
+		/^!/ { if ($0 !~ /build constraints exclude all Go files in /) { print "cannot load a package of the root module: " substr($0, 2) > "/dev/stderr"; bad = 1 }; next }
+		{ print }
+		END { exit bad }'
 }
 
 # compare_root VERSION compares the API of the root module with that of the tag VERSION: its path,
@@ -2818,8 +2826,8 @@ compare_root() {
 	for platform in {linux/386,linux/amd64,linux/arm64,windows/386,windows/amd64,windows/arm64,darwin/amd64,darwin/arm64}/{0,1}; do
 		target="${platform%/*}"
 		export GOOS="${target%/*}" GOARCH="${target#*/}" CGO_ENABLED="${platform##*/}"
-		released_pkgs="$(cd "$dir" && root_packages)"
-		current_pkgs="$(root_packages)"
+		released_pkgs="$(cd "$dir" && root_packages)" || exit 1
+		current_pkgs="$(root_packages)" || exit 1
 		names="$(awk 'NR == FNR { name[$1] = $2; next }
 			$1 !~ /(^|\/)internal(\/|$)/ && ($1 in name) && name[$1] != $2 {
 				print "- package " $1 ": name changed from " name[$1] " to " $2
