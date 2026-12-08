@@ -2768,6 +2768,34 @@ compare() {
 	export CGO_ENABLED=0
 }
 
+# root_packages prints the import path and the name of each package of the module in the current
+# directory: those of ./..., and those that ./... leaves out but other modules import by path, in
+# directories named testdata or starting with _, outside nested modules and vendor directories.
+root_packages() {
+	local f d p dirs=()
+	go list -f '{{.ImportPath}} {{.Name}}' ./... || return 1
+	while IFS= read -r d; do
+		dirs+=("$d")
+	done < <(find . -name '*.go' -not -name '*_test.go' -print | while IFS= read -r f; do
+		d="$(dirname -- "$f")"
+		if ! [[ "$d/" =~ /(testdata|_[^/]*)/ ]] || [[ "$d/" =~ /(vendor|\.[^/]+)/ ]]; then
+			continue
+		fi
+		p="$d"
+		while [ "$p" != . ]; do
+			if [ -e "$p/go.mod" ]; then
+				continue 2
+			fi
+			p="$(dirname -- "$p")"
+		done
+		printf '%s\n' "$d"
+	done | sort -u)
+	# A package that the build constraints of this platform exclude has none here.
+	if [ "${#dirs[@]}" -gt 0 ]; then
+		go list -e -f '{{if not .Error}}{{.ImportPath}} {{.Name}}{{end}}' "${dirs[@]}" | sed '/^$/d'
+	fi
+}
+
 # compare_root VERSION compares the API of the root module with that of the tag VERSION: its path,
 # the names of its packages, which apidiff ignores, and the rest with apidiff. Packages under
 # internal cannot be imported by other modules.
@@ -2788,8 +2816,8 @@ compare_root() {
 	for platform in {linux/386,linux/amd64,linux/arm64,windows/386,windows/amd64,windows/arm64,darwin/amd64,darwin/arm64}/{0,1}; do
 		target="${platform%/*}"
 		export GOOS="${target%/*}" GOARCH="${target#*/}" CGO_ENABLED="${platform##*/}"
-		released_pkgs="$(cd "$dir" && go list -f '{{.ImportPath}} {{.Name}}' ./...)"
-		current_pkgs="$(go list -f '{{.ImportPath}} {{.Name}}' ./...)"
+		released_pkgs="$(cd "$dir" && root_packages)"
+		current_pkgs="$(root_packages)"
 		names="$(awk 'NR == FNR { name[$1] = $2; next }
 			$1 !~ /(^|\/)internal(\/|$)/ && ($1 in name) && name[$1] != $2 {
 				print "- package " $1 ": name changed from " name[$1] " to " $2
