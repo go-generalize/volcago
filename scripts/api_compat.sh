@@ -694,7 +694,7 @@ func newReach(pkg *types.Package) *reach {
 	return &reach{pkg: pkg, seen: map[string]bool{}, found: map[string]*types.TypeName{},
 		instances: map[string]*types.Named{}, local: map[string]*types.TypeName{},
 		anon: map[string]*types.Interface{}, structs: map[string]*types.Struct{},
-		embeds: map[string]*types.Struct{}, foreign: map[string]*types.Package{}}
+		embeds: map[string]*types.Struct{}, literals: map[string]*types.Struct{}, foreign: map[string]*types.Package{}}
 }
 
 func main() {
@@ -863,6 +863,18 @@ func main() {
 			if !known {
 				concrete = append(concrete, sealedIface{name, r.embeds[key]})
 			}
+		}
+		// Whether the struct literals can be compared, for the type arguments of those that hold type
+		// parameters.
+		literals := make([]string, 0, len(r.literals))
+		for key := range r.literals {
+			literals = append(literals, key)
+		}
+		sort.Strings(literals)
+		for _, key := range literals {
+			name := fmt.Sprintf("@%x", key)
+			fmt.Printf("local %s\n", name)
+			emitComparability(name, r.literals[key])
 		}
 		// The types of other packages that the API reaches, listed below under their encoded names: a
 		// type of a dependency can stop satisfying an interface of it that callers can name.
@@ -1575,6 +1587,9 @@ type reach struct {
 	// as the result of a generic function: a field or a method that callers select on a value of one
 	// is promoted from a type that can change, which can hide it or make it ambiguous.
 	embeds map[string]*types.Struct
+	// Every struct literal, by its text: whether callers can compare values of one depends on the
+	// types of its fields, unexported ones of internal packages included, which can change.
+	literals map[string]*types.Struct
 	// The public packages other than pkg whose unexported fields the structs that it reaches have, by
 	// path: their types convert to those structs.
 	foreign map[string]*types.Package
@@ -1685,6 +1700,7 @@ func (r *reach) visit(t types.Type) {
 			r.visit(u.At(i).Type())
 		}
 	case *types.Struct:
+		r.literals[expand(u)] = u
 		for i := range u.NumFields() {
 			if !u.Field(i).Exported() && !hasTypeParam(u) {
 				r.structs[expand(u)] = u
@@ -1740,6 +1756,39 @@ func (r *reach) visitMethods(it *types.Interface) {
 }
 
 // emitType prints the records of the type obj under name.
+// emitComparability prints whether t, a struct literal, is comparable and strictly comparable, or,
+// when it holds type parameters, for which of their arguments.
+func emitComparability(name string, t types.Type) {
+	if !hasTypeParam(t) {
+		if types.Comparable(t) {
+			fmt.Printf("comparable %s\n", name)
+		}
+		if strictlyComparable(t) {
+			fmt.Printf("strictcomparable %s\n", name)
+		}
+		return
+	}
+	for _, strict := range []bool{false, true} {
+		params, ok := comparableIf(t, strict, map[*types.Named]bool{})
+		if !ok {
+			continue
+		}
+		list := []string{}
+		for i := range params {
+			list = append(list, strconv.Itoa(i))
+		}
+		sort.Strings(list)
+		if len(list) == 0 {
+			list = []string{"-"}
+		}
+		kind := "comparableif"
+		if strict {
+			kind = "strictif"
+		}
+		fmt.Printf("%s %s %s\n", kind, name, strings.Join(list, ","))
+	}
+}
+
 // emitMethods prints the methods of the method set of ptr, a pointer to base or base itself, that
 // listed accepts, and which of them the method set of base, a value, holds: one whose receiver
 // becomes a pointer leaves it.
