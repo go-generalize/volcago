@@ -12,6 +12,9 @@ import (
 	"golang.org/x/xerrors"
 )
 
+// indexesField is the name of the field that holds the indexes of the struct.
+const indexesField = "Indexes"
+
 // modelBuilder builds the template parameters of the repository of a parsed struct.
 type modelBuilder struct {
 	param templateParameter
@@ -186,8 +189,8 @@ func (g *modelBuilder) hasMetaFields() (bool, error) {
 func (g *modelBuilder) parseIndexesField(tags *structtag.Tags) error {
 	g.param.EnableIndexes = true
 	fieldInfo := &FieldInfo{
-		FsTag:     "Indexes",
-		Field:     "Indexes",
+		FsTag:     indexesField,
+		Field:     indexesField,
 		FieldType: typeBoolMap,
 	}
 
@@ -238,7 +241,7 @@ func (g *modelBuilder) addEntry(e parsedEntry) error {
 		return nil
 	}
 
-	if !e.nested && e.rawName == "Indexes" && typeName == typeBoolMap {
+	if !e.nested && e.rawName == indexesField && typeName == typeBoolMap {
 		if err := g.parseIndexesField(tags); err != nil {
 			return xerrors.Errorf("failed to parse indexes field: %w", err)
 		}
