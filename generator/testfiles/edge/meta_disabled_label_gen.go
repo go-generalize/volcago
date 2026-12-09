@@ -7,6 +7,10 @@ const (
 	MetaDisabledIndexLabelNameLike        = "n3" // like-match of Name
 	MetaDisabledIndexLabelNamePrefix      = "n1" // prefix-match of Name
 	MetaDisabledIndexLabelNameSuffix      = "n2" // suffix-match of Name
+	MetaDisabledIndexLabelEmailEqual      = "e4" // perfect-match of Email
+	MetaDisabledIndexLabelEmailLike       = "e3" // like-match of Email
+	MetaDisabledIndexLabelEmailPrefix     = "e1" // prefix-match of Email
+	MetaDisabledIndexLabelEmailSuffix     = "e2" // suffix-match of Email
 	MetaDisabledIndexLabelCreatedAtPrefix = "c1" // prefix-match of CreatedAt
 	MetaDisabledIndexLabelCreatedAtSuffix = "c2" // suffix-match of CreatedAt
 	MetaDisabledIndexLabelCreatedAtLike   = "c3" // like-match of CreatedAt

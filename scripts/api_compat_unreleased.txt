@@ -1,0 +1,10 @@
+# Tags without a release on GitHub, such as one whose release failed. scripts/api_compat.sh fails
+# when a tag has no release and is not listed here, so a deleted release is not replaced with a
+# rebuild. Each line is the version, the commit of its tag, which must match, and what to do:
+#   build  the CLI is built from the tag, as the release would have been, and serves as the baseline
+#   skip   its generated API is not compared, for a tag whose CLI cannot serve as a baseline, for
+#          example because it does not build; the API of the root module is still compared
+# For example:
+#   v1.14.0 0123456789abcdef0123456789abcdef01234567 build
+# A line applies only while the tag has no release; once published, the release is compared, with
+# the digests GitHub records for its immutable archives when scripts/release_digests.txt has none.

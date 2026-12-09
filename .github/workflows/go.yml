@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # The Go that setup-go installs, never a newer one that a go.mod would select: an oldstable job
+  # must fail when a module needs a newer Go than oldstable.
+  GOTOOLCHAIN: local
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -17,11 +22,6 @@ jobs:
       fail-fast: false
       matrix:
         go: [oldstable, stable]
-
-    services:
-      firestore:
-        image: google/cloud-sdk
-        options: -ti
 
     env:
       GO111MODULE: on
@@ -92,13 +92,22 @@ jobs:
     # The generated samples must not depend on the platform that generates them.
     runs-on: macos-latest
 
+    strategy:
+      fail-fast: false
+      matrix:
+        # make gen_samples runs the CLI, whose files build constraints can select by Go release.
+        go: [oldstable, stable]
+
     steps:
       - uses: actions/checkout@v7
+        with:
+          # scripts/api_compat.sh generates the fixtures of the release tags.
+          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@v7
         with:
-          go-version: stable
+          go-version: ${{ matrix.go }}
 
       - name: Install flock
         run: brew install flock
@@ -129,3 +138,153 @@ jobs:
             echo 'make gen_samples on macOS changed the samples'
             exit 1
           fi
+
+      - name: Check the generated API against the releases with the macOS CLI
+        # The api-compat job compares the root module for every platform already.
+        env:
+          # scripts/api_compat.sh asks the GitHub API which tags have a release.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: API_COMPAT_ROOT=0 scripts/api_compat.sh
+
+  test-windows:
+    # The CLI runs on Windows too, where paths and line endings differ. The emulator tests need the
+    # Linux job.
+    runs-on: windows-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # Build constraints can select the files of the CLI by Go release, as on Linux.
+        go: [oldstable, stable]
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # scripts/api_compat.sh generates the fixtures of the release tags.
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go }}
+
+      - name: Install mockgen
+        # The checkout can have CRLF line endings.
+        run: GOBIN="$(pwd -W)/bin" go install "go.uber.org/mock/mockgen@$(tr -d '\r' <Makefile | sed -n 's/^MOCKGEN_VERSION := //p')"
+
+      - name: Compare the committed samples with the generator output
+        run: |
+          go test ./generator -run '^TestGolden$' -count=1 -v -require-mocks -mocks-file "$RUNNER_TEMP/mocks.txt" |
+            tee "$RUNNER_TEMP/golden.log"
+          grep -q '^--- PASS: TestGolden ' "$RUNNER_TEMP/golden.log"
+
+      - name: Run the tests without the emulator
+        run: |
+          go test ./... -count=1
+          # A fixture module can be left without Go files, as in make test.
+          for m in examples generator/testfiles; do
+            (cd "$m" && { [ -z "$(find . -name '*.go' -print -quit)" ] || go test ./... -count=1; }) || exit 1
+          done
+
+      - name: Regenerate the samples with the CLI
+        # TestGolden renders without the CLI. This runs volcago.exe, for each Windows architecture
+        # that the runner can execute, in place of the committed files.
+        run: |
+          scripts/regen_with_cli.sh amd64 386
+          # The mocks in examples are ignored by git, so each mock that TestGolden listed must exist.
+          test -s "$RUNNER_TEMP/mocks.txt"
+          while IFS= read -r f; do
+            if [ ! -f "$(cygpath -u "$f")" ]; then
+              echo "missing mock: $f"
+              exit 1
+            fi
+          done <"$RUNNER_TEMP/mocks.txt"
+          # The mocks of examples now exist: they must compile, and TestGolden compares them too.
+          for m in examples generator/testfiles; do (cd "$m" && go build ./...) || exit 1; done
+          go test ./generator -run '^TestGolden$' -count=1 -v -require-mocks | tee "$RUNNER_TEMP/golden2.log"
+          grep -q '^--- PASS: TestGolden ' "$RUNNER_TEMP/golden2.log"
+
+      - name: Check the generated API against the releases with the Windows CLI
+        # The api-compat job compares the root module for every platform already.
+        env:
+          # scripts/api_compat.sh asks the GitHub API which tags have a release.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          API_COMPAT_ROOT=0 GOARCH=amd64 scripts/api_compat.sh
+          API_COMPAT_ROOT=0 GOARCH=386 scripts/api_compat.sh
+
+  api-compat:
+    # The Go API of the root module (generator, pkg) and the generated API must stay compatible
+    # within v1. gorelease compares the root module with the latest release; scripts/api_compat.sh
+    # compares the root module and the generated API with every release from v1.13.1 on. Build
+    # constraints can select files by Go release, so both supported releases run. The CLI flags are
+    # not checked.
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        go: [oldstable, stable]
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # scripts/api_compat.sh generates the fixtures of the release tag.
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go }}
+
+      - name: Regenerate the samples with the Linux CLI
+        # The CLI can differ by architecture, through build constraints. The runner executes the
+        # amd64 and 386 builds; the mocks of examples, ignored by git, are compared by TestGolden.
+        run: |
+          make bootstrap
+          scripts/regen_with_cli.sh amd64 386
+          for m in examples generator/testfiles; do (cd "$m" && go build ./...) || exit 1; done
+          go test ./generator -run '^TestGolden$' -count=1 -v -require-mocks -mocks-file "$RUNNER_TEMP/mocks.txt" |
+            tee "$RUNNER_TEMP/golden.log"
+          grep -q '^--- PASS: TestGolden ' "$RUNNER_TEMP/golden.log"
+          test -s "$RUNNER_TEMP/mocks.txt"
+          while IFS= read -r f; do
+            if [ ! -f "$f" ]; then
+              echo "missing mock: $f"
+              exit 1
+            fi
+          done <"$RUNNER_TEMP/mocks.txt"
+
+      - name: Check the Go API against the latest release
+        # golang.org/x/exp has no tags; the pseudo-version pins a commit of 2026-11-13. The base is
+        # given, so a changed module path cannot make gorelease treat the module as new. The base is
+        # the latest release of the major version of the module path; a tag on the commit under test
+        # is not a base, and a new major version has none at first.
+        run: |
+          major="$(go list -m | sed -n 's|.*/\(v[0-9][0-9]*\)$|\1|p')"
+          major="${major:-v1}"
+          base="$(git tag --list "$major.*" --no-contains HEAD |
+            { grep -E "^$major\.[0-9]+\.[0-9]+\$" || [ "$?" -eq 1 ]; } | sort -V | tail -n 1)"
+          if [ -z "$base" ]; then
+            test "$major" != v1
+            echo "No $major release yet"
+            exit 0
+          fi
+          go run golang.org/x/exp/cmd/gorelease@v0.0.0-20261113113407-e3970619a1a4 -base="$base"
+
+      - name: Check the generated API and the root module against the releases
+        env:
+          # scripts/api_compat.sh asks the GitHub API which tags have a release.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          scripts/api_compat.sh
+          # The generators again for 386; the root module was compared for every platform above.
+          API_COMPAT_ROOT=0 GOARCH=386 scripts/api_compat.sh
+
+  api-compat-release:
+    # The check that a release runs, on every platform of the release, so that it works when needed.
+    uses: ./.github/workflows/api-compat-release.yml

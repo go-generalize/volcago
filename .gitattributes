@@ -2,3 +2,5 @@
 *_gen.go text eol=lf
 examples/**/*.go text eol=lf
 generator/testfiles/**/*.go text eol=lf
+# The shell scripts run on Windows too, where bash rejects CRLF.
+*.sh text eol=lf

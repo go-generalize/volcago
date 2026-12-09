@@ -214,6 +214,36 @@ func (mr *MockMetaDisabledRepositoryMockRecorder) Get(ctx, id any, opts ...any) 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockMetaDisabledRepository)(nil).Get), varargs...)
 }
 
+// GetByEmail mocks base method.
+func (m *MockMetaDisabledRepository) GetByEmail(ctx context.Context, email string) (*edge.MetaDisabled, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetByEmail", ctx, email)
+	ret0, _ := ret[0].(*edge.MetaDisabled)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetByEmail indicates an expected call of GetByEmail.
+func (mr *MockMetaDisabledRepositoryMockRecorder) GetByEmail(ctx, email any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByEmail", reflect.TypeOf((*MockMetaDisabledRepository)(nil).GetByEmail), ctx, email)
+}
+
+// GetByEmailWithTx mocks base method.
+func (m *MockMetaDisabledRepository) GetByEmailWithTx(tx *firestore.Transaction, email string) (*edge.MetaDisabled, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetByEmailWithTx", tx, email)
+	ret0, _ := ret[0].(*edge.MetaDisabled)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetByEmailWithTx indicates an expected call of GetByEmailWithTx.
+func (mr *MockMetaDisabledRepositoryMockRecorder) GetByEmailWithTx(tx, email any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByEmailWithTx", reflect.TypeOf((*MockMetaDisabledRepository)(nil).GetByEmailWithTx), tx, email)
+}
+
 // GetCollection mocks base method.
 func (m *MockMetaDisabledRepository) GetCollection() *firestore.CollectionRef {
 	m.ctrl.T.Helper()

@@ -24,7 +24,9 @@ bootstrap_golangci_lint:
 .PHONY: test
 test:
 	go test ./... -v $(TEST_OPT)
-	for m in $(SUB_MODULES); do (cd $$m && go test ./... -v $(TEST_OPT)) || exit 1; done
+	@# A fixture module can be left without Go files. One with files runs, so that build tags cannot
+	@# skip it silently.
+	for m in $(SUB_MODULES); do (cd $$m && { [ -z "$$(find . -name '*.go' -print -quit)" ] || go test ./... -v $(TEST_OPT); }) || exit 1; done
 
 .PHONY: code_clean
 code_clean:

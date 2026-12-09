@@ -4,26 +4,128 @@ on:
   push:
     tags:
     - "v[0-9]+.[0-9]+.[0-9]+"
+  # For a release tag whose run can no longer be rerun, which GitHub allows for 30 days: run this
+  # workflow on the tag (gh workflow run release.yml --ref vX.Y.Z). It builds and checks the commit of
+  # the tag again before publishing.
+  # https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs
+  workflow_dispatch:
 
 jobs:
-  goreleaser:
+  api-compat:
+    # Builds the release and checks the generated API with each CLI, before anything is published.
+    # Only on a tag: a run on a branch has no release to publish.
+    if: github.ref_type == 'tag'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/api-compat-release.yml
+    with:
+      version: ${{ github.ref_name }}
+
+  publish:
+    # Publishes the archives that api-compat built with GoReleaser and checked, not a new build.
+    needs: api-compat
     runs-on: ubuntu-latest
+    # A request that never returns stops the job instead of holding the publisher of every release;
+    # scripts/publish_release.sh resumes after it.
+    timeout-minutes: 60
+    # One publisher at a time, for any version: a release published meanwhile would change the
+    # baselines of another. scripts/publish_release.sh can be run again after one.
+    concurrency:
+      group: publish-release
+      # Every waiting publisher keeps its place; by default a third one would cancel the waiting one.
+      # https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency
+      queue: max
+    permissions:
+      contents: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 1
+      # For scripts/publish_release.sh, of the commit of the tag.
+      - uses: actions/checkout@v7
 
-      - name: Setup Go
-        uses: actions/setup-go@v7
+      - uses: actions/download-artifact@v8
         with:
-          go-version: stable
+          artifact-ids: ${{ needs.api-compat.outputs.artifact }}
+          path: dist
 
-      - name: Run GoReleaser
-        uses: goreleaser/goreleaser-action@v7
-        with:
-          version: latest
-          args: release --clean
-          workdir: cmd/volcago
+      - name: Publish the release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.api-compat.outputs.version }}
+          COMMIT: ${{ needs.api-compat.outputs.commit }}
+          FILES: ${{ needs.api-compat.outputs.files }}
+          TAGS: ${{ needs.api-compat.outputs.tags }}
+        run: |
+          if [ "$VERSION" != "$TAG" ]; then
+            echo "api-compat built $VERSION, not $TAG" >&2
+            exit 1
+          fi
+          # The release is published in several requests, and the archives must stay with the commit
+          # they were built from, which go install also takes: an active ruleset has to block updates
+          # and deletions of the tag.
+          protected=
+          for id in $(gh api --paginate "repos/$GH_REPO/rulesets?includes_parents=true" \
+            --jq '.[] | select(.target == "tag" and .enforcement == "active") | .id'); do
+            ruleset="$(gh api "repos/$GH_REPO/rulesets/$id")"
+            if ! jq -e '[.rules[].type] | index("update") and index("deletion")' <<<"$ruleset" >/dev/null; then
+              continue
+            fi
+            included=''
+            # Only patterns whose meaning is plain are taken, compared as strings: ~ALL, the ref of
+            # the tag, or refs/tags/ with a prefix of letters, digits, dots, dashes and underscores
+            # and one * at the end. A ruleset with any exclusion is not taken.
+            while IFS= read -r pattern; do
+              prefix="${pattern#refs/tags/}"
+              prefix="${prefix%\*}"
+              if [ "$pattern" = "~ALL" ] || [ "$pattern" = "refs/tags/$TAG" ] ||
+                { [ "$pattern" = "refs/tags/$prefix*" ] && [[ "$prefix" =~ ^[A-Za-z0-9._-]*$ ]] &&
+                  [[ "$TAG" == "$prefix"* && "$TAG" != */* ]]; }; then
+                included=1
+              fi
+            done < <(jq -r '.conditions.ref_name.include[]?' <<<"$ruleset")
+            excluded="$(jq -r '.conditions.ref_name.exclude // [] | length' <<<"$ruleset")"
+            if [ -n "$included" ] && [ "$excluded" = 0 ]; then
+              protected=1
+            fi
+          done
+          if [ -z "$protected" ]; then
+            echo "No active tag ruleset blocks updates and deletions of $TAG" >&2
+            exit 1
+          fi
+          # The tag can have been moved since the files were built, or this can be a rerun after that.
+          # The peeled line of an annotated tag names its commit.
+          refs="$(git ls-remote "https://github.com/$GH_REPO" "refs/tags/$TAG" "refs/tags/$TAG^{}")"
+          tagged="$(awk -v t="refs/tags/$TAG^{}" '$2 == t { print $1 }' <<<"$refs")"
+          if [ -z "$tagged" ]; then
+            tagged="$(awk -v t="refs/tags/$TAG" '$2 == t { print $1 }' <<<"$refs")"
+          fi
+          if [ "$tagged" != "$COMMIT" ]; then
+            echo "$TAG points to ${tagged:-nothing}, not to $COMMIT, which was built and checked" >&2
+            exit 1
+          fi
+          # No earlier release may have been tagged, moved or published since the checks chose their
+          # baselines.
+          # The lower and the higher tags come from one reading: a tag pushed between two could be
+          # missed by both.
+          all="$(scripts/release_tags.sh "https://github.com/$GH_REPO" "$VERSION" side)"
+          list="$(awk '$4 == "lower" { print $1, $2, $3 }' <<<"$all")"
+          got="$(paste -sd ' ' - <<<"$list")"
+          if [ "$got" != "$TAGS" ]; then
+            echo "The release tags changed since the checks; run the release workflow again" >&2
+            exit 1
+          fi
+          # Releases of the major are published in ascending order: none below a published one,
+          # unless this one is published already and is only checked again. A higher tag that is not
+          # published does not stop it.
+          higher="$(awk '$4 == "higher" && $3 == "published" { print $1 }' <<<"$all")"
+          if [ -n "$higher" ]; then
+            released="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft | not) | .tag_name')"
+            if ! grep -qxF "$TAG" <<<"$released"; then
+              echo "Higher releases of the major are published already: $(paste -sd ' ' - <<<"$higher")" >&2
+              exit 1
+            fi
+          fi
+          # gh release create deletes a release whose publication it takes for failed, even when
+          # GitHub published it; this script can be run again instead.
+          read -ra files <<<"$FILES"
+          RELEASE_REPO="https://github.com/$GH_REPO" scripts/publish_release.sh "$TAG" dist "${files[@]}"
