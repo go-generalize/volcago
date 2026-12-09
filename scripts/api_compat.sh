@@ -2236,9 +2236,15 @@ func constraints(dir string, tags []string) error {
 		var lines []string
 		if ext == ".go" {
 			fset := token.NewFileSet()
-			f, err := parser.ParseFile(fset, path, nil, parser.PackageClauseOnly|parser.ParseComments)
+			f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly|parser.ParseComments)
 			if err != nil {
 				return err
+			}
+			// A file that imports "C" is built with cgo only, as under the cgo tag.
+			for _, imp := range f.Imports {
+				if p, err := strconv.Unquote(imp.Path.Value); err == nil && p == "C" && !ok("cgo") {
+					fmt.Printf("%s: import \"C\"\n", filepath.ToSlash(rel))
+				}
 			}
 			for _, g := range f.Comments {
 				if g.Pos() >= f.Package {
@@ -3254,13 +3260,14 @@ compare() {
 	if [ "$(go env GOARCH)" = "$(go env GOHOSTARCH)" ] && [ "$(go env GOOS)" = "$(go env GOHOSTOS)" ]; then
 		cgo_settings+=(1)
 	fi
-	# The comparisons load the fixtures without build tags, with cgo off and on, for the platform of
-	# this run: a handwritten file under another constraint, as the internal tag of the tests, could
-	# give the output an API that they do not see. Only cgo and the tags that no build sets are
-	# allowed outside the tests.
+	# The comparisons load the fixtures without build tags for the platform of this run, and the CLIs
+	# generate them with one cgo setting: a handwritten file under another constraint, as the internal
+	# tag of the tests, or under the cgo tag or importing "C", which users who run volcago with the
+	# other cgo setting load instead, could give the output an API that they do not see. Only the tags
+	# that no build sets are allowed outside the tests.
 	for m in "${modules[@]}"; do
 		for side in released current; do
-			untested="$("$tmp/tools/modproxy$exe" -constraints "$tmp/$name/$side/$m" cgo)" || exit 1
+			untested="$("$tmp/tools/modproxy$exe" -constraints "$tmp/$name/$side/$m")" || exit 1
 			if [ -n "$untested" ]; then
 				echo "The fixtures of $name in $m on the $side side have build constraints that the comparison does not cover:"
 				printf '%s\n' "$untested" | sed 's/^/- /'
@@ -3615,7 +3622,7 @@ for m in "${modules[@]}"; do
 	fi
 	# Every fixture of HEAD, those that later releases compare with included, even without a release
 	# to compare with now: one under a constraint that the comparisons do not cover would block them.
-	untested="$("$tmp/tools/modproxy$exe" -constraints "$tmp/HEAD-all/current/$m" cgo)" || exit 1
+	untested="$("$tmp/tools/modproxy$exe" -constraints "$tmp/HEAD-all/current/$m")" || exit 1
 	if [ -n "$untested" ]; then
 		echo "The fixtures of HEAD in $m have build constraints that the comparison does not cover:"
 		printf '%s\n' "$untested" | sed 's/^/- /'
