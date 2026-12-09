@@ -190,8 +190,11 @@ else
 	echo "Draft $id of $tag"
 	# Marked before the first upload, whose response can be lost while it still lands later.
 	gh api --method PATCH "repos/$GH_REPO/releases/$id" -f name="$marked" >/dev/null
+	# Each attempt has a deadline, and the retries a total one: a response that never comes stops the
+	# run, which a rerun resumes on the marked draft, instead of holding the publisher of every
+	# release.
 	for f in "${files[@]}"; do
-		curl -fsS --retry 3 -o /dev/null -X POST -H "Authorization: Bearer $GH_TOKEN" \
+		curl -fsS --connect-timeout 30 --max-time 600 --retry 3 --retry-max-time 1800 -o /dev/null -X POST -H "Authorization: Bearer $GH_TOKEN" \
 			-H "Content-Type: application/octet-stream" --data-binary "@$dir/$f" \
 			"https://uploads.github.com/repos/$GH_REPO/releases/$id/assets?name=$f"
 	done
