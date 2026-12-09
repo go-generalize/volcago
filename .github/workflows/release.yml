@@ -25,6 +25,9 @@ jobs:
     # Publishes the archives that api-compat built with GoReleaser and checked, not a new build.
     needs: api-compat
     runs-on: ubuntu-latest
+    # A request that never returns stops the job instead of holding the publisher of every release;
+    # scripts/publish_release.sh resumes after it.
+    timeout-minutes: 60
     # One publisher at a time, for any version: a release published meanwhile would change the
     # baselines of another. scripts/publish_release.sh can be run again after one.
     concurrency:
