@@ -82,8 +82,8 @@ func (g *Generator) Generate(structName string, opt GenerateOption) error {
 	return nil
 }
 
-// prepare finds structName and parses it into a structGenerator.
-func (g *Generator) prepare(structName string, opt GenerateOption) (*structGenerator, error) {
+// prepare finds structName and builds the renderer of its repository.
+func (g *Generator) prepare(structName string, opt GenerateOption) (*renderer, error) {
 	var typ *types.Object
 	for k, v := range g.types {
 		split := strings.Split(k, ".")
@@ -103,15 +103,17 @@ func (g *Generator) prepare(structName string, opt GenerateOption) (*structGener
 		return nil, xerrors.Errorf("struct not found: %s", structName)
 	}
 
-	gen, err := newStructGenerator(typ, structName, g.AppVersion, opt)
+	parsed := parseStruct(typ)
+
+	gen, err := newModelBuilder(parsed, structName, g.AppVersion, opt)
 
 	if err != nil {
 		return nil, xerrors.Errorf("failed to initialize generator: %w", err)
 	}
 
-	if err := gen.parseType(); err != nil {
+	if err := gen.addFields(); err != nil {
 		return nil, xerrors.Errorf("failed to parse type: %w", err)
 	}
 
-	return gen, nil
+	return &renderer{param: gen.param, outputDir: opt.OutputDir}, nil
 }

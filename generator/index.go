@@ -27,7 +27,7 @@ func isUseIndexer(filters []string, p1, p2 string) bool {
 	return false
 }
 
-func (g *structGenerator) appendIndexer(tags *structtag.Tags, fieldInfo *FieldInfo) (*FieldInfo, error) {
+func (g *modelBuilder) appendIndexer(tags *structtag.Tags, fieldInfo *FieldInfo) (*FieldInfo, error) {
 	filters := make([]string, 0)
 	if tags != nil {
 		idr, err := tags.Get("indexer")

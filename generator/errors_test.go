@@ -10,7 +10,10 @@ import (
 // TestErrors pins the errors for models that the generator rejects. Each case is a module of its
 // own, as a fixture that fails would stop TestGolden and make gen_samples.
 func TestErrors(t *testing.T) {
-	const key = "ID string `firestore:\"-\" firestore_key:\"\"`"
+	const (
+		key       = "ID string `firestore:\"-\" firestore_key:\"\"`"
+		uniqueErr = "The only field type that uses the `unique` tag is a string"
+	)
 
 	tests := []struct {
 		name string
@@ -59,7 +62,21 @@ func TestErrors(t *testing.T) {
 		{
 			name:   "unique on a field that is not a string",
 			fields: key + "\n\tN int `firestore:\"n\" unique:\"\"`",
-			want:   "The only field type that uses the `unique` tag is a string",
+			want:   uniqueErr,
+		},
+		{
+			// The generator cannot walk a pointer to a pointer to a struct. The fields are handled
+			// in order, so the error of the field before it is returned first.
+			name:   "error before a field that cannot be walked",
+			fields: key + "\n\tN int `firestore:\"n\" unique:\"\"`\n\tP **Inner",
+			decls:  "type Inner struct {\n\tS string\n}",
+			want:   uniqueErr,
+		},
+		{
+			name:   "error in a nested struct",
+			fields: key + "\n\tOuter Outer",
+			decls:  "type Outer struct {\n\tInner Inner\n}\n\ntype Inner struct {\n\tN int `unique:\"\"`\n}",
+			want:   "failed to parse type: failed to parse struct: failed to parse Outer: failed to parse Inner: ",
 		},
 		{
 			name:   "invalid firestore_key",
