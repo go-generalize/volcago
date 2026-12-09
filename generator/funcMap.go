@@ -12,7 +12,8 @@ import (
 	"github.com/samber/lo"
 )
 
-func (g *structGenerator) getFuncMap() template.FuncMap {
+// funcMap returns the functions of the templates, some of which print signatures from p.
+func funcMap(p *templateParameter) template.FuncMap {
 	return template.FuncMap{
 		"Parse": func(fieldType string) string {
 			fieldType = strings.TrimPrefix(fieldType, "[]")
@@ -77,7 +78,7 @@ func (g *structGenerator) getFuncMap() template.FuncMap {
 		"GetFunc": func() string {
 			raw := fmt.Sprintf(
 				"Get(ctx context.Context, %s %s, opts ...GetOption) (*%s, error)",
-				g.param.KeyValueName, g.param.KeyFieldType, g.param.StructNameRef,
+				p.KeyValueName, p.KeyFieldType, p.StructNameRef,
 			)
 			return raw
 		},
@@ -150,142 +151,142 @@ func (g *structGenerator) getFuncMap() template.FuncMap {
 		"GetWithDocFunc": func() string {
 			raw := fmt.Sprintf(
 				"GetWithDoc(ctx context.Context, doc *firestore.DocumentRef, opts ...GetOption) (*%s, error)",
-				g.param.StructNameRef,
+				p.StructNameRef,
 			)
 			return raw
 		},
 		"InsertFunc": func() string {
-			return fmt.Sprintf("Insert(ctx context.Context, subject *%s) (_ %s, err error)", g.param.StructNameRef, g.param.KeyFieldType)
+			return fmt.Sprintf("Insert(ctx context.Context, subject *%s) (_ %s, err error)", p.StructNameRef, p.KeyFieldType)
 		},
 		"UpdateFunc": func() string {
-			return fmt.Sprintf("Update(ctx context.Context, subject *%s) (err error)", g.param.StructNameRef)
+			return fmt.Sprintf("Update(ctx context.Context, subject *%s) (err error)", p.StructNameRef)
 		},
 		"StrictUpdateFunc": func() string {
 			return fmt.Sprintf(
 				"StrictUpdate(ctx context.Context, id string, param *%sUpdateParam, opts ...firestore.Precondition) error",
-				g.param.StructName,
+				p.StructName,
 			)
 		},
 		"DeleteFunc": func() string {
-			return fmt.Sprintf("Delete(ctx context.Context, subject *%s, opts ...DeleteOption) (err error)", g.param.StructNameRef)
+			return fmt.Sprintf("Delete(ctx context.Context, subject *%s, opts ...DeleteOption) (err error)", p.StructNameRef)
 		},
 		"DeleteByFunc": func() string {
 			raw := fmt.Sprintf(
 				"DeleteBy%s(ctx context.Context, %s %s, opts ...DeleteOption) (err error)",
-				g.param.KeyFieldName, g.param.KeyValueName, g.param.KeyFieldType,
+				p.KeyFieldName, p.KeyValueName, p.KeyFieldType,
 			)
 			return raw
 		},
 		"GetMultiFunc": func() string {
 			raw := fmt.Sprintf(
 				"GetMulti(ctx context.Context, %s []%s, opts ...GetOption) ([]*%s, error)",
-				plural.Convert(g.param.KeyValueName), g.param.KeyFieldType, g.param.StructNameRef,
+				plural.Convert(p.KeyValueName), p.KeyFieldType, p.StructNameRef,
 			)
 			return raw
 		},
 		"InsertMultiFunc": func() string {
-			return fmt.Sprintf("InsertMulti(ctx context.Context, subjects []*%s) (_ []%s, er error)", g.param.StructNameRef, g.param.KeyFieldType)
+			return fmt.Sprintf("InsertMulti(ctx context.Context, subjects []*%s) (_ []%s, er error)", p.StructNameRef, p.KeyFieldType)
 		},
 		"UpdateMultiFunc": func() string {
-			return fmt.Sprintf("UpdateMulti(ctx context.Context, subjects []*%s) (er error)", g.param.StructNameRef)
+			return fmt.Sprintf("UpdateMulti(ctx context.Context, subjects []*%s) (er error)", p.StructNameRef)
 		},
 		"DeleteMultiFunc": func() string {
-			return fmt.Sprintf("DeleteMulti(ctx context.Context, subjects []*%s, opts ...DeleteOption) (er error)", g.param.StructNameRef)
+			return fmt.Sprintf("DeleteMulti(ctx context.Context, subjects []*%s, opts ...DeleteOption) (er error)", p.StructNameRef)
 		},
 		"DeleteMultiByFunc": func() string {
 			raw := fmt.Sprintf(
 				"DeleteMultiBy%s(ctx context.Context, %s []%s, opts ...DeleteOption) (er error)",
-				plural.Convert(g.param.KeyFieldName), plural.Convert(g.param.KeyValueName), g.param.KeyFieldType,
+				plural.Convert(p.KeyFieldName), plural.Convert(p.KeyValueName), p.KeyFieldType,
 			)
 			return raw
 		},
 		"SearchFunc": func() string {
 			return fmt.Sprintf(
 				"Search(ctx context.Context, param *%sSearchParam, q *firestore.Query) ([]*%s, error)",
-				g.param.StructName, g.param.StructNameRef,
+				p.StructName, p.StructNameRef,
 			)
 		},
 		"SearchByParamFunc": func() string {
 			return fmt.Sprintf(
 				"SearchByParam(ctx context.Context, param *%sSearchParam) ([]*%s, *PagingResult, error)",
-				g.param.StructName, g.param.StructNameRef,
+				p.StructName, p.StructNameRef,
 			)
 		},
 		"GetWithTxFunc": func() string {
 			raw := fmt.Sprintf(
 				"GetWithTx(tx *firestore.Transaction, %s %s, opts ...GetOption) (*%s, error)",
-				g.param.KeyValueName, g.param.KeyFieldType, g.param.StructNameRef,
+				p.KeyValueName, p.KeyFieldType, p.StructNameRef,
 			)
 			return raw
 		},
 		"GetWithDocWithTxFunc": func() string {
 			raw := fmt.Sprintf(
 				"GetWithDocWithTx(tx *firestore.Transaction, doc *firestore.DocumentRef, opts ...GetOption) (*%s, error)",
-				g.param.StructNameRef,
+				p.StructNameRef,
 			)
 			return raw
 		},
 		"InsertWithTxFunc": func() string {
 			return fmt.Sprintf(
 				"InsertWithTx(ctx context.Context, tx *firestore.Transaction, subject *%s) (_ %s, err error)",
-				g.param.StructNameRef, g.param.KeyFieldType,
+				p.StructNameRef, p.KeyFieldType,
 			)
 		},
 		"UpdateWithTxFunc": func() string {
-			return fmt.Sprintf("UpdateWithTx(ctx context.Context, tx *firestore.Transaction, subject *%s) (err error)", g.param.StructNameRef)
+			return fmt.Sprintf("UpdateWithTx(ctx context.Context, tx *firestore.Transaction, subject *%s) (err error)", p.StructNameRef)
 		},
 		"StrictUpdateWithTxFunc": func() string {
 			return fmt.Sprintf(
 				"StrictUpdateWithTx(tx *firestore.Transaction, id string, param *%sUpdateParam, opts ...firestore.Precondition) error",
-				g.param.StructName,
+				p.StructName,
 			)
 		},
 		"DeleteWithTxFunc": func() string {
 			return fmt.Sprintf(
 				"DeleteWithTx(ctx context.Context, tx *firestore.Transaction, subject *%s, opts ...DeleteOption) (err error)",
-				g.param.StructNameRef,
+				p.StructNameRef,
 			)
 		},
 		"DeleteByWithTxFunc": func() string {
 			return fmt.Sprintf(
 				"DeleteBy%sWithTx(ctx context.Context, tx *firestore.Transaction, %s %s, opts ...DeleteOption) (err error)",
-				g.param.KeyFieldName, g.param.KeyValueName, g.param.KeyFieldType,
+				p.KeyFieldName, p.KeyValueName, p.KeyFieldType,
 			)
 		},
 		"SearchWithTxFunc": func() string {
 			return fmt.Sprintf(
 				"SearchWithTx(tx *firestore.Transaction, param *%sSearchParam, q *firestore.Query) ([]*%s, error)",
-				g.param.StructName, g.param.StructNameRef,
+				p.StructName, p.StructNameRef,
 			)
 		},
 		"SearchByParamWithTxFunc": func() string {
 			return fmt.Sprintf(
 				"SearchByParamWithTx(tx *firestore.Transaction, param *%sSearchParam) ([]*%s, *PagingResult, error)",
-				g.param.StructName, g.param.StructNameRef,
+				p.StructName, p.StructNameRef,
 			)
 		},
 		"GetMultiWithTxFunc": func() string {
 			return fmt.Sprintf(
 				"GetMultiWithTx(tx *firestore.Transaction, %s []%s, opts ...GetOption) ([]*%s, error)",
-				plural.Convert(g.param.KeyValueName), g.param.KeyFieldType, g.param.StructNameRef,
+				plural.Convert(p.KeyValueName), p.KeyFieldType, p.StructNameRef,
 			)
 		},
 		"InsertMultiWithTxFunc": func() string {
 			return fmt.Sprintf(
 				"InsertMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*%s) (_ []string, er error)",
-				g.param.StructNameRef,
+				p.StructNameRef,
 			)
 		},
 		"UpdateMultiWithTxFunc": func() string {
-			return fmt.Sprintf("UpdateMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*%s) (er error)", g.param.StructNameRef)
+			return fmt.Sprintf("UpdateMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*%s) (er error)", p.StructNameRef)
 		},
 		"DeleteMultiWithTxFunc": func() string {
-			return fmt.Sprintf("DeleteMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*%s, opts ...DeleteOption) (er error)", g.param.StructNameRef)
+			return fmt.Sprintf("DeleteMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*%s, opts ...DeleteOption) (er error)", p.StructNameRef)
 		},
 		"DeleteMultiByWithTxFunc": func() string {
 			raw := fmt.Sprintf(
 				"DeleteMultiBy%sWithTx(ctx context.Context, tx *firestore.Transaction, %s []%s, opts ...DeleteOption) (er error)",
-				plural.Convert(g.param.KeyFieldName), plural.Convert(g.param.KeyValueName), g.param.KeyFieldType,
+				plural.Convert(p.KeyFieldName), plural.Convert(p.KeyValueName), p.KeyFieldType,
 			)
 			return raw
 		},

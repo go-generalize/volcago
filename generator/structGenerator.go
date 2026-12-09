@@ -5,12 +5,10 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"text/template"
 
 	"github.com/fatih/structtag"
 	"github.com/go-generalize/go-easyparser/types"
 	"github.com/go-generalize/volcago/pkg/fsutil"
-	"github.com/go-generalize/volcago/pkg/gocodegen"
 	"github.com/go-generalize/volcago/pkg/sliceutil"
 	"github.com/go-utils/gopackages"
 	"github.com/iancoleman/strcase"
@@ -373,72 +371,4 @@ func (g *structGenerator) parseTypeImpl(rawKey, fsKey string, obj *types.Object,
 	}
 
 	return nil
-}
-
-type generateTarget struct {
-	tmplName      string
-	generatedName string
-}
-
-func (g *structGenerator) targets() []generateTarget {
-	return []generateTarget{
-		{"gen.go.tmpl", g.param.GeneratedFileName + goFileExtension},
-		{"label.go.tmpl", g.param.FileName + "_label_gen.go"},
-		{"constant.go.tmpl", "constant_gen.go"},
-		{"errors.go.tmpl", "errors_gen.go"},
-		{"misc.go.tmpl", "misc_gen.go"},
-		{"query_builder.go.tmpl", "query_builder_gen.go"},
-		{"query_chainer.go.tmpl", "query_chain_gen.go"},
-		{"unique.go.tmpl", "unique_gen.go"},
-	}
-}
-
-func (g *structGenerator) codeGenerator() *gocodegen.GoCodeGenerator {
-	templates := template.Must(
-		template.New("").
-			Funcs(g.getFuncMap()).
-			ParseFS(templatesFS, "templates/*.tmpl"),
-	)
-
-	return gocodegen.NewGoCodeGenerator(templates)
-}
-
-func (g *structGenerator) generate() error {
-	gcgen := g.codeGenerator()
-
-	for _, t := range g.targets() {
-		if err := gcgen.GenerateTo(t.tmplName, g.param, filepath.Join(g.opt.OutputDir, t.generatedName)); err != nil {
-			return xerrors.Errorf("failed to generate %s: %w", t.generatedName, err)
-		}
-	}
-
-	return nil
-}
-
-// renderedFile is a generated file kept in memory.
-type renderedFile struct {
-	// Path is where generate writes the file: under GenerateOption.OutputDir.
-	Path    string
-	Content []byte
-}
-
-// render returns the files that generate writes, without writing them.
-func (g *structGenerator) render() ([]renderedFile, error) {
-	gcgen := g.codeGenerator()
-
-	targets := g.targets()
-	files := make([]renderedFile, 0, len(targets))
-	for _, t := range targets {
-		b, err := gcgen.Generate(t.tmplName, g.param)
-		if err != nil {
-			return nil, xerrors.Errorf("failed to generate %s: %w", t.generatedName, err)
-		}
-
-		files = append(files, renderedFile{
-			Path:    filepath.Join(g.opt.OutputDir, t.generatedName),
-			Content: b,
-		})
-	}
-
-	return files, nil
 }
