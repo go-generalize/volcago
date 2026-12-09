@@ -2063,6 +2063,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"go/ast"
 	"go/build/constraint"
 	"go/parser"
 	"go/token"
@@ -2236,9 +2237,16 @@ func constraints(dir string, tags []string) error {
 		var lines []string
 		if ext == ".go" {
 			fset := token.NewFileSet()
-			f, err := parser.ParseFile(fset, path, nil, parser.ImportsOnly|parser.ParseComments)
+			f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution|parser.ParseComments)
 			if err != nil {
 				return err
+			}
+			// A function without a body is implemented in assembly or elsewhere, which only linking a
+			// program shows to be still there; the comparison compiles packages only.
+			for _, decl := range f.Decls {
+				if fn, isFunc := decl.(*ast.FuncDecl); isFunc && fn.Body == nil {
+					fmt.Printf("%s: func %s without a body\n", filepath.ToSlash(rel), fn.Name.Name)
+				}
 			}
 			// A file that imports "C" is built with cgo only, as under the cgo tag.
 			for _, imp := range f.Imports {
@@ -3383,14 +3391,16 @@ root_packages() {
 # import the root module on any platform, while compare_root loads a few: a constraint on a platform,
 # as a GOOS or GOARCH tag or suffix or unix, could change the API on one that none of them is, and one
 # on anything else, as a feature level of an architecture (amd64.v2), an experiment or a custom tag,
-# for users who set it. Only cgo, which compare_root sets both ways, is evaluated. The candidate is
+# for users who set it. Only cgo, which compare_root sets both ways, is evaluated. A function without
+# a body, implemented in assembly or elsewhere, stops it too: compare_root compiles the packages
+# without linking a program, which alone shows that the implementation is still there. The candidate is
 # checked even without a release to compare it with, so that no release becomes a baseline that the
 # next one cannot be compared with.
 root_constraints() {
 	local untested
 	untested="$("$tmp/tools/modproxy$exe" -constraints "$1" cgo)" || exit 1
 	if [ -n "$untested" ]; then
-		echo "The root module $2 has build constraints that the comparison of its API does not cover; extend compare_root first:"
+		echo "The root module $2 has build constraints or functions without a body that the comparison of its API does not cover; extend compare_root first:"
 		printf '%s\n' "$untested" | sed 's/^/- /'
 		return 1
 	fi
