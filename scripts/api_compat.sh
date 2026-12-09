@@ -1080,7 +1080,7 @@ func main() {
 		for _, key := range names {
 			obj := r.found[key]
 			name := fmt.Sprintf("@%x", key)
-			if obj.Pkg() == pkg.Types || !obj.Exported() || types.IsInterface(obj.Type()) || generic(obj.Type()) || poolListed[name] {
+			if obj.Pkg() == pkg.Types || !obj.Exported() || poolListed[name] {
 				continue
 			}
 			poolListed[name] = true
@@ -1158,6 +1158,20 @@ func main() {
 		for _, key := range names {
 			// The name is encoded: the records separate a type from its members with a dot.
 			emitType(fmt.Sprintf("@%x", key), r.found[key], pkg.Types)
+		}
+		// The types of other packages that the other side reached, and this side no longer does, are
+		// listed whole too, so that a change of them, such as an alias that stands for another type,
+		// is still seen.
+		for _, key := range otherPool {
+			if _, ok := r.found[key]; ok {
+				continue
+			}
+			i := strings.LastIndex(key, ".")
+			if q := loaded[key[:i]]; q != nil && q != pkg.Types {
+				if obj, ok := q.Scope().Lookup(key[i+1:]).(*types.TypeName); ok {
+					emitType(fmt.Sprintf("@%x", key), obj, pkg.Types)
+				}
+			}
 		}
 		// Whether an instance of a generic type is comparable depends on its type arguments, so each
 		// instance that the API reaches is listed too.
@@ -2584,6 +2598,13 @@ doc_changes() {
 				split(k, f, SUBSEP)
 				if ((f[1] in newtype) && !(k in newselector)) {
 					print "- " p "." f[1] "." f[2] ": no longer a field"
+				}
+			}
+			# An exported type of another package that the old API named, which the new side looked up
+			# in vain: callers that name it no longer compile.
+			for (t in pool) {
+				if ((t in kind) && kind[t] != "instance" && !(t in newtype)) {
+					print "- " p "." t ": no longer found"
 				}
 			}
 			# A selector that is ambiguous at another depth, or no longer ambiguous, changes which
