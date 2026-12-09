@@ -2248,6 +2248,22 @@ func constraints(dir string, tags []string) error {
 					fmt.Printf("%s: func %s without a body\n", filepath.ToSlash(rel), fn.Name.Name)
 				}
 			}
+			// So can a directive to the compiler or to cgo, such as //go:nosplit, //go:linkname or
+			// //export, which the export data does not show. Only those that select files, run
+			// generators or embed files are allowed.
+			for _, g := range f.Comments {
+				for _, c := range g.List {
+					directive, isGo := strings.CutPrefix(c.Text, "//go:")
+					if isGo {
+						name, _, _ := strings.Cut(directive, " ")
+						if name != "build" && name != "generate" && name != "embed" {
+							fmt.Printf("%s: //go:%s\n", filepath.ToSlash(rel), name)
+						}
+					} else if strings.HasPrefix(c.Text, "//export ") || strings.HasPrefix(c.Text, "//line ") {
+						fmt.Printf("%s: %s\n", filepath.ToSlash(rel), strings.Fields(c.Text)[0])
+					}
+				}
+			}
 			// A file that imports "C" is built with cgo only, as under the cgo tag.
 			for _, imp := range f.Imports {
 				if p, err := strconv.Unquote(imp.Path.Value); err == nil && p == "C" && !ok("cgo") {
@@ -3392,15 +3408,16 @@ root_packages() {
 # as a GOOS or GOARCH tag or suffix or unix, could change the API on one that none of them is, and one
 # on anything else, as a feature level of an architecture (amd64.v2), an experiment or a custom tag,
 # for users who set it. Only cgo, which compare_root sets both ways, is evaluated. A function without
-# a body, implemented in assembly or elsewhere, stops it too: compare_root compiles the packages
-# without linking a program, which alone shows that the implementation is still there. The candidate is
+# a body, implemented in assembly or elsewhere, or a directive to the compiler or to cgo other than
+# //go:build, //go:generate and //go:embed stops it too: compare_root compiles the packages without
+# linking a program, which alone shows what they change. The candidate is
 # checked even without a release to compare it with, so that no release becomes a baseline that the
 # next one cannot be compared with.
 root_constraints() {
 	local untested
 	untested="$("$tmp/tools/modproxy$exe" -constraints "$1" cgo)" || exit 1
 	if [ -n "$untested" ]; then
-		echo "The root module $2 has build constraints or functions without a body that the comparison of its API does not cover; extend compare_root first:"
+		echo "The root module $2 has build constraints, functions without a body or directives that the comparison of its API does not cover; extend compare_root first:"
 		printf '%s\n' "$untested" | sed 's/^/- /'
 		return 1
 	fi
