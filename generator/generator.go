@@ -103,13 +103,15 @@ func (g *Generator) prepare(structName string, opt GenerateOption) (*renderer, e
 		return nil, xerrors.Errorf("struct not found: %s", structName)
 	}
 
-	gen, err := newStructGenerator(typ, structName, g.AppVersion, opt)
+	parsed := parseStruct(typ)
+
+	gen, err := newModelBuilder(parsed, structName, g.AppVersion, opt)
 
 	if err != nil {
 		return nil, xerrors.Errorf("failed to initialize generator: %w", err)
 	}
 
-	if err := gen.parseType(); err != nil {
+	if err := gen.addFields(); err != nil {
 		return nil, xerrors.Errorf("failed to parse type: %w", err)
 	}
 

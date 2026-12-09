@@ -1,0 +1,327 @@
+package generator
+
+import (
+	"log"
+	"path/filepath"
+	"strings"
+
+	"github.com/fatih/structtag"
+	"github.com/go-generalize/volcago/pkg/fsutil"
+	"github.com/go-utils/gopackages"
+	"github.com/iancoleman/strcase"
+	"golang.org/x/xerrors"
+)
+
+// modelBuilder builds the template parameters of the repository of a parsed struct.
+type modelBuilder struct {
+	param templateParameter
+
+	parsed     *parsedStruct
+	baseDir    string
+	structName string
+	opt        GenerateOption
+	dupMap     map[string]int
+}
+
+func newModelBuilder(parsed *parsedStruct, structName, appVersion string, opt GenerateOption) (*modelBuilder, error) {
+	g := &modelBuilder{
+		parsed:     parsed,
+		structName: structName,
+		opt:        opt,
+		dupMap:     make(map[string]int),
+	}
+
+	isSameDir, err := fsutil.IsSamePath(g.baseDir, g.opt.OutputDir)
+
+	if err != nil {
+		return nil, xerrors.Errorf("failed to call IsSamePath: %w", err)
+	}
+
+	var hasMetaFields bool
+	if !opt.DisableMetaFieldsDetection {
+		hasMetaFields, err = g.hasMetaFields()
+
+		if err != nil {
+			return nil, xerrors.Errorf("meta fields are invalid: %w", err)
+		}
+	}
+
+	g.param.FileName = g.parsed.fileName
+	g.param.GeneratedFileName = g.param.FileName + "_gen"
+	g.param.MetaFieldsEnabled = hasMetaFields
+	g.param.IsSubCollection = g.opt.Subcollection
+
+	g.param.AppVersion = appVersion
+	g.param.RepositoryInterfaceName = structName + "Repository"
+	g.param.RepositoryStructName = strcase.ToLowerCamel(g.param.RepositoryInterfaceName)
+
+	g.param.StructName = g.structName
+	g.param.StructNameRef = g.structName
+	g.param.PackageName = func() string {
+		pn := g.opt.PackageName
+		if pn == "" {
+			return g.parsed.pkgName
+		}
+		return pn
+	}()
+	g.param.CollectionName = func() string {
+		cn := g.opt.CollectionName
+		if cn == "" {
+			return g.structName
+		}
+		return cn
+	}()
+
+	g.param.MockGenPath = g.opt.MockGenPath
+	g.param.MockOutputPath = func() string {
+		mop := g.opt.MockOutputPath
+
+		mop = strings.ReplaceAll(mop, "{{ .GeneratedFileName }}", g.param.GeneratedFileName)
+		if !strings.HasSuffix(mop, goFileExtension) {
+			mop += goFileExtension
+		}
+		return mop
+	}()
+
+	if !isSameDir {
+		mod, err := gopackages.NewModule(g.baseDir)
+
+		if err != nil {
+			return nil, xerrors.Errorf("failed to initialize gopackages.Module: %w", err)
+		}
+
+		importPath, err := mod.GetImportPath(g.baseDir)
+
+		if err != nil {
+			return nil, xerrors.Errorf("failed to get import path for current directory: %w", err)
+		}
+
+		// Convert backslash into slash for Windows
+		importPath = filepath.ToSlash(importPath)
+
+		g.param.StructNameRef = "model." + g.structName
+		g.param.ModelImportPath = importPath
+	}
+
+	return g, nil
+}
+
+func isIgnoredField(tags *structtag.Tags) bool {
+	fsTag, err := tags.Get("firestore")
+	if err != nil {
+		return false
+	}
+
+	if _, err = tags.Get("firestore_key"); err == nil {
+		return false
+	}
+
+	return strings.Split(fsTag.Value(), ",")[0] == "-"
+}
+
+func (g *modelBuilder) hasMetaFields() (bool, error) {
+	const (
+		stringType = "string"
+		timeType   = "time.Time"
+		intType    = "int"
+	)
+
+	expectedFields := map[string]struct {
+		Type string
+	}{
+		"CreatedAt": {
+			Type: timeType,
+		},
+		"CreatedBy": {
+			Type: stringType,
+		},
+		"UpdatedAt": {
+			Type: timeType,
+		},
+		"UpdatedBy": {
+			Type: stringType,
+		},
+		"DeletedAt": {
+			Type: "*" + timeType,
+		},
+		"DeletedBy": {
+			Type: stringType,
+		},
+		"Version": {
+			Type: intType,
+		},
+	}
+
+	deleted := false
+	for _, v := range g.parsed.topLevel {
+		matched, ok := expectedFields[v.rawName]
+
+		if !ok {
+			continue
+		}
+
+		expectedType := getGoTypeFromEPTypes(v.typ)
+
+		if expectedType != matched.Type {
+			log.Printf("%s in meta fields should be %s, but got %s", v.rawName, expectedType, matched.Type)
+
+			continue
+		}
+
+		delete(expectedFields, v.rawName)
+		deleted = true
+	}
+
+	if len(expectedFields) == 0 {
+		return true, nil
+	}
+
+	if deleted {
+		return false, xerrors.Errorf("meta fields are incomplete")
+	}
+
+	return false, nil
+}
+
+func (g *modelBuilder) parseIndexesField(tags *structtag.Tags) error {
+	g.param.EnableIndexes = true
+	fieldInfo := &FieldInfo{
+		FsTag:     "Indexes",
+		Field:     "Indexes",
+		FieldType: typeBoolMap,
+	}
+
+	tag, err := validateFirestoreTag(tags)
+	if err != nil {
+		return xerrors.Errorf("firestore tag(%s) is invalid: %w", tag, err)
+	} else if tag != "" {
+		fieldInfo.FsTag = tag
+	}
+
+	g.param.FieldInfoForIndexes = fieldInfo
+
+	return nil
+}
+
+// addFields adds the fields of the parsed struct to the template parameters, in their order.
+func (g *modelBuilder) addFields() error {
+	if err := g.parsed.parseFields(g.addEntry); err != nil {
+		return xerrors.Errorf("failed to parse struct: %w", err)
+	}
+
+	g.param.UseLo = g.parsed.useLo
+
+	return nil
+}
+
+func (g *modelBuilder) addEntry(e parsedEntry) error {
+	if e.kind == badTagEntry {
+		log.Printf(
+			"%s: tag for %s in struct %s in %s",
+			e.pos, e.rawTag, g.structName, g.param.GeneratedFileName+goFileExtension,
+		)
+		return nil
+	}
+
+	typeName := e.typeName
+	pos := e.pos
+	tags := e.tags
+	fieldRawKey := e.rawKey
+	fieldFsKey := e.fsKey
+	nullableFields := e.nullableFields
+
+	if strings.HasPrefix(typeName, "[]") {
+		g.param.SliceExist = true
+	}
+
+	if isIgnoredField(tags) {
+		return nil
+	}
+
+	if !e.nested && e.rawName == "Indexes" && typeName == typeBoolMap {
+		if err := g.parseIndexesField(tags); err != nil {
+			return xerrors.Errorf("failed to parse indexes field: %w", err)
+		}
+
+		return nil
+	}
+
+	if e.rawTag == "" {
+		fieldInfo := &FieldInfo{
+			FsTag:          fieldFsKey,
+			Field:          fieldRawKey,
+			FieldType:      typeName,
+			Indexes:        make([]*IndexesInfo, 0),
+			NullableFields: nullableFields,
+		}
+		if _, err := g.appendIndexer(nil, fieldInfo); err != nil {
+			return xerrors.Errorf("%s: %w", pos, err)
+		}
+		g.param.FieldInfos = append(g.param.FieldInfos, fieldInfo)
+		return nil
+	}
+
+	tag, err := tags.Get("firestore_key")
+	if err != nil {
+		fieldInfo := &FieldInfo{
+			FsTag:          fieldFsKey,
+			Field:          fieldRawKey,
+			FieldType:      typeName,
+			Indexes:        make([]*IndexesInfo, 0),
+			NullableFields: nullableFields,
+		}
+		if _, err := tags.Get("unique"); err == nil {
+			if typeName != typeString {
+				return xerrors.Errorf("%s: The only field type that uses the `unique` tag is a string", pos)
+			}
+			fieldInfo.IsUnique = true
+			if g.param.UniqueInfos == nil {
+				g.param.UniqueInfos = make([]*UniqueInfo, 0)
+			}
+			ui := &UniqueInfo{
+				Field: fieldInfo.Field,
+				FsTag: fieldInfo.FsTag,
+			}
+			g.param.UniqueInfos = append(g.param.UniqueInfos, ui)
+		}
+		if fieldInfo, err = g.appendIndexer(tags, fieldInfo); err != nil {
+			return xerrors.Errorf("%s: %w", pos, err)
+		}
+		g.param.FieldInfos = append(g.param.FieldInfos, fieldInfo)
+		return nil
+	}
+
+	switch tag.Value() {
+	case "":
+		// ok
+	case "auto":
+		g.param.AutomaticGeneration = true
+	default:
+		return xerrors.Errorf(`%s: The contents of the firestore_key tag should be "" or "auto"`, pos)
+	}
+
+	// firestore タグが存在しないか-になっていない
+	if fsTag, fsTagErr := tags.Get("firestore"); fsTagErr != nil || fsTag.Name != "-" {
+		return xerrors.New("key field for firestore should have firestore:\"-\" tag")
+	}
+
+	g.param.KeyFieldName = e.rawName
+	g.param.KeyFieldType = typeName
+
+	if g.param.KeyFieldType != typeString {
+		return xerrors.New("supported key types are string")
+	}
+
+	g.param.KeyValueName = strcase.ToLowerCamel(e.rawName)
+
+	// NOTE: DocumentID検索用
+	fieldInfo := &FieldInfo{
+		Field:          fieldRawKey,
+		FieldType:      typeName,
+		IsDocumentID:   true,
+		NullableFields: nullableFields,
+	}
+	g.param.FieldInfos = append(g.param.FieldInfos, fieldInfo)
+
+	return nil
+}
