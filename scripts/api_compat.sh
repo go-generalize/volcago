@@ -2234,6 +2234,11 @@ func constraints(dir string, tags []string) error {
 			return nil
 		}
 		rel, _ := filepath.Rel(dir, path)
+		// A source of another language, or an object file, is compiled or linked as it is: only
+		// linking a program for each platform would show what it changes.
+		if ext != ".go" {
+			fmt.Printf("%s: not a Go file\n", filepath.ToSlash(rel))
+		}
 		var lines []string
 		if ext == ".go" {
 			fset := token.NewFileSet()
@@ -3408,7 +3413,8 @@ root_packages() {
 # as a GOOS or GOARCH tag or suffix or unix, could change the API on one that none of them is, and one
 # on anything else, as a feature level of an architecture (amd64.v2), an experiment or a custom tag,
 # for users who set it. Only cgo, which compare_root sets both ways, is evaluated. A function without
-# a body, implemented in assembly or elsewhere, or a directive to the compiler or to cgo other than
+# a body, implemented in assembly or elsewhere, a source file of another language or an object file,
+# or a directive to the compiler or to cgo other than
 # //go:build, //go:generate and //go:embed stops it too: compare_root compiles the packages without
 # linking a program, which alone shows what they change. The candidate is
 # checked even without a release to compare it with, so that no release becomes a baseline that the
@@ -3417,7 +3423,7 @@ root_constraints() {
 	local untested
 	untested="$("$tmp/tools/modproxy$exe" -constraints "$1" cgo)" || exit 1
 	if [ -n "$untested" ]; then
-		echo "The root module $2 has build constraints, functions without a body or directives that the comparison of its API does not cover; extend compare_root first:"
+		echo "The root module $2 has build constraints, functions without a body, sources other than Go or directives that the comparison of its API does not cover; extend compare_root first:"
 		printf '%s\n' "$untested" | sed 's/^/- /'
 		return 1
 	fi
