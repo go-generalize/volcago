@@ -21,17 +21,12 @@ type parsedStruct struct {
 	// fileName is the name of the file that declares the struct, without its extension.
 	fileName string
 	// topLevel holds the fields of the struct itself, not of the structs nested in it, by their keys.
-	topLevel map[string]parsedField
+	// It is the map of easyparser itself, so that it is iterated as before.
+	topLevel map[string]types.ObjectEntry
 	// useLo tells whether a nested struct is held by a pointer.
 	useLo bool
 
 	typ *types.Object
-}
-
-// parsedField is a field of the struct itself.
-type parsedField struct {
-	rawName string
-	typ     types.Type
 }
 
 type entryKind int
@@ -65,15 +60,8 @@ func parseStruct(typ *types.Object) *parsedStruct {
 	ps := &parsedStruct{
 		pkgName:  typ.PkgName,
 		fileName: strings.TrimSuffix(filepath.Base(typ.Position.Filename), goFileExtension),
-		topLevel: make(map[string]parsedField, len(typ.Entries)),
+		topLevel: typ.Entries,
 		typ:      typ,
-	}
-
-	for k, v := range typ.Entries {
-		ps.topLevel[k] = parsedField{
-			rawName: v.RawName,
-			typ:     v.Type,
-		}
 	}
 
 	return ps

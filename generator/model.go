@@ -154,21 +154,21 @@ func (g *modelBuilder) hasMetaFields() (bool, error) {
 
 	deleted := false
 	for _, v := range g.parsed.topLevel {
-		matched, ok := expectedFields[v.rawName]
+		matched, ok := expectedFields[v.RawName]
 
 		if !ok {
 			continue
 		}
 
-		expectedType := getGoTypeFromEPTypes(v.typ)
+		expectedType := getGoTypeFromEPTypes(v.Type)
 
 		if expectedType != matched.Type {
-			log.Printf("%s in meta fields should be %s, but got %s", v.rawName, expectedType, matched.Type)
+			log.Printf("%s in meta fields should be %s, but got %s", v.RawName, expectedType, matched.Type)
 
 			continue
 		}
 
-		delete(expectedFields, v.rawName)
+		delete(expectedFields, v.RawName)
 		deleted = true
 	}
 
