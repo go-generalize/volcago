@@ -1918,6 +1918,59 @@ func TestInsertMultiWithTxMirrorToOtherDatabase(t *testing.T) {
 	}
 }
 
+func TestInsertMultiWithTxNested(t *testing.T) {
+	// The middleware of the first lock inserts a lock in the same transaction with the value of the second: the
+	// second gets ErrUniqueConstraint, as the value is taken in the transaction.
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	shared := fmt.Sprint("InsertMultiWithTx nested ", time.Now().UnixNano())
+	m := &insertInTx{repo: model.NewLockRepository(client), text2: shared}
+	repo := model.NewLockRepository(client, m)
+	err := client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		m.tx = tx
+		_, err := repo.InsertMultiWithTx(ctx, tx, []*model.Lock{
+			{Text2: shared + " first"},
+			{Text2: shared},
+		})
+		return err
+	})
+	if !xerrors.Is(err, model.ErrUniqueConstraint) {
+		t.Fatalf("want ErrUniqueConstraint, got %+v", err)
+	}
+}
+
+// insertInTx is a middleware of Lock that inserts a lock with text2 in tx when it gets the first subject.
+type insertInTx struct {
+	repo  model.LockRepository
+	tx    *firestore.Transaction
+	text2 string
+	done  bool
+}
+
+func (m *insertInTx) BeforeInsert(ctx context.Context, _ *model.Lock) (bool, error) {
+	if m.done {
+		return true, nil
+	}
+	m.done = true
+	_, err := m.repo.InsertMultiWithTx(ctx, m.tx, []*model.Lock{{Text2: m.text2}})
+	return true, err
+}
+
+func (m *insertInTx) BeforeUpdate(context.Context, *model.Lock, *model.Lock) (bool, error) {
+	return true, nil
+}
+
+func (m *insertInTx) BeforeDelete(context.Context, *model.Lock, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *insertInTx) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
 // mirrorAccount is a middleware of Account that inserts a copy of the account with the client.
 type mirrorAccount struct {
 	client *firestore.Client
