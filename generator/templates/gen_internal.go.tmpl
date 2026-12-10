@@ -1,0 +1,233 @@
+{{- /* The helpers behind the methods of the repository. Included by gen.go.tmpl. */ -}}
+func (repo *{{ .RepositoryStructName }}) get(v interface{}, doc *firestore.DocumentRef, {{ if .MetaFieldsEnabled }}opts{{ else }}_{{ end }} ...GetOption) (*{{ .StructNameRef }}, error) {
+	var (
+		snapShot *firestore.DocumentSnapshot
+		err      error
+	)
+
+	switch x := v.(type) {
+	case *firestore.Transaction:
+		snapShot, err = x.Get(doc)
+	case context.Context:
+		snapShot, err = doc.Get(x)
+	default:
+		return nil, xerrors.Errorf("invalid type: %v", x)
+	}
+
+	if err != nil {
+		if status.Code(err) == codes.NotFound {
+			return nil, ErrNotFound
+		}
+		return nil, xerrors.Errorf("error in Get method: %w", err)
+	}
+
+	subject := new({{ .StructNameRef }})
+	if err := snapShot.DataTo(&subject); err != nil {
+		return nil, xerrors.Errorf("error in DataTo method: %w", err)
+	}
+{{ if .MetaFieldsEnabled }}
+	if len(opts) == 0 || !opts[0].IncludeSoftDeleted {
+		if subject.DeletedAt != nil {
+			return nil, ErrAlreadyDeleted
+		}
+	}
+{{- end }}
+	subject.{{ .KeyFieldName }} = snapShot.Ref.ID
+
+	return subject, nil
+}
+
+func (repo *{{ .RepositoryStructName }}) getMulti(v interface{}, {{ PluralForm .KeyValueName }} []{{ .KeyFieldType }}, {{ if .MetaFieldsEnabled }}opts{{ else }}_{{ end }} ...GetOption) ([]*{{ .StructNameRef }}, error) {
+	var (
+		snapShots []*firestore.DocumentSnapshot
+		err       error
+		collect   = repo.GetCollection()
+		drs       = make([]*firestore.DocumentRef, len({{ PluralForm .KeyValueName }}))
+	)
+
+	for i, {{ .KeyValueName }} := range {{ PluralForm .KeyValueName }} {
+		ref := collect.Doc({{ .KeyValueName }})
+		drs[i] = ref
+	}
+
+	switch x := v.(type) {
+	case *firestore.Transaction:
+		snapShots, err = x.GetAll(drs)
+	case context.Context:
+		snapShots, err = repo.firestoreClient.GetAll(x, drs)
+	default:
+		return nil, xerrors.Errorf("invalid type: %v", v)
+	}
+
+	if err != nil {
+		return nil, xerrors.Errorf("error in GetAll method: %w", err)
+	}
+
+	subjects := make([]*{{ .StructNameRef }}, 0, len({{ PluralForm .KeyValueName }}))
+	mErr := NewMultiErrors()
+	for i, snapShot := range snapShots {
+		if !snapShot.Exists() {
+			mErr = append(mErr, NewMultiError(i, ErrNotFound))
+			continue
+		}
+
+		subject := new({{ .StructNameRef }})
+		if err = snapShot.DataTo(&subject); err != nil {
+			return nil, xerrors.Errorf("error in DataTo method: %w", err)
+		}
+{{ if .MetaFieldsEnabled }}
+		if len(opts) == 0 || !opts[0].IncludeSoftDeleted {
+			if subject.DeletedAt != nil {
+				mErr = append(mErr, NewMultiError(i, ErrLogicallyDeletedData))
+				continue
+			}
+		}
+{{- end }}
+		subject.{{ .KeyFieldName }} = snapShot.Ref.ID
+		subjects = append(subjects, subject)
+	}
+
+	if len(mErr) == 0 {
+		return subjects, nil
+	}
+
+	return subjects, mErr
+}
+
+func (repo *{{ .RepositoryStructName }}) insert(v interface{}, subject *{{ .StructNameRef }}) ({{ .KeyFieldType }}, error) {
+	var (
+{{- if .AutomaticGeneration }}
+		dr  = repo.GetCollection().NewDoc()
+{{- else }}
+		dr  = repo.GetDocRef(subject.{{ .KeyFieldName }})
+{{- end }}
+		err error
+	)
+
+	switch x := v.(type) {
+	case *firestore.Transaction:
+		err = x.Create(dr, subject)
+	case context.Context:
+		_, err = dr.Create(x, subject)
+	default:
+		return "", xerrors.Errorf("invalid type: %v", v)
+	}
+
+	if err != nil {
+		if status.Code(err) == codes.AlreadyExists {
+			return "", xerrors.Errorf("error in Create method: err=%+v: %w", err, ErrAlreadyExists)
+		}
+		return "", xerrors.Errorf("error in Create method: %w", err)
+	}
+
+	subject.{{ .KeyFieldName }} = dr.ID
+
+	return dr.ID, nil
+}
+
+func (repo *{{ .RepositoryStructName }}) update(v interface{}, subject *{{ .StructNameRef }}) error {
+	var (
+		dr  = repo.GetDocRef(subject.{{ .KeyFieldName }})
+		err error
+	)
+
+	switch x := v.(type) {
+	case *firestore.Transaction:
+		err = x.Set(dr, subject)
+	case context.Context:
+		_, err = dr.Set(x, subject)
+	default:
+		return xerrors.Errorf("invalid type: %v", v)
+	}
+
+	if err != nil {
+		return xerrors.Errorf("error in Set method: %w", err)
+	}
+
+	return nil
+}
+
+func (repo *{{ .RepositoryStructName }}) strictUpdate(v interface{}, id string, param *{{ .StructName }}UpdateParam, opts ...firestore.Precondition) error {
+	var (
+		dr  = repo.GetDocRef(id)
+		err error
+	)
+{{ if .MetaFieldsEnabled }}
+	repo.setMetaWithStrictUpdate(param)
+{{ end }}
+	updates := updater({{ .StructNameRef }}{}, param)
+
+	switch x := v.(type) {
+	case *firestore.Transaction:
+		err = x.Update(dr, updates, opts...)
+	case context.Context:
+		_, err = dr.Update(x, updates, opts...)
+	default:
+		return xerrors.Errorf("invalid type: %v", v)
+	}
+
+	if err != nil {
+		return xerrors.Errorf("error in Update method: %w", err)
+	}
+
+	return nil
+}
+
+func (repo *{{ .RepositoryStructName }}) deleteBy{{ .KeyFieldName }}(v interface{}, {{ .KeyValueName }} {{ .KeyFieldType }}) error {
+	dr := repo.GetDocRef({{ .KeyValueName }})
+	var err error
+
+	switch x := v.(type) {
+	case *firestore.Transaction:
+		err = x.Delete(dr, firestore.Exists)
+	case context.Context:
+		_, err = dr.Delete(x, firestore.Exists)
+	default:
+		return xerrors.Errorf("invalid type: %v", v)
+	}
+
+	if err != nil {
+		return xerrors.Errorf("error in Delete method: %w", err)
+	}
+
+	return nil
+}
+
+func (repo *{{ .RepositoryStructName }}) runQuery(v interface{}, query firestore.Query) ([]*{{ .StructNameRef }}, error) {
+	var iter *firestore.DocumentIterator
+
+	switch x := v.(type) {
+	case *firestore.Transaction:
+		iter = x.Documents(query)
+	case context.Context:
+		iter = query.Documents(x)
+	default:
+		return nil, xerrors.Errorf("invalid type: %v", v)
+	}
+
+	defer iter.Stop()
+
+	subjects := make([]*{{ .StructNameRef }}, 0)
+
+	for {
+		doc, err := iter.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return nil, xerrors.Errorf("error in Next method: %w", err)
+		}
+
+		subject := new({{ .StructNameRef }})
+
+		if err = doc.DataTo(&subject); err != nil {
+			return nil, xerrors.Errorf("error in DataTo method: %w", err)
+		}
+
+		subject.{{ .KeyFieldName }} = doc.Ref.ID
+		subjects = append(subjects, subject)
+	}
+
+	return subjects, nil
+}
+

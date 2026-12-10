@@ -1,0 +1,35 @@
+{{- /* The getters by the fields with the unique tag. Included by gen.go.tmpl. */ -}}
+{{- if ne ( len .UniqueInfos ) 0 }}
+{{- $repositoryStructName := .RepositoryStructName }}
+{{- $metaFiledsEnabled := .MetaFieldsEnabled }}
+{{- $structNameRef := .StructNameRef }}
+{{- 	range $ui := .UniqueInfos }}
+
+// GetBy{{ ToCamel $ui.Field }} - get by {{ ToCamel $ui.Field }}
+func (repo *{{ $repositoryStructName }}) GetBy{{ ToCamel $ui.Field }}(ctx context.Context, {{ ToLowerCamel $ui.FsTag }} string{{ if $metaFiledsEnabled }}, opts ...GetOption{{ end }}) (*{{ $structNameRef }}, error) {
+	return repo.getByXXX(ctx, "{{ $ui.FsTag }}", {{ ToLowerCamel $ui.FsTag }}{{ if $metaFiledsEnabled }}, opts...{{ end }})
+}
+
+// GetBy{{ ToCamel $ui.Field }}WithTx - get by {{ ToCamel $ui.Field }} in transaction
+func (repo *{{ $repositoryStructName }}) GetBy{{ ToCamel $ui.Field }}WithTx(tx *firestore.Transaction, {{ ToLowerCamel $ui.FsTag }} string{{ if $metaFiledsEnabled }}, opts ...GetOption{{ end }}) (*{{ $structNameRef }}, error) {
+	return repo.getByXXX(tx, "{{ $ui.FsTag }}", {{ ToLowerCamel $ui.FsTag }}{{ if $metaFiledsEnabled }}, opts...{{ end }})
+}
+{{- 	end }}
+
+func (repo *{{ .RepositoryStructName }}) getByXXX(v interface{}, field, value string{{ if .MetaFieldsEnabled }}, opts ...GetOption{{ end }}) (*{{ $structNameRef }}, error) {
+	query := repo.GetCollection().Query.Where(field, OpTypeEqual, value){{ if not .MetaFieldsEnabled }}.Limit(1){{ end }}
+{{- if .MetaFieldsEnabled }}
+	if len(opts) == 0 || !opts[0].IncludeSoftDeleted {
+		query = query.Where("{{ (LookUpFieldByName .FieldInfos "DeletedAt").FsTag }}", OpTypeEqual, nil)
+	}
+	query = query.Limit(1)
+{{- end }}
+	results, err := repo.runQuery(v, query)
+	if err != nil {
+		return nil, xerrors.Errorf("failed to run query: %w", err)
+	} else if len(results) == 0 {
+		return nil, ErrNotFound
+	}
+	return results[0], nil
+}
+{{- end }}
