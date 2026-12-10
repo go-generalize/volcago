@@ -553,7 +553,8 @@ func (repo *labelsRepository) GetMultiWithTx(tx *firestore.Transaction, ids []st
 // The documents and their unique constraints are written in tx, so nothing is left when the transaction fails, and
 // ctx may be the context of the transaction. A unique value already taken, or written for a subject before it, returns
 // ErrUniqueConstraint (through the UniqueRepositoryMiddleware). A document that already exists, and a unique value
-// written in tx before the call or taken by another writer meanwhile, make the commit of tx fail.
+// written in tx before the call or taken by another writer meanwhile, make the commit of tx fail. As with
+// InsertWithTx, the unique records written in tx are not seen by the methods called after it in tx (DeleteWithTx).
 func (repo *labelsRepository) InsertMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*Labels) (_ []string, er error) {
 	ctx = context.WithValue(ctx, transactionInProgressKey{}, tx)
 	// NOTE: The unique records written in tx are not seen by the reads of CheckUnique, so it takes the ones written
