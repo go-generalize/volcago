@@ -126,12 +126,24 @@ func isSameDir(modelDir, outputDir string) (bool, error) {
 	if err != nil {
 		return same, nil
 	}
-	oi, err := os.Stat(filepath.Clean(outputDir))
+	oi, err := os.Stat(dirPath(outputDir))
 	if err != nil {
 		return same, nil
 	}
 
 	return os.SameFile(mi, oi), nil
+}
+
+// dirPath returns the cleaned path of the directory dir with a separator at its end, as the files are
+// written to it: a name in it follows the separator, so that Windows does not trim the spaces and dots
+// at the end of the name of the directory.
+func dirPath(dir string) string {
+	p := filepath.Clean(dir)
+	if !os.IsPathSeparator(p[len(p)-1]) {
+		p += string(filepath.Separator)
+	}
+
+	return p
 }
 
 func isIgnoredField(tags *structtag.Tags) bool {
