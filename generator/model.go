@@ -37,7 +37,7 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 		dupMap:     make(map[string]int),
 	}
 
-	isSameDir, err := isSameDir(g.baseDir, g.opt.OutputDir)
+	sameDir, err := isSameDir(g.baseDir, g.opt.OutputDir)
 
 	if err != nil {
 		return nil, xerrors.Errorf("failed to call IsSamePath: %w", err)
@@ -89,7 +89,7 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 		return mop
 	}()
 
-	if !isSameDir {
+	if !sameDir {
 		mod, err := gopackages.NewModule(g.baseDir)
 
 		if err != nil {
