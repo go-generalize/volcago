@@ -121,6 +121,8 @@ func (repo *uniqueRepository) CheckUnique(ctx context.Context, old, subject inte
 	}
 
 	bg := context.Background()
+	// NOTE: InsertMultiWithTx gives the unique records written in its transaction for the subjects before.
+	reserved, _ := ctx.Value(struct{ uniqueReservations struct{} }{}).(map[string]*Unique)
 	cb := func(cx context.Context, tx *firestore.Transaction) (err error) {
 		sustain := make(map[Unique]struct{}, 0)
 		deleteTarget := make(map[Unique]struct{}, 0)
@@ -178,6 +180,11 @@ func (repo *uniqueRepository) CheckUnique(ctx context.Context, old, subject inte
 		{
 			uniques := make([]*Unique, 0)
 			for _, unique := range surveyTarget {
+				if r, ok := reserved[unique.ID]; ok {
+					u := *r
+					uniques = append(uniques, &u)
+					continue
+				}
 				u, err := repo.getWithoutTx(bg, unique.ID)
 				if err != nil {
 					if xerrors.Is(err, ErrNotFound) {
@@ -206,6 +213,11 @@ func (repo *uniqueRepository) CheckUnique(ctx context.Context, old, subject inte
 		for _, u := range surveyTarget {
 			if err := repo.insert(tx, u); err != nil {
 				return xerrors.Errorf("failed to insert(Tx): %w", err)
+			}
+		}
+		for _, u := range surveyTarget {
+			if reserved != nil {
+				reserved[u.ID] = u
 			}
 		}
 

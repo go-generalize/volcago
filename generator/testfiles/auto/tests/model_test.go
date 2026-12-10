@@ -1823,3 +1823,90 @@ func TestInsertMultiWithTx(t *testing.T) {
 		insertable(t, newLock("tu2"))
 	})
 }
+
+// TestInsertMultiWithTxTwoUniqueFields checks the conflicts of InsertMultiWithTx on a model with two unique fields,
+// as when the subjects are inserted one by one.
+func TestInsertMultiWithTxTwoUniqueFields(t *testing.T) {
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	var ids []string
+	defer func() {
+		if err := model.NewAccountRepository(client).DeleteMultiByIDs(ctx, ids); err != nil {
+			t.Errorf("failed to delete: %+v", err)
+		}
+	}()
+
+	t.Run("WaivedConflictSkipsOtherFields", func(t *testing.T) {
+		// The middleware waives the conflict of the taken email, so the first subject writes no unique constraint,
+		// and the second can take the handle.
+		taken := &model.Account{Email: "waived taken " + suffix}
+		id, err := model.NewAccountRepository(client).Insert(ctx, taken)
+		if err != nil {
+			t.Fatalf("failed to insert: %+v", err)
+		}
+		ids = append(ids, id)
+		handle := "waived handle " + suffix
+		repo := model.NewAccountRepository(client)
+		var inserted []string
+		err = client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+			var err error
+			inserted, err = repo.InsertMultiWithTx(context.WithValue(cx, model.UniqueMiddlewareKey{}, waiveField{field: "Email"}), tx,
+				[]*model.Account{{Email: taken.Email, Handle: handle}, {Handle: handle}})
+			return err
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %+v", err)
+		}
+		ids = append(ids, inserted...)
+	})
+
+	t.Run("AllConflicts", func(t *testing.T) {
+		// The middleware gets every conflict of a subject at once.
+		m := &recordConflicts{}
+		repo := model.NewAccountRepository(client)
+		account := func() *model.Account {
+			return &model.Account{Email: "all email " + suffix, Handle: "all handle " + suffix}
+		}
+		err := client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+			_, err := repo.InsertMultiWithTx(context.WithValue(cx, model.UniqueMiddlewareKey{}, m), tx,
+				[]*model.Account{account(), account()})
+			return err
+		})
+		if !xerrors.Is(err, model.ErrUniqueConstraint) {
+			t.Fatalf("want ErrUniqueConstraint, got %+v", err)
+		}
+		if len(m.fields) != 2 || m.fields[0] != "Email" || m.fields[1] != "Handle" {
+			t.Errorf("want the conflicts of Email and Handle, got %v", m.fields)
+		}
+	})
+}
+
+// waiveField is a middleware of the unique constraints that lets the conflicts of one field through.
+type waiveField struct {
+	field string
+}
+
+func (m waiveField) WrapError(_ context.Context, err error, uniques []*model.Unique) error {
+	for _, u := range uniques {
+		if u.Data != m.field {
+			return err
+		}
+	}
+	return nil
+}
+
+// recordConflicts is a middleware of the unique constraints that keeps the fields of the conflicts it gets.
+type recordConflicts struct {
+	fields []string
+}
+
+func (m *recordConflicts) WrapError(_ context.Context, err error, uniques []*model.Unique) error {
+	for _, u := range uniques {
+		m.fields = append(m.fields, u.Data)
+	}
+	return err
+}
