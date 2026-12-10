@@ -115,7 +115,7 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 // isSameDir returns whether the files written in outputDir are in modelDir. The two are compared as
 // paths, and outputDir is also taken as the working directory when it is that as a path, as the
 // generator compared it before modelDir was used. A match of the paths stands only when the files are
-// written in modelDir: when both exist, the cleaned outputDir, which the system resolves from the
+// written in modelDir: when both can be opened, the cleaned outputDir, which the system resolves from the
 // working directory as it writes the files, must be the same directory as modelDir.
 func isSameDir(modelDir, outputDir string) (bool, error) {
 	same, err := fsutil.IsSamePath(modelDir, outputDir)
@@ -129,16 +129,29 @@ func isSameDir(modelDir, outputDir string) (bool, error) {
 		}
 	}
 
-	mi, err := os.Stat(modelDir)
+	mi, err := statOpened(modelDir)
 	if err != nil {
 		return same, nil
 	}
-	oi, err := os.Stat(dirPath(outputDir))
+	oi, err := statOpened(dirPath(outputDir))
 	if err != nil {
 		return same, nil
 	}
 
 	return os.SameFile(mi, oi), nil
+}
+
+// statOpened returns the FileInfo of the file opened at path. Taken from the open file, it holds the
+// identity of the file, which os.SameFile on Windows otherwise reads by opening the path again, without
+// the handling of long paths that os.Open has.
+func statOpened(path string) (os.FileInfo, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	return f.Stat()
 }
 
 // dirPath returns the cleaned path of the directory dir with a separator at its end, as the files are

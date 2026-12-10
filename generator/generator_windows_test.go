@@ -4,6 +4,8 @@ package generator
 
 import (
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -37,5 +39,47 @@ func TestOutputDirWithTrailingSpace(t *testing.T) {
 	}
 	if r.param.ModelImportPath == "" || r.param.StructNameRef == r.param.StructName {
 		t.Errorf("the model is not imported (%q, %s), but the files are written in %q", r.param.ModelImportPath, r.param.StructNameRef, sibling)
+	}
+}
+
+// TestModelDirWithLongPathFromLink checks that the output dir is in the package of the model when the
+// working directory is a short link to the model dir and the path of the model dir is longer than
+// MAX_PATH: its identity is read from the opened directory, not by opening the long path again.
+func TestModelDirWithLongPathFromLink(t *testing.T) {
+	root := writeModule(t, taskModelSrc)
+	modelDir := root
+	for len(modelDir) <= 300 {
+		modelDir = filepath.Join(modelDir, strings.Repeat("d", 60))
+	}
+	if err := os.MkdirAll(modelDir, 0o700); err != nil {
+		t.Skipf("a directory with a long path cannot be made: %+v", err)
+	}
+	src, err := os.ReadFile(filepath.Join(root, "model.go"))
+	if err != nil {
+		t.Fatalf("failed to read model.go: %+v", err)
+	}
+	if err := os.WriteFile(filepath.Join(modelDir, "model.go"), src, 0o600); err != nil {
+		t.Fatalf("failed to write model.go: %+v", err)
+	}
+	if err := os.Remove(filepath.Join(root, "model.go")); err != nil {
+		t.Fatalf("failed to remove model.go: %+v", err)
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(modelDir, link); err != nil {
+		t.Skipf("symbolic links are not available: %+v", err)
+	}
+	t.Chdir(link)
+
+	gen, err := NewGenerator(modelDir)
+	if err != nil {
+		t.Fatalf("NewGenerator failed: %+v", err)
+	}
+
+	r, err := gen.prepare("Task", NewDefaultGenerateOption())
+	if err != nil {
+		t.Fatalf("prepare failed: %+v", err)
+	}
+	if r.param.ModelImportPath != "" || r.param.StructNameRef != r.param.StructName {
+		t.Errorf("the model is imported as %q (%s), want it in the same package", r.param.ModelImportPath, r.param.StructNameRef)
 	}
 }
