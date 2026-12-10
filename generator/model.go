@@ -3,7 +3,9 @@ package generator
 import (
 	"log"
 	"os"
+	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/fatih/structtag"
@@ -107,7 +109,7 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 
 		// A package cannot import itself: the output dir can be the package of the model in another
 		// copy of its module.
-		if importPathOf(g.opt.OutputDir) != importPath {
+		if p := packagePath(g.opt.OutputDir); p == "" || p != packagePath(g.baseDir) {
 			g.param.StructNameRef = "model." + g.structName
 			g.param.ModelImportPath = importPath
 		}
@@ -138,18 +140,82 @@ func isSameDir(modelDir, outputDir string) (bool, error) {
 	return os.SameFile(mi, oi), nil
 }
 
-// importPathOf returns the import path of the package in dir, or "" when it is not in a module.
-func importPathOf(dir string) string {
-	mod, err := gopackages.NewModule(dir)
-	if err != nil {
-		return ""
-	}
-	importPath, err := mod.GetImportPath(dir)
+// packagePath returns the import path of the package in dir as the go command sees it where the files
+// are written: from the go.mod above the directory, after following symbolic links. It returns ""
+// when it is not found.
+func packagePath(dir string) string {
+	abs, err := physicalPath(dir)
 	if err != nil {
 		return ""
 	}
 
-	return filepath.ToSlash(importPath)
+	for d := abs; ; d = filepath.Dir(d) {
+		if b, err := os.ReadFile(filepath.Join(d, "go.mod")); err == nil {
+			mod := modulePath(b)
+			if mod == "" {
+				return ""
+			}
+			rel, err := filepath.Rel(d, abs)
+			if err != nil {
+				return ""
+			}
+			return path.Join(mod, filepath.ToSlash(rel))
+		}
+		if filepath.Dir(d) == d {
+			return ""
+		}
+	}
+}
+
+// physicalPath returns the absolute path of p with its symbolic links followed. A relative p is
+// relative to the working directory as the system resolves it, and the part of p that does not exist
+// yet is kept as it is.
+func physicalPath(p string) (string, error) {
+	if !filepath.IsAbs(p) {
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		wd, err = filepath.EvalSymlinks(wd)
+		if err != nil {
+			return "", err
+		}
+		p = filepath.Join(wd, p)
+	}
+	p = filepath.Clean(p)
+
+	rest := ""
+	for {
+		resolved, err := filepath.EvalSymlinks(p)
+		if err == nil {
+			return filepath.Join(resolved, rest), nil
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return "", err
+		}
+		rest = filepath.Join(filepath.Base(p), rest)
+		p = parent
+	}
+}
+
+// modulePath returns the path of the module directive of a go.mod, or "" when it has none.
+func modulePath(goMod []byte) string {
+	for _, line := range strings.Split(string(goMod), "\n") {
+		if i := strings.Index(line, "//"); i >= 0 {
+			line = line[:i]
+		}
+		f := strings.Fields(line)
+		if len(f) != 2 || f[0] != "module" {
+			continue
+		}
+		if p, err := strconv.Unquote(f[1]); err == nil {
+			return p
+		}
+		return f[1]
+	}
+
+	return ""
 }
 
 func isIgnoredField(tags *structtag.Tags) bool {

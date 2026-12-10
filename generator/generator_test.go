@@ -244,3 +244,77 @@ func TestOutputDirInPackageOfSameImportPath(t *testing.T) {
 		t.Errorf("the model is imported as %q (%s) in a package of the same import path", r.param.ModelImportPath, r.param.StructNameRef)
 	}
 }
+
+// TestOutputDirOfSamePathThroughLink checks that the package of the output dir is found where the
+// files are written, after a symbolic link, not from the path of the link.
+func TestOutputDirOfSamePathThroughLink(t *testing.T) {
+	const goMod = "module example.com/app\n\ngo 1.26\n"
+	a, b := t.TempDir(), t.TempDir()
+	for _, d := range []string{filepath.Join(a, "model"), filepath.Join(a, "dest")} {
+		if err := os.Mkdir(d, 0o700); err != nil {
+			t.Fatalf("failed to make %s: %+v", d, err)
+		}
+	}
+	files := map[string]string{
+		filepath.Join(a, "go.mod"):            goMod,
+		filepath.Join(b, "go.mod"):            goMod,
+		filepath.Join(a, "model", "model.go"): "package model\n\ntype Task struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n}\n",
+	}
+	for name, body := range files {
+		if err := os.WriteFile(name, []byte(body), 0o600); err != nil {
+			t.Fatalf("failed to write %s: %+v", name, err)
+		}
+	}
+	// b/model has the path of the model package, example.com/app/model, but it is a/dest.
+	if err := os.Symlink(filepath.Join(a, "dest"), filepath.Join(b, "model")); err != nil {
+		t.Skipf("symbolic links are not available: %+v", err)
+	}
+	t.Setenv("GOWORK", "off")
+	t.Setenv("GOFLAGS", "-mod=readonly")
+	t.Setenv("GOPACKAGESDRIVER", "off")
+	t.Setenv("CGO_ENABLED", "0")
+	t.Chdir(filepath.Join(a, "model"))
+
+	gen, err := NewGenerator(".")
+	if err != nil {
+		t.Fatalf("NewGenerator failed: %+v", err)
+	}
+
+	opt := NewDefaultGenerateOption()
+	opt.OutputDir = filepath.Join(b, "model")
+
+	r, err := gen.prepare("Task", opt)
+	if err != nil {
+		t.Fatalf("prepare failed: %+v", err)
+	}
+	if r.param.ModelImportPath == "" || r.param.StructNameRef == r.param.StructName {
+		t.Errorf("the model is not imported (%q, %s), but the files are written in another package", r.param.ModelImportPath, r.param.StructNameRef)
+	}
+}
+
+// TestOutputDirWithEmptyGoMod checks that a go.mod without a module path in the output dir does not
+// stop the generation.
+func TestOutputDirWithEmptyGoMod(t *testing.T) {
+	modelDir := writeModule(t, "package model\n\ntype Task struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n}\n")
+	dest := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dest, "go.mod"), nil, 0o600); err != nil {
+		t.Fatalf("failed to write go.mod: %+v", err)
+	}
+	t.Chdir(modelDir)
+
+	gen, err := NewGenerator(".")
+	if err != nil {
+		t.Fatalf("NewGenerator failed: %+v", err)
+	}
+
+	opt := NewDefaultGenerateOption()
+	opt.OutputDir = dest
+
+	r, err := gen.prepare("Task", opt)
+	if err != nil {
+		t.Fatalf("prepare failed: %+v", err)
+	}
+	if r.param.ModelImportPath == "" {
+		t.Errorf("the model is not imported in another directory")
+	}
+}
