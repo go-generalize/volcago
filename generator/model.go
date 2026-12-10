@@ -113,23 +113,34 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 }
 
 // isSameDir returns whether a and b are the same directory, also when they name it differently, such
-// as through a symbolic link.
+// as through a symbolic link. A path is taken as the files are written to it: .. is removed from it
+// before the links in it are followed.
 func isSameDir(a, b string) (bool, error) {
 	same, err := fsutil.IsSamePath(a, b)
 	if err != nil || same {
 		return same, err
 	}
 
-	ai, err := os.Stat(a)
+	ai, err := statAbs(a)
 	if err != nil {
 		return false, nil
 	}
-	bi, err := os.Stat(b)
+	bi, err := statAbs(b)
 	if err != nil {
 		return false, nil
 	}
 
 	return os.SameFile(ai, bi), nil
+}
+
+// statAbs returns the FileInfo of the absolute path of p, which filepath.Abs cleans.
+func statAbs(p string) (os.FileInfo, error) {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return nil, err
+	}
+
+	return os.Stat(abs)
 }
 
 func isIgnoredField(tags *structtag.Tags) bool {

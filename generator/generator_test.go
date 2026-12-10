@@ -156,3 +156,35 @@ func TestModelDirUnderAnotherSpelling(t *testing.T) {
 		t.Errorf("the model is imported as %q (%s), want it in the same package", r.param.ModelImportPath, r.param.StructNameRef)
 	}
 }
+
+// TestOutputDirThroughLinkAndParent checks that the output dir is compared with the model dir as it
+// is written to, with .. removed from the path before a symbolic link before it is followed.
+func TestOutputDirThroughLinkAndParent(t *testing.T) {
+	modelDir := writeModule(t, "package model\n\ntype Task struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n}\n")
+	for _, d := range []string{"child", "repo"} {
+		if err := os.Mkdir(filepath.Join(modelDir, d), 0o700); err != nil {
+			t.Fatalf("failed to make %s: %+v", d, err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(modelDir, "child"), filepath.Join(modelDir, "repo", "link")); err != nil {
+		t.Skipf("symbolic links are not available: %+v", err)
+	}
+	t.Chdir(modelDir)
+
+	gen, err := NewGenerator(".")
+	if err != nil {
+		t.Fatalf("NewGenerator failed: %+v", err)
+	}
+
+	opt := NewDefaultGenerateOption()
+	// The files are written in repo, which is not the model dir, though the link leads back to it.
+	opt.OutputDir = filepath.FromSlash("repo/link/..")
+
+	r, err := gen.prepare("Task", opt)
+	if err != nil {
+		t.Fatalf("prepare failed: %+v", err)
+	}
+	if r.param.ModelImportPath == "" || r.param.StructNameRef == r.param.StructName {
+		t.Errorf("the model is not imported (%q, %s), but the files are written in another package", r.param.ModelImportPath, r.param.StructNameRef)
+	}
+}
