@@ -1196,6 +1196,7 @@ func TestInsertMultiWithTx(t *testing.T) {
 			t.Fatalf("want AlreadyExists, got %+v", err)
 		}
 		notWritten(t, fresh)
-		notWritten(t, &model.Task{Identity: newTask("ae3").Identity, Desc: again.Desc})
+		// The unique constraint of the subject with the taken identity is not left either.
+		notWritten(t, newTask("ae3"))
 	})
 }
