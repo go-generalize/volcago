@@ -3,6 +3,7 @@ package generator
 import (
 	"bytes"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -47,5 +48,111 @@ func TestNewGeneratorInModuleRoot(t *testing.T) {
 
 	if _, err := NewGenerator("."); err != nil {
 		t.Fatalf("NewGenerator failed: %+v", err)
+	}
+}
+
+// TestModelDirOtherThanWorkingDir checks that the model package is found from the directory given to
+// NewGenerator, and the output dir from the working directory, when the two are not the same.
+func TestModelDirOtherThanWorkingDir(t *testing.T) {
+	const (
+		modelImport = "example.com/model"
+		modelRef    = "model.Task"
+	)
+
+	tests := []struct {
+		name string
+		// outputDir returns GenerateOption.OutputDir for the model directory.
+		outputDir func(modelDir string) string
+		// wantImport is the import path of the model, empty when the output is in its package.
+		wantImport string
+		wantRef    string
+	}{
+		{
+			name:      "output dir of the model given as an absolute path",
+			outputDir: func(modelDir string) string { return modelDir },
+			wantRef:   "Task",
+		},
+		{
+			name:       "output dir relative to the working directory",
+			outputDir:  func(string) string { return "out" },
+			wantImport: modelImport,
+			wantRef:    modelRef,
+		},
+		{
+			name: "output dir in the module of the model relative to the working directory",
+			outputDir: func(modelDir string) string {
+				wd, err := os.Getwd()
+				if err != nil {
+					t.Fatalf("failed to get the working directory: %+v", err)
+				}
+				rel, err := filepath.Rel(wd, filepath.Join(modelDir, "repository"))
+				if err != nil {
+					t.Fatalf("failed to make a relative path: %+v", err)
+				}
+				return rel
+			},
+			wantImport: modelImport,
+			wantRef:    modelRef,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			modelDir := writeModule(t, "package model\n\ntype Task struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n}\n")
+			t.Chdir(t.TempDir())
+
+			gen, err := NewGenerator(modelDir)
+			if err != nil {
+				t.Fatalf("NewGenerator failed: %+v", err)
+			}
+
+			opt := NewDefaultGenerateOption()
+			opt.OutputDir = tt.outputDir(modelDir)
+
+			r, err := gen.prepare("Task", opt)
+			if err != nil {
+				t.Fatalf("prepare failed: %+v", err)
+			}
+			if r.param.ModelImportPath != tt.wantImport {
+				t.Errorf("ModelImportPath = %q, want %q", r.param.ModelImportPath, tt.wantImport)
+			}
+			if r.param.StructNameRef != tt.wantRef {
+				t.Errorf("StructNameRef = %q, want %q", r.param.StructNameRef, tt.wantRef)
+			}
+
+			files, err := r.render()
+			if err != nil {
+				t.Fatalf("render failed: %+v", err)
+			}
+			for _, f := range files {
+				if filepath.Dir(f.Path) != filepath.Clean(opt.OutputDir) {
+					t.Errorf("%s is not written in %s", f.Path, opt.OutputDir)
+				}
+			}
+		})
+	}
+}
+
+// TestModelDirUnderAnotherSpelling checks that the output dir is in the package of the model when the
+// two name the same directory differently, here through a symbolic link.
+func TestModelDirUnderAnotherSpelling(t *testing.T) {
+	modelDir := writeModule(t, "package model\n\ntype Task struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n}\n")
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(modelDir, link); err != nil {
+		t.Skipf("symbolic links are not available: %+v", err)
+	}
+	t.Chdir(link)
+
+	gen, err := NewGenerator(modelDir)
+	if err != nil {
+		t.Fatalf("NewGenerator failed: %+v", err)
+	}
+
+	r, err := gen.prepare("Task", NewDefaultGenerateOption())
+	if err != nil {
+		t.Fatalf("prepare failed: %+v", err)
+	}
+	if r.param.ModelImportPath != "" || r.param.StructNameRef != r.param.StructName {
+		t.Errorf("the model is imported as %q (%s), want it in the same package", r.param.ModelImportPath, r.param.StructNameRef)
 	}
 }

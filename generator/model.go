@@ -2,6 +2,7 @@ package generator
 
 import (
 	"log"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -26,15 +27,17 @@ type modelBuilder struct {
 	dupMap     map[string]int
 }
 
-func newModelBuilder(parsed *parsedStruct, structName, appVersion string, opt GenerateOption) (*modelBuilder, error) {
+// newModelBuilder starts the template parameters of the struct in the package in modelDir.
+func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion string, opt GenerateOption) (*modelBuilder, error) {
 	g := &modelBuilder{
 		parsed:     parsed,
+		baseDir:    modelDir,
 		structName: structName,
 		opt:        opt,
 		dupMap:     make(map[string]int),
 	}
 
-	isSameDir, err := fsutil.IsSamePath(g.baseDir, g.opt.OutputDir)
+	isSameDir, err := isSameDir(g.baseDir, g.opt.OutputDir)
 
 	if err != nil {
 		return nil, xerrors.Errorf("failed to call IsSamePath: %w", err)
@@ -107,6 +110,26 @@ func newModelBuilder(parsed *parsedStruct, structName, appVersion string, opt Ge
 	}
 
 	return g, nil
+}
+
+// isSameDir returns whether a and b are the same directory, also when they name it differently, such
+// as through a symbolic link.
+func isSameDir(a, b string) (bool, error) {
+	same, err := fsutil.IsSamePath(a, b)
+	if err != nil || same {
+		return same, err
+	}
+
+	ai, err := os.Stat(a)
+	if err != nil {
+		return false, nil
+	}
+	bi, err := os.Stat(b)
+	if err != nil {
+		return false, nil
+	}
+
+	return os.SameFile(ai, bi), nil
 }
 
 func isIgnoredField(tags *structtag.Tags) bool {

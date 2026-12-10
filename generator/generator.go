@@ -50,6 +50,8 @@ func NewGenerator(dir string) (*Generator, error) {
 
 // GenerateOption is a parameter to generate repository
 type GenerateOption struct {
+	// OutputDir is the directory to write the files in. A relative path is relative to the working
+	// directory, not to the directory given to NewGenerator.
 	OutputDir                  string
 	PackageName                string
 	CollectionName             string
@@ -105,7 +107,7 @@ func (g *Generator) prepare(structName string, opt GenerateOption) (*renderer, e
 
 	parsed := parseStruct(typ)
 
-	gen, err := newModelBuilder(parsed, structName, g.AppVersion, opt)
+	gen, err := newModelBuilder(parsed, g.dir, structName, g.AppVersion, opt)
 
 	if err != nil {
 		return nil, xerrors.Errorf("failed to initialize generator: %w", err)
