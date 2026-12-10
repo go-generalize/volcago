@@ -214,20 +214,25 @@ func TestOutputDirFromLinkedWorkingDir(t *testing.T) {
 	}
 	t.Chdir(filepath.Join(alias, "model"))
 
-	gen, err := NewGenerator(".")
-	if err != nil {
-		t.Fatalf("NewGenerator failed: %+v", err)
-	}
+	// The model dir is given as the working directory, and as alias/dest, the path of the output dir.
+	for _, dir := range []string{".", filepath.Join(alias, "dest")} {
+		t.Run(dir, func(t *testing.T) {
+			gen, err := NewGenerator(dir)
+			if err != nil {
+				t.Fatalf("NewGenerator failed: %+v", err)
+			}
 
-	opt := NewDefaultGenerateOption()
-	opt.OutputDir = filepath.FromSlash("../dest")
+			opt := NewDefaultGenerateOption()
+			opt.OutputDir = filepath.FromSlash("../dest")
 
-	r, err := gen.prepare("Task", opt)
-	if err != nil {
-		t.Fatalf("prepare failed: %+v", err)
-	}
-	if r.param.ModelImportPath == "" || r.param.StructNameRef == r.param.StructName {
-		t.Errorf("the model is not imported (%q, %s), but the files are written in another package", r.param.ModelImportPath, r.param.StructNameRef)
+			r, err := gen.prepare("Task", opt)
+			if err != nil {
+				t.Fatalf("prepare failed: %+v", err)
+			}
+			if r.param.ModelImportPath == "" || r.param.StructNameRef == r.param.StructName {
+				t.Errorf("the model is not imported (%q, %s), but the files are written in another package", r.param.ModelImportPath, r.param.StructNameRef)
+			}
+		})
 	}
 }
 

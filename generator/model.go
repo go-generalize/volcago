@@ -113,30 +113,44 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 }
 
 // isSameDir returns whether the files written in outputDir are in modelDir. The two are compared as
-// paths. When outputDir is the working directory as a path, as the generator compared it before
-// modelDir was used, and modelDir is the working directory under another spelling, such as through a
-// symbolic link, they are the same directory too.
+// paths, and outputDir is also taken as the working directory when it is that as a path, as the
+// generator compared it before modelDir was used. A match of the paths stands only when the files are
+// written in modelDir: when both exist, the cleaned outputDir, which the system resolves from the
+// working directory as it writes the files, must be the same directory as modelDir.
 func isSameDir(modelDir, outputDir string) (bool, error) {
 	same, err := fsutil.IsSamePath(modelDir, outputDir)
-	if err != nil || same {
-		return same, err
-	}
-
-	inWorkingDir, err := fsutil.IsSamePath("", outputDir)
-	if err != nil || !inWorkingDir {
+	if err != nil {
 		return false, err
+	}
+	if !same {
+		inWorkingDir, err := fsutil.IsSamePath("", outputDir)
+		if err != nil || !inWorkingDir {
+			return false, err
+		}
 	}
 
 	mi, err := os.Stat(modelDir)
 	if err != nil {
-		return false, nil
+		return same, nil
 	}
-	wi, err := os.Stat(".")
+	oi, err := os.Stat(dirPath(outputDir))
 	if err != nil {
-		return false, nil
+		return same, nil
 	}
 
-	return os.SameFile(mi, wi), nil
+	return os.SameFile(mi, oi), nil
+}
+
+// dirPath returns the cleaned path of the directory dir with a separator at its end, as the files are
+// written to it: a name in it follows the separator, so that Windows does not trim the spaces and dots
+// at the end of the name of the directory.
+func dirPath(dir string) string {
+	p := filepath.Clean(dir)
+	if !os.IsPathSeparator(p[len(p)-1]) {
+		p += string(filepath.Separator)
+	}
+
+	return p
 }
 
 func isIgnoredField(tags *structtag.Tags) bool {
