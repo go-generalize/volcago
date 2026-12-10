@@ -515,9 +515,9 @@ func (repo *taskRepository) GetMultiWithTx(tx *firestore.Transaction, identities
 // InsertMultiWithTx - bulk insert of `Task` in transaction
 //
 // The documents and their unique constraints are written in tx, so nothing is left when the transaction fails, and
-// ctx may be the context of the transaction. A unique value given again by a later subject returns ErrUniqueConstraint
-// (through the UniqueRepositoryMiddleware). A document or a unique value that already exists, or is written in tx
-// before the call, makes the commit of tx fail.
+// ctx may be the context of the transaction. A unique value already taken, or given again by a later subject, returns
+// ErrUniqueConstraint (through the UniqueRepositoryMiddleware). A document that already exists, and a unique value
+// written in tx before the call or taken by another writer meanwhile, make the commit of tx fail.
 func (repo *taskRepository) InsertMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*Task) (_ []string, er error) {
 	ctx = context.WithValue(ctx, transactionInProgressKey{}, tx)
 	repo.uniqueRepository.setMiddleware(ctx)
