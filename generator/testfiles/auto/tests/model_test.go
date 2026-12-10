@@ -1721,3 +1721,105 @@ func TestFirestoreStrictUpdatePointerFields(t *testing.T) {
 		}
 	})
 }
+
+// TestInsertMultiWithTx checks that InsertMultiWithTx writes the unique constraints in the transaction.
+func TestInsertMultiWithTx(t *testing.T) {
+	client := initFirestoreClient(t)
+	lockRepo := model.NewLockRepository(client)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	// The suffix keeps the unique constraints of a run, failed or not, apart from the next run.
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	newLock := func(name string) *model.Lock {
+		return &model.Lock{Text2: "InsertMultiWithTx " + name + " " + suffix}
+	}
+	var ids []string
+	defer func() {
+		if err := lockRepo.DeleteMultiByIDs(ctx, ids); err != nil {
+			t.Errorf("failed to delete: %+v", err)
+		}
+	}()
+
+	// insertable checks that the unique constraint of the lock is not left, inserting it again.
+	insertable := func(t *testing.T, l *model.Lock) {
+		t.Helper()
+
+		id, err := lockRepo.Insert(ctx, &model.Lock{Text2: l.Text2})
+		if err != nil {
+			t.Errorf("%s: the unique constraint is left: %+v", l.Text2, err)
+			return
+		}
+		ids = append(ids, id)
+	}
+
+	t.Run("CallbackContext", func(t *testing.T) {
+		// The context of the transaction does not start a nested transaction.
+		locks := []*model.Lock{newLock("cb1"), newLock("cb2")}
+		var inserted []string
+		if err := client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+			var err error
+			inserted, err = lockRepo.InsertMultiWithTx(cx, tx, locks)
+			return err
+		}); err != nil {
+			t.Fatalf("unexpected error: %+v", err)
+		}
+		ids = append(ids, inserted...)
+		for _, id := range inserted {
+			if _, err := lockRepo.Get(ctx, id); err != nil {
+				t.Errorf("%s is not written: %+v", id, err)
+			}
+		}
+	})
+
+	t.Run("Rollback", func(t *testing.T) {
+		// The unique constraints are rolled back with the documents.
+		locks := []*model.Lock{newLock("rb1"), newLock("rb2")}
+		errRollback := xerrors.New("rollback")
+		err := client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+			// The context from outside the transaction, as callers may pass it.
+			if _, err := lockRepo.InsertMultiWithTx(ctx, tx, locks); err != nil {
+				return err
+			}
+			return errRollback
+		})
+		if !xerrors.Is(err, errRollback) {
+			t.Fatalf("want the error of the callback, got %+v", err)
+		}
+		for _, l := range locks {
+			insertable(t, l)
+		}
+	})
+
+	t.Run("DuplicateUniqueInBatch", func(t *testing.T) {
+		// A unique value given again by a later subject is reported before it is written.
+		first := newLock("du1")
+		err := client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+			_, err := lockRepo.InsertMultiWithTx(cx, tx, []*model.Lock{first, newLock("du1")})
+			return err
+		})
+		if !xerrors.Is(err, model.ErrUniqueConstraint) {
+			t.Fatalf("want ErrUniqueConstraint, got %+v", err)
+		}
+		insertable(t, first)
+	})
+
+	t.Run("TakenUnique", func(t *testing.T) {
+		// A unique value already taken is reported, as by Insert.
+		taken := newLock("tu1")
+		id, err := lockRepo.Insert(ctx, taken)
+		if err != nil {
+			t.Fatalf("failed to insert: %+v", err)
+		}
+		ids = append(ids, id)
+		err = client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+			_, err := lockRepo.InsertMultiWithTx(cx, tx, []*model.Lock{newLock("tu2"), newLock("tu1")})
+			return err
+		})
+		if !xerrors.Is(err, model.ErrUniqueConstraint) {
+			t.Fatalf("want ErrUniqueConstraint, got %+v", err)
+		}
+		insertable(t, newLock("tu2"))
+	})
+}

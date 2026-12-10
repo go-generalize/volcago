@@ -589,14 +589,36 @@ func (repo *historyRepository) GetMultiWithTx(tx *firestore.Transaction, ids []s
 }
 
 // InsertMultiWithTx - bulk insert of `History` in transaction
+//
+// The documents and their unique constraints are written in tx, so nothing is left when the transaction fails, and
+// ctx may be the context of the transaction. A unique value given again by a later subject returns ErrUniqueConstraint
+// (through the UniqueRepositoryMiddleware). A document or a unique value that already exists, or is written in tx
+// before the call, makes the commit of tx fail.
 func (repo *historyRepository) InsertMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*History) (_ []string, er error) {
 	if repo.collectionGroup != nil {
 		return nil, ErrNotAvailableCG
 	}
-
+	ctx = context.WithValue(ctx, transactionInProgressKey{}, tx)
+	repo.uniqueRepository.setMiddleware(ctx)
+	uniques := make(map[string]struct{})
 	ids := make([]string, len(subjects))
 
 	for i := range subjects {
+		// NOTE: The unique constraints are written in tx and are not seen by the reads of the next subjects, so a
+		// value given twice is found here, as CheckUnique would find it once committed.
+		if subjects[i] != nil {
+			items, _ := repo.uniqueRepository.getUniqueItems(subjects[i])
+			for _, u := range items {
+				if _, ok := uniques[u.ID]; ok {
+					if err := repo.uniqueRepository.wrapError(ctx, ErrUniqueConstraint, []*Unique{u}); err != nil {
+						return nil, xerrors.Errorf("before insert error(%d) [%v]: unique.middleware error: %w", i, subjects[i].ID, err)
+					}
+				}
+			}
+			for _, u := range items {
+				uniques[u.ID] = struct{}{}
+			}
+		}
 		if err := repo.beforeInsert(ctx, subjects[i]); err != nil {
 			return nil, xerrors.Errorf("before insert error(%d) [%v]: %w", i, subjects[i].ID, err)
 		}
