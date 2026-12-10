@@ -586,8 +586,11 @@ func (repo *nullableRepository) GetMultiWithTx(tx *firestore.Transaction, ids []
 func (repo *nullableRepository) InsertMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*Nullable) (_ []string, er error) {
 	ctx = context.WithValue(ctx, transactionInProgressKey{}, tx)
 	// NOTE: The unique records written in tx are not seen by the reads of CheckUnique, so it takes the ones written
-	// for the subjects before in the call from this map as taken ones.
-	ctx = context.WithValue(ctx, struct{ uniqueReservations struct{} }{}, make(map[string]*Unique))
+	// for the subjects before in the call from this map as taken ones, in tx only.
+	ctx = context.WithValue(ctx, struct{ uniqueReservations struct{} }{}, struct {
+		tx      *firestore.Transaction
+		records map[string]*Unique
+	}{tx, make(map[string]*Unique)})
 	ids := make([]string, len(subjects))
 
 	for i := range subjects {

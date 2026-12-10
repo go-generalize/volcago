@@ -1885,6 +1885,64 @@ func TestInsertMultiWithTxTwoUniqueFields(t *testing.T) {
 	})
 }
 
+func TestInsertMultiWithTxMirrorToOtherDatabase(t *testing.T) {
+	// The middleware inserts the account into another database in a transaction of its own, with the context it
+	// gets: the unique values written in the call do not count there.
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	other, err := firestore.NewClientWithDatabase(ctx, os.Getenv("FIRESTORE_PROJECT_ID"), "other")
+	if err != nil {
+		t.Fatalf("failed to initialize firestore client: %+v", err)
+	}
+	defer other.Close()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	repo := model.NewAccountRepository(client, &mirrorAccount{client: other})
+	var ids []string
+	err = client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		var err error
+		ids, err = repo.InsertMultiWithTx(ctx, tx, []*model.Account{
+			{Email: "mirror first " + suffix},
+			{Email: "mirror second " + suffix},
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatalf("want the accounts inserted, got %+v", err)
+	}
+	if err := model.NewAccountRepository(client).DeleteMultiByIDs(ctx, ids); err != nil {
+		t.Errorf("failed to delete: %+v", err)
+	}
+}
+
+// mirrorAccount is a middleware of Account that inserts a copy of the account with the client.
+type mirrorAccount struct {
+	client *firestore.Client
+}
+
+func (m *mirrorAccount) BeforeInsert(ctx context.Context, subject *model.Account) (bool, error) {
+	repo := model.NewAccountRepository(m.client)
+	return true, m.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		_, err := repo.InsertWithTx(ctx, tx, &model.Account{Email: subject.Email})
+		return err
+	})
+}
+
+func (m *mirrorAccount) BeforeUpdate(context.Context, *model.Account, *model.Account) (bool, error) {
+	return true, nil
+}
+
+func (m *mirrorAccount) BeforeDelete(context.Context, *model.Account, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *mirrorAccount) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
 // waiveField is a middleware of the unique constraints that lets the conflicts of one field through.
 type waiveField struct {
 	field string
