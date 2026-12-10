@@ -35,7 +35,7 @@ func (g *renderer) targets() []generateTarget {
 func (g *renderer) codeGenerator() *gocodegen.GoCodeGenerator {
 	templates := template.Must(
 		template.New("").
-			Funcs(funcMap(&g.param)).
+			Funcs(funcMap()).
 			ParseFS(templatesFS, "templates/*.tmpl"),
 	)
 

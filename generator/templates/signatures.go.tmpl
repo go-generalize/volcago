@@ -1,0 +1,29 @@
+{{- /* The signatures of the methods of the repository, for the interface and the methods. */ -}}
+{{ define "GetFunc" }}Get(ctx context.Context, {{ .KeyValueName }} {{ .KeyFieldType }}, opts ...GetOption) (*{{ .StructNameRef }}, error){{ end }}
+{{ define "GetWithDocFunc" }}GetWithDoc(ctx context.Context, doc *firestore.DocumentRef, opts ...GetOption) (*{{ .StructNameRef }}, error){{ end }}
+{{ define "InsertFunc" }}Insert(ctx context.Context, subject *{{ .StructNameRef }}) (_ {{ .KeyFieldType }}, err error){{ end }}
+{{ define "UpdateFunc" }}Update(ctx context.Context, subject *{{ .StructNameRef }}) (err error){{ end }}
+{{ define "StrictUpdateFunc" }}StrictUpdate(ctx context.Context, id string, param *{{ .StructName }}UpdateParam, opts ...firestore.Precondition) error{{ end }}
+{{ define "DeleteFunc" }}Delete(ctx context.Context, subject *{{ .StructNameRef }}, opts ...DeleteOption) (err error){{ end }}
+{{ define "DeleteByFunc" }}DeleteBy{{ .KeyFieldName }}(ctx context.Context, {{ .KeyValueName }} {{ .KeyFieldType }}, opts ...DeleteOption) (err error){{ end }}
+{{ define "GetMultiFunc" }}GetMulti(ctx context.Context, {{ PluralForm .KeyValueName }} []{{ .KeyFieldType }}, opts ...GetOption) ([]*{{ .StructNameRef }}, error){{ end }}
+{{ define "InsertMultiFunc" }}InsertMulti(ctx context.Context, subjects []*{{ .StructNameRef }}) (_ []{{ .KeyFieldType }}, er error){{ end }}
+{{ define "UpdateMultiFunc" }}UpdateMulti(ctx context.Context, subjects []*{{ .StructNameRef }}) (er error){{ end }}
+{{ define "DeleteMultiFunc" }}DeleteMulti(ctx context.Context, subjects []*{{ .StructNameRef }}, opts ...DeleteOption) (er error){{ end }}
+{{ define "DeleteMultiByFunc" }}DeleteMultiBy{{ PluralForm .KeyFieldName }}(ctx context.Context, {{ PluralForm .KeyValueName }} []{{ .KeyFieldType }}, opts ...DeleteOption) (er error){{ end }}
+{{ define "SearchFunc" }}Search(ctx context.Context, param *{{ .StructName }}SearchParam, q *firestore.Query) ([]*{{ .StructNameRef }}, error){{ end }}
+{{ define "SearchByParamFunc" }}SearchByParam(ctx context.Context, param *{{ .StructName }}SearchParam) ([]*{{ .StructNameRef }}, *PagingResult, error){{ end }}
+{{ define "GetWithTxFunc" }}GetWithTx(tx *firestore.Transaction, {{ .KeyValueName }} {{ .KeyFieldType }}, opts ...GetOption) (*{{ .StructNameRef }}, error){{ end }}
+{{ define "GetWithDocWithTxFunc" }}GetWithDocWithTx(tx *firestore.Transaction, doc *firestore.DocumentRef, opts ...GetOption) (*{{ .StructNameRef }}, error){{ end }}
+{{ define "InsertWithTxFunc" }}InsertWithTx(ctx context.Context, tx *firestore.Transaction, subject *{{ .StructNameRef }}) (_ {{ .KeyFieldType }}, err error){{ end }}
+{{ define "UpdateWithTxFunc" }}UpdateWithTx(ctx context.Context, tx *firestore.Transaction, subject *{{ .StructNameRef }}) (err error){{ end }}
+{{ define "StrictUpdateWithTxFunc" }}StrictUpdateWithTx(tx *firestore.Transaction, id string, param *{{ .StructName }}UpdateParam, opts ...firestore.Precondition) error{{ end }}
+{{ define "DeleteWithTxFunc" }}DeleteWithTx(ctx context.Context, tx *firestore.Transaction, subject *{{ .StructNameRef }}, opts ...DeleteOption) (err error){{ end }}
+{{ define "DeleteByWithTxFunc" }}DeleteBy{{ .KeyFieldName }}WithTx(ctx context.Context, tx *firestore.Transaction, {{ .KeyValueName }} {{ .KeyFieldType }}, opts ...DeleteOption) (err error){{ end }}
+{{ define "SearchWithTxFunc" }}SearchWithTx(tx *firestore.Transaction, param *{{ .StructName }}SearchParam, q *firestore.Query) ([]*{{ .StructNameRef }}, error){{ end }}
+{{ define "SearchByParamWithTxFunc" }}SearchByParamWithTx(tx *firestore.Transaction, param *{{ .StructName }}SearchParam) ([]*{{ .StructNameRef }}, *PagingResult, error){{ end }}
+{{ define "GetMultiWithTxFunc" }}GetMultiWithTx(tx *firestore.Transaction, {{ PluralForm .KeyValueName }} []{{ .KeyFieldType }}, opts ...GetOption) ([]*{{ .StructNameRef }}, error){{ end }}
+{{ define "InsertMultiWithTxFunc" }}InsertMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*{{ .StructNameRef }}) (_ []string, er error){{ end }}
+{{ define "UpdateMultiWithTxFunc" }}UpdateMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*{{ .StructNameRef }}) (er error){{ end }}
+{{ define "DeleteMultiWithTxFunc" }}DeleteMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*{{ .StructNameRef }}, opts ...DeleteOption) (er error){{ end }}
+{{ define "DeleteMultiByWithTxFunc" }}DeleteMultiBy{{ PluralForm .KeyFieldName }}WithTx(ctx context.Context, tx *firestore.Transaction, {{ PluralForm .KeyValueName }} []{{ .KeyFieldType }}, opts ...DeleteOption) (er error){{ end }}
