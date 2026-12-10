@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -196,6 +197,9 @@ func TestOutputDirThroughLinkAndParent(t *testing.T) {
 // the files are written to it: from the directory the working directory is, not from the path of its
 // link.
 func TestOutputDirFromLinkedWorkingDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows resolves .. from the path of the working directory, not from the directory it is")
+	}
 	modelDir := writeModule(t, taskModelSrc)
 	parent := filepath.Dir(modelDir)
 	if err := os.Mkdir(filepath.Join(parent, "dest"), 0o700); err != nil {
