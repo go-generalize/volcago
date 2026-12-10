@@ -112,23 +112,23 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 	return g, nil
 }
 
-// isSameDir returns whether the files written in outputDir are in modelDir. When both exist, they are
-// compared as files, so that another spelling of a directory, such as through a symbolic link, is the
-// same directory. outputDir is taken as the files are written to it: cleaned, and relative to the
-// working directory as the system resolves it.
+// isSameDir returns whether the files written in outputDir are in modelDir: the same path, or, when
+// both exist, the same directory as a file, so that another spelling of a directory, such as through a
+// symbolic link, is the same directory. As a file, outputDir is taken as the files are written to it:
+// cleaned, and relative to the working directory as the system resolves it.
 func isSameDir(modelDir, outputDir string) (bool, error) {
 	same, err := fsutil.IsSamePath(modelDir, outputDir)
-	if err != nil {
-		return false, err
+	if err != nil || same {
+		return same, err
 	}
 
 	mi, err := os.Stat(modelDir)
 	if err != nil {
-		return same, nil
+		return false, nil
 	}
 	oi, err := os.Stat(dirPath(outputDir))
 	if err != nil {
-		return same, nil
+		return false, nil
 	}
 
 	return os.SameFile(mi, oi), nil
