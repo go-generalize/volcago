@@ -112,35 +112,26 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 	return g, nil
 }
 
-// isSameDir returns whether a and b are the same directory, also when they name it differently, such
-// as through a symbolic link. A path is taken as the files are written to it: .. is removed from it
-// before the links in it are followed.
-func isSameDir(a, b string) (bool, error) {
-	same, err := fsutil.IsSamePath(a, b)
-	if err != nil || same {
-		return same, err
-	}
-
-	ai, err := statAbs(a)
+// isSameDir returns whether the files written in outputDir are in modelDir. When both exist, they are
+// compared as files, so that another spelling of a directory, such as through a symbolic link, is the
+// same directory. outputDir is taken as the files are written to it: cleaned, and relative to the
+// working directory as the system resolves it.
+func isSameDir(modelDir, outputDir string) (bool, error) {
+	same, err := fsutil.IsSamePath(modelDir, outputDir)
 	if err != nil {
-		return false, nil
+		return false, err
 	}
-	bi, err := statAbs(b)
+
+	mi, err := os.Stat(modelDir)
 	if err != nil {
-		return false, nil
+		return same, nil
 	}
-
-	return os.SameFile(ai, bi), nil
-}
-
-// statAbs returns the FileInfo of the absolute path of p, which filepath.Abs cleans.
-func statAbs(p string) (os.FileInfo, error) {
-	abs, err := filepath.Abs(p)
+	oi, err := os.Stat(filepath.Clean(outputDir))
 	if err != nil {
-		return nil, err
+		return same, nil
 	}
 
-	return os.Stat(abs)
+	return os.SameFile(mi, oi), nil
 }
 
 func isIgnoredField(tags *structtag.Tags) bool {

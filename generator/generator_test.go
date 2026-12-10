@@ -188,3 +188,38 @@ func TestOutputDirThroughLinkAndParent(t *testing.T) {
 		t.Errorf("the model is not imported (%q, %s), but the files are written in another package", r.param.ModelImportPath, r.param.StructNameRef)
 	}
 }
+
+// TestOutputDirFromLinkedWorkingDir checks that a relative output dir is compared with the model dir as
+// the files are written to it: from the directory the working directory is, not from the path of its
+// link.
+func TestOutputDirFromLinkedWorkingDir(t *testing.T) {
+	modelDir := writeModule(t, "package model\n\ntype Task struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n}\n")
+	parent := filepath.Dir(modelDir)
+	if err := os.Mkdir(filepath.Join(parent, "dest"), 0o700); err != nil {
+		t.Fatalf("failed to make dest: %+v", err)
+	}
+	// alias/model and alias/dest both lead to the model dir, but ../dest from it is the dest next to it.
+	alias := t.TempDir()
+	for _, name := range []string{"model", "dest"} {
+		if err := os.Symlink(modelDir, filepath.Join(alias, name)); err != nil {
+			t.Skipf("symbolic links are not available: %+v", err)
+		}
+	}
+	t.Chdir(filepath.Join(alias, "model"))
+
+	gen, err := NewGenerator(".")
+	if err != nil {
+		t.Fatalf("NewGenerator failed: %+v", err)
+	}
+
+	opt := NewDefaultGenerateOption()
+	opt.OutputDir = filepath.FromSlash("../dest")
+
+	r, err := gen.prepare("Task", opt)
+	if err != nil {
+		t.Fatalf("prepare failed: %+v", err)
+	}
+	if r.param.ModelImportPath == "" || r.param.StructNameRef == r.param.StructName {
+		t.Errorf("the model is not imported (%q, %s), but the files are written in another package", r.param.ModelImportPath, r.param.StructNameRef)
+	}
+}
