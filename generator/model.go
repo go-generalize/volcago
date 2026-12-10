@@ -3,7 +3,6 @@ package generator
 import (
 	"log"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 
@@ -11,7 +10,6 @@ import (
 	"github.com/go-generalize/volcago/pkg/fsutil"
 	"github.com/go-utils/gopackages"
 	"github.com/iancoleman/strcase"
-	"golang.org/x/mod/modfile"
 	"golang.org/x/xerrors"
 )
 
@@ -107,12 +105,8 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 		// Convert backslash into slash for Windows
 		importPath = filepath.ToSlash(importPath)
 
-		// A package cannot import itself: the output dir can be the package of the model in another
-		// copy of its module.
-		if packagePath(g.opt.OutputDir) != importPath {
-			g.param.StructNameRef = "model." + g.structName
-			g.param.ModelImportPath = importPath
-		}
+		g.param.StructNameRef = "model." + g.structName
+		g.param.ModelImportPath = importPath
 	}
 
 	return g, nil
@@ -138,94 +132,6 @@ func isSameDir(modelDir, outputDir string) (bool, error) {
 	}
 
 	return os.SameFile(mi, oi), nil
-}
-
-// packagePath returns the import path of the package in dir as the go command sees it where the files
-// are written: from the go.mod above the directory, after following symbolic links. It returns ""
-// when it is not found.
-func packagePath(dir string) string {
-	abs, err := physicalPath(dir)
-	if err != nil {
-		return ""
-	}
-
-	for d := abs; ; d = filepath.Dir(d) {
-		goMod := filepath.Join(d, "go.mod")
-		if _, err := os.Stat(goMod); err == nil {
-			mod := modulePath(goMod)
-			if mod == "" {
-				return ""
-			}
-			rel, err := filepath.Rel(d, abs)
-			if err != nil {
-				return ""
-			}
-			return path.Join(mod, filepath.ToSlash(rel))
-		}
-		if filepath.Dir(d) == d {
-			return ""
-		}
-	}
-}
-
-// physicalPath returns the absolute path of p with its symbolic links followed. A relative p is
-// relative to the working directory as the system resolves it, and the part of p that does not exist
-// yet is kept as it is. A path from the root of a volume, or with a volume name, is made absolute by
-// filepath.Abs.
-func physicalPath(p string) (string, error) {
-	switch {
-	case filepath.IsAbs(p):
-	case filepath.VolumeName(p) != "" || strings.HasPrefix(p, string(filepath.Separator)) || strings.HasPrefix(p, "/"):
-		abs, err := filepath.Abs(p)
-		if err != nil {
-			return "", err
-		}
-		p = abs
-	default:
-		wd, err := os.Getwd()
-		if err != nil {
-			return "", err
-		}
-		wd, err = filepath.EvalSymlinks(wd)
-		if err != nil {
-			return "", err
-		}
-		p = filepath.Join(wd, p)
-	}
-	p = filepath.Clean(p)
-
-	rest := ""
-	for {
-		resolved, err := filepath.EvalSymlinks(p)
-		if err == nil {
-			return filepath.Join(resolved, rest), nil
-		}
-		parent := filepath.Dir(p)
-		if parent == p {
-			return "", err
-		}
-		rest = filepath.Join(filepath.Base(p), rest)
-		p = parent
-	}
-}
-
-// modulePath returns the path of the module directive of the go.mod file at name, or "" when it has
-// none or is not a regular file that can be read and parsed.
-func modulePath(name string) string {
-	fi, err := os.Stat(name)
-	if err != nil || !fi.Mode().IsRegular() {
-		return ""
-	}
-	b, err := os.ReadFile(name)
-	if err != nil {
-		return ""
-	}
-	f, err := modfile.ParseLax(name, b, nil)
-	if err != nil || f.Module == nil {
-		return ""
-	}
-
-	return f.Module.Mod.Path
 }
 
 func isIgnoredField(tags *structtag.Tags) bool {
