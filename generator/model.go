@@ -112,38 +112,31 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 	return g, nil
 }
 
-// isSameDir returns whether the files written in outputDir are in modelDir: the same path, or, when
-// both exist, the same directory as a file, so that another spelling of a directory, such as through a
-// symbolic link, is the same directory. As a file, outputDir is taken as the files are written to it:
-// cleaned, and relative to the working directory as the system resolves it.
+// isSameDir returns whether the files written in outputDir are in modelDir. The two are compared as
+// paths. When outputDir is the working directory as a path, as the generator compared it before
+// modelDir was used, and modelDir is the working directory under another spelling, such as through a
+// symbolic link, they are the same directory too.
 func isSameDir(modelDir, outputDir string) (bool, error) {
 	same, err := fsutil.IsSamePath(modelDir, outputDir)
 	if err != nil || same {
 		return same, err
 	}
 
+	inWorkingDir, err := fsutil.IsSamePath("", outputDir)
+	if err != nil || !inWorkingDir {
+		return false, err
+	}
+
 	mi, err := os.Stat(modelDir)
 	if err != nil {
 		return false, nil
 	}
-	oi, err := os.Stat(dirPath(outputDir))
+	wi, err := os.Stat(".")
 	if err != nil {
 		return false, nil
 	}
 
-	return os.SameFile(mi, oi), nil
-}
-
-// dirPath returns the cleaned path of the directory dir with a separator at its end, as the files are
-// written to it: a name in it follows the separator, so that Windows does not trim the spaces and dots
-// at the end of the name of the directory.
-func dirPath(dir string) string {
-	p := filepath.Clean(dir)
-	if !os.IsPathSeparator(p[len(p)-1]) {
-		p += string(filepath.Separator)
-	}
-
-	return p
+	return os.SameFile(mi, wi), nil
 }
 
 func isIgnoredField(tags *structtag.Tags) bool {
