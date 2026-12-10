@@ -704,7 +704,7 @@ func renderDirective(t *testing.T, d *directive) ([]generator.RenderedFile, erro
 		return nil, fmt.Errorf("no struct name in %q", d.args)
 	}
 
-	// Generate resolves the output dir and the model package from the working directory.
+	// Generate resolves a relative output dir from the working directory, as go generate runs it.
 	t.Chdir(d.dir)
 
 	gen, err := generator.NewGenerator(".")

@@ -2,6 +2,7 @@ package generator
 
 import (
 	"log"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -26,15 +27,17 @@ type modelBuilder struct {
 	dupMap     map[string]int
 }
 
-func newModelBuilder(parsed *parsedStruct, structName, appVersion string, opt GenerateOption) (*modelBuilder, error) {
+// newModelBuilder starts the template parameters of the struct in the package in modelDir.
+func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion string, opt GenerateOption) (*modelBuilder, error) {
 	g := &modelBuilder{
 		parsed:     parsed,
+		baseDir:    modelDir,
 		structName: structName,
 		opt:        opt,
 		dupMap:     make(map[string]int),
 	}
 
-	isSameDir, err := fsutil.IsSamePath(g.baseDir, g.opt.OutputDir)
+	sameDir, err := isSameDir(g.baseDir, g.opt.OutputDir)
 
 	if err != nil {
 		return nil, xerrors.Errorf("failed to call IsSamePath: %w", err)
@@ -86,7 +89,7 @@ func newModelBuilder(parsed *parsedStruct, structName, appVersion string, opt Ge
 		return mop
 	}()
 
-	if !isSameDir {
+	if !sameDir {
 		mod, err := gopackages.NewModule(g.baseDir)
 
 		if err != nil {
@@ -107,6 +110,60 @@ func newModelBuilder(parsed *parsedStruct, structName, appVersion string, opt Ge
 	}
 
 	return g, nil
+}
+
+// isSameDir returns whether the files written in outputDir are in modelDir. The two are compared as
+// paths, and outputDir is also taken as the working directory when it is that as a path, as the
+// generator compared it before modelDir was used. A match of the paths stands only when the files are
+// written in modelDir: when both can be opened, the cleaned outputDir, which the system resolves from the
+// working directory as it writes the files, must be the same directory as modelDir.
+func isSameDir(modelDir, outputDir string) (bool, error) {
+	same, err := fsutil.IsSamePath(modelDir, outputDir)
+	if err != nil {
+		return false, err
+	}
+	if !same {
+		inWorkingDir, err := fsutil.IsSamePath("", outputDir)
+		if err != nil || !inWorkingDir {
+			return false, err
+		}
+	}
+
+	mi, err := statOpened(modelDir)
+	if err != nil {
+		return same, nil
+	}
+	oi, err := statOpened(dirPath(outputDir))
+	if err != nil {
+		return same, nil
+	}
+
+	return os.SameFile(mi, oi), nil
+}
+
+// statOpened returns the FileInfo of the file opened at path. Taken from the open file, it holds the
+// identity of the file, which os.SameFile on Windows otherwise reads by opening the path again, without
+// the handling of long paths that os.Open has.
+func statOpened(path string) (os.FileInfo, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	return f.Stat()
+}
+
+// dirPath returns the cleaned path of the directory dir with a separator at its end, as the files are
+// written to it: a name in it follows the separator, so that Windows does not trim the spaces and dots
+// at the end of the name of the directory.
+func dirPath(dir string) string {
+	p := filepath.Clean(dir)
+	if !os.IsPathSeparator(p[len(p)-1]) {
+		p += string(filepath.Separator)
+	}
+
+	return p
 }
 
 func isIgnoredField(tags *structtag.Tags) bool {
