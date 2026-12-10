@@ -1,17 +1,17 @@
 {{- /* The methods of the repository without a transaction. Included by gen.go.tmpl. */ -}}
 // Search - search documents
 // The third argument is firestore.Query, basically you can pass nil
-func (repo *{{ .RepositoryStructName }}) {{ SearchFunc }} {
+func (repo *{{ .RepositoryStructName }}) {{ template "SearchFunc" . }} {
 	return repo.search(ctx, param, q)
 }
 
 // SearchByParam - search documents by search param
-func (repo *{{ .RepositoryStructName }}) {{ SearchByParamFunc }} {
+func (repo *{{ .RepositoryStructName }}) {{ template "SearchByParamFunc" . }} {
 	return repo.searchByParam(ctx, param)
 }
 
 // Get - get `{{ .StructName }}` by `{{ .StructName }}.{{ .KeyFieldName }}`
-func (repo *{{ .RepositoryStructName }}) {{ GetFunc }} {
+func (repo *{{ .RepositoryStructName }}) {{ template "GetFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
 		return nil, ErrNotAvailableCG
@@ -22,7 +22,7 @@ func (repo *{{ .RepositoryStructName }}) {{ GetFunc }} {
 }
 
 // GetWithDoc - get `{{ .StructName }}` by *firestore.DocumentRef
-func (repo *{{ .RepositoryStructName }}) {{ GetWithDocFunc }} {
+func (repo *{{ .RepositoryStructName }}) {{ template "GetWithDocFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
 		return nil, ErrNotAvailableCG
@@ -32,7 +32,7 @@ func (repo *{{ .RepositoryStructName }}) {{ GetWithDocFunc }} {
 }
 
 // Insert - insert of `{{ .StructName }}`
-func (repo *{{ .RepositoryStructName }}) {{ InsertFunc }} {
+func (repo *{{ .RepositoryStructName }}) {{ template "InsertFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
 		return "", ErrNotAvailableCG
@@ -50,7 +50,7 @@ func (repo *{{ .RepositoryStructName }}) {{ InsertFunc }} {
 }
 
 // Update - update of `{{ .StructName }}`
-func (repo *{{ .RepositoryStructName }}) {{ UpdateFunc }} {
+func (repo *{{ .RepositoryStructName }}) {{ template "UpdateFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
 		return ErrNotAvailableCG
@@ -78,7 +78,7 @@ func (repo *{{ .RepositoryStructName }}) {{ UpdateFunc }} {
 }
 
 // StrictUpdate - strict update of `{{ .StructName }}`
-func (repo *{{ .RepositoryStructName }}) {{ StrictUpdateFunc }} {
+func (repo *{{ .RepositoryStructName }}) {{ template "StrictUpdateFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
 		return ErrNotAvailableCG
@@ -88,7 +88,7 @@ func (repo *{{ .RepositoryStructName }}) {{ StrictUpdateFunc }} {
 }
 
 // Delete - delete of `{{ .StructName }}`
-func (repo *{{ .RepositoryStructName }}) {{ DeleteFunc }} {
+func (repo *{{ .RepositoryStructName }}) {{ template "DeleteFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
 		return ErrNotAvailableCG
@@ -113,7 +113,7 @@ func (repo *{{ .RepositoryStructName }}) {{ DeleteFunc }} {
 }
 
 // DeleteBy{{ .KeyFieldName }} - delete `{{ .StructName }}` by `{{ .StructName }}.{{ .KeyFieldName }}`
-func (repo *{{ .RepositoryStructName }}) {{ DeleteByFunc }} {
+func (repo *{{ .RepositoryStructName }}) {{ template "DeleteByFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
 		return ErrNotAvailableCG
@@ -141,7 +141,7 @@ func (repo *{{ .RepositoryStructName }}) {{ DeleteByFunc }} {
 }
 
 // GetMulti - get `{{ .StructName }}` in bulk by array of `{{ .StructName }}.{{ .KeyFieldName }}`
-func (repo *{{ .RepositoryStructName }}) {{ GetMultiFunc }} {
+func (repo *{{ .RepositoryStructName }}) {{ template "GetMultiFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
 		return nil, ErrNotAvailableCG
@@ -151,7 +151,7 @@ func (repo *{{ .RepositoryStructName }}) {{ GetMultiFunc }} {
 }
 
 // InsertMulti - bulk insert of `{{ .StructName }}`
-func (repo *{{ .RepositoryStructName }}) {{ InsertMultiFunc }} {
+func (repo *{{ .RepositoryStructName }}) {{ template "InsertMultiFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
 		return nil, ErrNotAvailableCG
@@ -203,7 +203,7 @@ func (repo *{{ .RepositoryStructName }}) {{ InsertMultiFunc }} {
 }
 
 // UpdateMulti - bulk update of `{{ .StructName }}`
-func (repo *{{ .RepositoryStructName }}) {{ UpdateMultiFunc }} {
+func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
 		return ErrNotAvailableCG
@@ -256,7 +256,7 @@ func (repo *{{ .RepositoryStructName }}) {{ UpdateMultiFunc }} {
 }
 
 // DeleteMulti - bulk delete of `{{ .StructName }}`
-func (repo *{{ .RepositoryStructName }}) {{ DeleteMultiFunc }} {
+func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
 		return ErrNotAvailableCG
@@ -308,7 +308,7 @@ func (repo *{{ .RepositoryStructName }}) {{ DeleteMultiFunc }} {
 }
 
 // DeleteMultiBy{{ PluralForm .KeyFieldName }} - delete `{{ .StructName }}` in bulk by array of `{{ .StructName }}.{{ .KeyFieldName }}`
-func (repo *{{ .RepositoryStructName }}) {{ DeleteMultiByFunc }} {
+func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiByFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
 		return ErrNotAvailableCG

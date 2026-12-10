@@ -32,38 +32,38 @@ import (
 // {{ .RepositoryInterfaceName }} - Repository of {{ .StructName }}
 type {{ .RepositoryInterfaceName }} interface {
 	// Single
-	{{ GetFunc }}
-	{{ GetWithDocFunc }}
-	{{ InsertFunc }}
-	{{ UpdateFunc }}
-	{{ StrictUpdateFunc }}
-	{{ DeleteFunc }}
-	{{ DeleteByFunc }}
+	{{ template "GetFunc" . }}
+	{{ template "GetWithDocFunc" . }}
+	{{ template "InsertFunc" . }}
+	{{ template "UpdateFunc" . }}
+	{{ template "StrictUpdateFunc" . }}
+	{{ template "DeleteFunc" . }}
+	{{ template "DeleteByFunc" . }}
 	// Multiple
-	{{ GetMultiFunc }}
-	{{ InsertMultiFunc }}
-	{{ UpdateMultiFunc }}
-	{{ DeleteMultiFunc }}
-	{{ DeleteMultiByFunc }}
+	{{ template "GetMultiFunc" . }}
+	{{ template "InsertMultiFunc" . }}
+	{{ template "UpdateMultiFunc" . }}
+	{{ template "DeleteMultiFunc" . }}
+	{{ template "DeleteMultiByFunc" . }}
 	// Single(Transaction)
-	{{ GetWithTxFunc }}
-	{{ GetWithDocWithTxFunc }}
-	{{ InsertWithTxFunc }}
-	{{ UpdateWithTxFunc }}
-	{{ StrictUpdateWithTxFunc }}
-	{{ DeleteWithTxFunc }}
-	{{ DeleteByWithTxFunc }}
+	{{ template "GetWithTxFunc" . }}
+	{{ template "GetWithDocWithTxFunc" . }}
+	{{ template "InsertWithTxFunc" . }}
+	{{ template "UpdateWithTxFunc" . }}
+	{{ template "StrictUpdateWithTxFunc" . }}
+	{{ template "DeleteWithTxFunc" . }}
+	{{ template "DeleteByWithTxFunc" . }}
 	// Multiple(Transaction)
-	{{ GetMultiWithTxFunc }}
-	{{ InsertMultiWithTxFunc }}
-	{{ UpdateMultiWithTxFunc }}
-	{{ DeleteMultiWithTxFunc }}
-	{{ DeleteMultiByWithTxFunc }}
+	{{ template "GetMultiWithTxFunc" . }}
+	{{ template "InsertMultiWithTxFunc" . }}
+	{{ template "UpdateMultiWithTxFunc" . }}
+	{{ template "DeleteMultiWithTxFunc" . }}
+	{{ template "DeleteMultiByWithTxFunc" . }}
 	// Search
-	{{ SearchFunc }}
-	{{ SearchWithTxFunc }}
-	{{ SearchByParamFunc }}
-	{{ SearchByParamWithTxFunc }}
+	{{ template "SearchFunc" . }}
+	{{ template "SearchWithTxFunc" . }}
+	{{ template "SearchByParamFunc" . }}
+	{{ template "SearchByParamWithTxFunc" . }}
 	// misc
 	GetCollection() *firestore.CollectionRef
 	GetCollectionName() string
