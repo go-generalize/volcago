@@ -105,8 +105,12 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 		// Convert backslash into slash for Windows
 		importPath = filepath.ToSlash(importPath)
 
-		g.param.StructNameRef = "model." + g.structName
-		g.param.ModelImportPath = importPath
+		// A package cannot import itself: the output dir can be the package of the model in another
+		// copy of its module.
+		if importPathOf(g.opt.OutputDir) != importPath {
+			g.param.StructNameRef = "model." + g.structName
+			g.param.ModelImportPath = importPath
+		}
 	}
 
 	return g, nil
@@ -132,6 +136,20 @@ func isSameDir(modelDir, outputDir string) (bool, error) {
 	}
 
 	return os.SameFile(mi, oi), nil
+}
+
+// importPathOf returns the import path of the package in dir, or "" when it is not in a module.
+func importPathOf(dir string) string {
+	mod, err := gopackages.NewModule(dir)
+	if err != nil {
+		return ""
+	}
+	importPath, err := mod.GetImportPath(dir)
+	if err != nil {
+		return ""
+	}
+
+	return filepath.ToSlash(importPath)
 }
 
 func isIgnoredField(tags *structtag.Tags) bool {

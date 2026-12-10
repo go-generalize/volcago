@@ -223,3 +223,24 @@ func TestOutputDirFromLinkedWorkingDir(t *testing.T) {
 		t.Errorf("the model is not imported (%q, %s), but the files are written in another package", r.param.ModelImportPath, r.param.StructNameRef)
 	}
 }
+
+// TestOutputDirInPackageOfSameImportPath checks that the model is not imported in a package of the same
+// import path, such as the package in another checkout of the module, which cannot import itself.
+func TestOutputDirInPackageOfSameImportPath(t *testing.T) {
+	const src = "package model\n\ntype Task struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n}\n"
+	modelDir := writeModule(t, src)
+	t.Chdir(writeModule(t, src))
+
+	gen, err := NewGenerator(modelDir)
+	if err != nil {
+		t.Fatalf("NewGenerator failed: %+v", err)
+	}
+
+	r, err := gen.prepare("Task", NewDefaultGenerateOption())
+	if err != nil {
+		t.Fatalf("prepare failed: %+v", err)
+	}
+	if r.param.ModelImportPath != "" || r.param.StructNameRef != r.param.StructName {
+		t.Errorf("the model is imported as %q (%s) in a package of the same import path", r.param.ModelImportPath, r.param.StructNameRef)
+	}
+}
