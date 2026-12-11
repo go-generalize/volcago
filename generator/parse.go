@@ -88,11 +88,13 @@ func addRawKeys(keys map[string]bool, rawKey string, obj *types.Object, visiting
 		keys[fieldRawKey] = true
 
 		o := nestedObject(e.Type)
-		if o == nil || visiting[o.Name] {
+		if o == nil || o.Name != "" && visiting[o.Name] {
 			continue
 		}
 
-		visiting[o.Name] = true
+		if o.Name != "" {
+			visiting[o.Name] = true
+		}
 		addRawKeys(keys, fieldRawKey, o, visiting)
 		delete(visiting, o.Name)
 	}
@@ -194,7 +196,8 @@ func (ps *parsedStruct) walk(rawKey, fsKey string, obj *types.Object, nullableFi
 			return strings.Join(sliceutil.RemoveEmpty([]string{fsKey, fsTag.Name}), ".")
 		}()
 
-		if o := nestedObject(e.Type); o != nil && ps.visiting[o.Name] {
+		// An anonymous struct has no name, and cannot hold itself.
+		if o := nestedObject(e.Type); o != nil && o.Name != "" && ps.visiting[o.Name] {
 			// Walking it again would not end. An ignored field is left out as it would be.
 			if isIgnoredField(tags) {
 				continue
@@ -221,7 +224,9 @@ func (ps *parsedStruct) walk(rawKey, fsKey string, obj *types.Object, nullableFi
 				nullableFields = append(nullableFields, fieldRawKey)
 			}
 
-			ps.visiting[o.Name] = true
+			if o.Name != "" {
+				ps.visiting[o.Name] = true
+			}
 			err := ps.walk(fieldRawKey, fieldFsKey, o, nullableFields, visit)
 			delete(ps.visiting, o.Name)
 			if err != nil {

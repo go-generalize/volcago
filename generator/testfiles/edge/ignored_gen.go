@@ -182,6 +182,11 @@ type IgnoredSearchParam struct {
 	Nested    struct {
 		Kept *QueryChainer
 	}
+	Anonymous struct {
+		Inner struct {
+			Value *QueryChainer
+		}
+	}
 
 	CursorKey   string
 	CursorLimit int
@@ -195,6 +200,11 @@ type IgnoredUpdateParam struct {
 	NameJSON  interface{}
 	Nested    struct {
 		Kept interface{}
+	}
+	Anonymous struct {
+		Inner struct {
+			Value interface{}
+		}
 	}
 }
 
@@ -898,6 +908,15 @@ func (repo *ignoredRepository) searchByParam(v interface{}, param *IgnoredSearch
 		if direction := param.Nested.Kept.OrderByDirection; direction > 0 {
 			query = query.OrderBy("nested.kept", direction)
 			query = param.Nested.Kept.BuildCursorQuery(query)
+		}
+	}
+	if param.Anonymous.Inner.Value != nil {
+		for _, chain := range param.Anonymous.Inner.Value.QueryGroup {
+			query = query.Where("anonymous.inner.value", chain.Operator, chain.Value)
+		}
+		if direction := param.Anonymous.Inner.Value.OrderByDirection; direction > 0 {
+			query = query.OrderBy("anonymous.inner.value", direction)
+			query = param.Anonymous.Inner.Value.BuildCursorQuery(query)
 		}
 	}
 
