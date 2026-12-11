@@ -124,12 +124,9 @@ func (repo *uniqueRepository) CheckUnique(ctx context.Context, old, subject inte
 	// NOTE: InsertMultiWithTx gives the unique records written in its transaction for the subjects before. They are
 	// used only in that transaction, not in another one started with the same context.
 	var reserved map[string]*Unique
-	if r, ok := ctx.Value(struct{ uniqueReservations struct{} }{}).(struct {
-		tx      *firestore.Transaction
-		records map[string]*Unique
-	}); ok {
-		if tx, _ := ctx.Value(transactionInProgressKey{}).(*firestore.Transaction); tx == r.tx {
-			reserved = r.records
+	if r, ok := ctx.Value(struct{ uniqueReservations struct{} }{}).(map[*firestore.Transaction]map[string]*Unique); ok {
+		if tx, ok := ctx.Value(transactionInProgressKey{}).(*firestore.Transaction); ok {
+			reserved = r[tx]
 		}
 	}
 	cb := func(cx context.Context, tx *firestore.Transaction) (err error) {

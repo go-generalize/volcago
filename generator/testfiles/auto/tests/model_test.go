@@ -1942,6 +1942,93 @@ func TestInsertMultiWithTxNested(t *testing.T) {
 	}
 }
 
+func TestInsertMultiWithTxReentered(t *testing.T) {
+	// The middleware of an account starts another transaction, whose middleware inserts the same email in the
+	// first one: it gets ErrUniqueConstraint and skips it, and both transactions commit.
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	email := "reentered " + suffix
+	reenter := &reenterAccount{repo: model.NewAccountRepository(client), email: email}
+	audit := &auditInOtherTx{client: client, repo: model.NewLockRepository(client, reenter), text2: "reentered audit " + suffix}
+	repo := model.NewAccountRepository(client, audit)
+	var ids []string
+	err := client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		reenter.tx = tx
+		var err error
+		ids, err = repo.InsertMultiWithTx(ctx, tx, []*model.Account{{Email: email}})
+		return err
+	})
+	if err != nil {
+		t.Fatalf("want the account inserted, got %+v", err)
+	}
+	if !xerrors.Is(reenter.err, model.ErrUniqueConstraint) {
+		t.Errorf("want ErrUniqueConstraint for the email given again, got %+v", reenter.err)
+	}
+	if err := model.NewAccountRepository(client).DeleteMultiByIDs(ctx, ids); err != nil {
+		t.Errorf("failed to delete: %+v", err)
+	}
+}
+
+// auditInOtherTx is a middleware of Account that inserts a lock in a transaction of its own, once.
+type auditInOtherTx struct {
+	client *firestore.Client
+	repo   model.LockRepository
+	text2  string
+	done   bool
+}
+
+func (m *auditInOtherTx) BeforeInsert(ctx context.Context, _ *model.Account) (bool, error) {
+	if m.done {
+		return true, nil
+	}
+	m.done = true
+	return true, m.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		_, err := m.repo.InsertMultiWithTx(ctx, tx, []*model.Lock{{Text2: m.text2}})
+		return err
+	})
+}
+
+func (m *auditInOtherTx) BeforeUpdate(context.Context, *model.Account, *model.Account) (bool, error) {
+	return true, nil
+}
+
+func (m *auditInOtherTx) BeforeDelete(context.Context, *model.Account, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *auditInOtherTx) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+// reenterAccount is a middleware of Lock that inserts an account with email in tx, and keeps the error.
+type reenterAccount struct {
+	repo  model.AccountRepository
+	tx    *firestore.Transaction
+	email string
+	err   error
+}
+
+func (m *reenterAccount) BeforeInsert(ctx context.Context, _ *model.Lock) (bool, error) {
+	_, m.err = m.repo.InsertMultiWithTx(ctx, m.tx, []*model.Account{{Email: m.email}})
+	return true, nil
+}
+
+func (m *reenterAccount) BeforeUpdate(context.Context, *model.Lock, *model.Lock) (bool, error) {
+	return true, nil
+}
+
+func (m *reenterAccount) BeforeDelete(context.Context, *model.Lock, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *reenterAccount) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
 // insertInTx is a middleware of Lock that inserts a lock with text2 in tx when it gets the first subject.
 type insertInTx struct {
 	repo  model.LockRepository
