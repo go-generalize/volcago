@@ -216,9 +216,10 @@ jobs:
         env:
           # scripts/api_compat.sh asks the GitHub API which tags have a release.
           GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          API_COMPAT_ROOT=0 GOARCH=amd64 scripts/api_compat.sh
-          API_COMPAT_ROOT=0 GOARCH=386 scripts/api_compat.sh
+        # Once, with stable Go for amd64: the api-compat-release check runs the CLIs of every Windows
+        # architecture of the release, and the Go workflow tests oldstable elsewhere.
+        if: matrix.go == 'stable'
+        run: API_COMPAT_ROOT=0 GOARCH=amd64 scripts/api_compat.sh
 
   api-compat:
     # The Go API of the root module (generator, pkg) and the generated API must stay compatible
@@ -289,6 +290,36 @@ jobs:
           # The generators again for 386; the root module was compared for every platform above.
           API_COMPAT_ROOT=0 GOARCH=386 scripts/api_compat.sh
 
+  release-files:
+    # Whether the change touches what the release check depends on. A release and its tag are checked
+    # on every platform anyway: the release workflow runs the check, and so does a maintainer before
+    # pushing the tag.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          changed=true
+          if [ -n "$BASE" ]; then
+            # Read in full before grep: with pipefail, grep -q stopping early could fail git diff.
+            files="$(git diff --name-only "$BASE"...HEAD)"
+            if ! grep -qE '^(\.github/workflows/|scripts/|Makefile$|cmd/volcago/\.goreleaser\.yml$|go\.(mod|sum)$)' <<<"$files"; then
+              changed=false
+            fi
+          fi
+          echo "changed=$changed" >>"$GITHUB_OUTPUT"
+
   api-compat-release:
-    # The check that a release runs, on every platform of the release, so that it works when needed.
+    # The check that a release runs, on every platform of the release, so that it works when needed:
+    # on master, and on a pull request that changes the files it depends on.
+    needs: release-files
+    if: needs.release-files.outputs.changed == 'true'
     uses: ./.github/workflows/api-compat-release.yml
