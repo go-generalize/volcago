@@ -2751,8 +2751,9 @@ drop_module_edits() {
 raise_requirements() {
 	local path version old go_old go_new edit current
 	local edits=()
-	# The requirements are read once and changed in one go mod edit: each flag changes the
-	# requirement of another module, so the order does not matter.
+	# The requirements are read once and changed in one go mod edit: go mod edit -require resolves
+	# nothing and changes only the requirement of its module, so reading them before each flag would
+	# give the same.
 	current="$(requirements)"
 	while read -r path version old; do
 		if [ -z "$old" ] || version_less "$old" "$version" || { [ "${2:-}" = exact ] && [ "$old" != "$version" ]; }; then
