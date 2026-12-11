@@ -159,8 +159,10 @@ func restorable(obj, byFieldName *types.Object, goStruct *gotypes.Struct, top bo
 }
 
 // embeddingCycle tells whether a struct embedded in st, or in the structs embedded in it, refers back
-// to the struct that embeds it. go-easyparser promotes nothing from a struct that it is still
-// parsing, so the fields of such a struct depend on the order in which go-easyparser meets the types.
+// to the struct that embeds it through the types that go-easyparser follows: fields, pointers,
+// slices, arrays and maps, not interfaces or functions. go-easyparser promotes nothing from a struct
+// that it is still parsing, so the fields of such a struct depend on the order in which
+// go-easyparser meets the types.
 func embeddingCycle(st *gotypes.Struct) bool {
 	type edge struct{ from, to *gotypes.Struct }
 	var edges []edge
