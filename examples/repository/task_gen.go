@@ -593,8 +593,26 @@ func (repo *taskRepository) GetMultiWithTx(tx *firestore.Transaction, ids []stri
 }
 
 // InsertMultiWithTx - bulk insert of `Task` in transaction
+//
+// The documents and their unique constraints are written in tx, so nothing is left when the transaction fails, and
+// ctx may be the context of the transaction. A unique value already taken, or written for a subject before it, returns
+// ErrUniqueConstraint (through the UniqueRepositoryMiddleware). A document that already exists, and a unique value
+// written in tx before the call or taken by another writer meanwhile, make the commit of tx fail. As with
+// InsertWithTx, the unique records written in tx are not seen by the methods called after it in tx (DeleteWithTx).
 func (repo *taskRepository) InsertMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*model.Task) (_ []string, er error) {
-
+	ctx = context.WithValue(ctx, transactionInProgressKey{}, tx)
+	// NOTE: The unique records written in tx are not seen by the reads of CheckUnique, so it takes the ones written
+	// for the subjects before in the call from this map as taken ones, by transaction: a call made in the
+	// middleware of another one shares its records in the same tx only. A map on ctx is not changed: a new tx
+	// gets a copy with its records, so calls in other goroutines with the same ctx do not share a map.
+	if outer, _ := ctx.Value(struct{ uniqueReservations struct{} }{}).(map[*firestore.Transaction]map[string]*Unique); outer[tx] == nil {
+		next := make(map[*firestore.Transaction]map[string]*Unique, len(outer)+1)
+		for t, r := range outer {
+			next[t] = r
+		}
+		next[tx] = make(map[string]*Unique)
+		ctx = context.WithValue(ctx, struct{ uniqueReservations struct{} }{}, next)
+	}
 	ids := make([]string, len(subjects))
 
 	for i := range subjects {

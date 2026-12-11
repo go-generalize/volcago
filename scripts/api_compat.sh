@@ -2458,7 +2458,9 @@ doc_changes() {
 	# The types of other packages that the old side converts to are looked up on the new side too,
 	# which may no longer reach their packages.
 	local pool
-	pool="$(awk '$1 == "pool" { print substr($2, 2) }' <<<"$old" | while read -r hex; do
+	# A pipe, not a here-string: Git Bash writes a here-string under 64 KiB into a pipe before it
+	# starts the reader, and blocks when the pipe holds less.
+	pool="$(printf '%s\n' "$old" | awk '$1 == "pool" { print substr($2, 2) }' | while read -r hex; do
 		printf '%b\n' "$(sed 's/../\\x&/g' <<<"$hex")"
 	done)"
 	if ! new="$(cd "$2" && API_COMPAT_POOL="$pool" "$tmp/tools/typelist$exe" "$3")"; then

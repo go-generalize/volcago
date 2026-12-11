@@ -9,6 +9,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1720,4 +1721,465 @@ func TestFirestoreStrictUpdatePointerFields(t *testing.T) {
 			tr.Fatalf("unexpected Memo: %v (expected: %s)", got.Memo, memo2)
 		}
 	})
+}
+
+// TestInsertMultiWithTx checks that InsertMultiWithTx writes the unique constraints in the transaction.
+func TestInsertMultiWithTx(t *testing.T) {
+	client := initFirestoreClient(t)
+	lockRepo := model.NewLockRepository(client)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	// The suffix keeps the unique constraints of a run, failed or not, apart from the next run.
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	newLock := func(name string) *model.Lock {
+		return &model.Lock{Text2: "InsertMultiWithTx " + name + " " + suffix}
+	}
+	var ids []string
+	defer func() {
+		if err := lockRepo.DeleteMultiByIDs(ctx, ids); err != nil {
+			t.Errorf("failed to delete: %+v", err)
+		}
+	}()
+
+	// insertable checks that the unique constraint of the lock is not left, inserting it again.
+	insertable := func(t *testing.T, l *model.Lock) {
+		t.Helper()
+
+		id, err := lockRepo.Insert(ctx, &model.Lock{Text2: l.Text2})
+		if err != nil {
+			t.Errorf("%s: the unique constraint is left: %+v", l.Text2, err)
+			return
+		}
+		ids = append(ids, id)
+	}
+
+	t.Run("CallbackContext", func(t *testing.T) {
+		// The context of the transaction does not start a nested transaction.
+		locks := []*model.Lock{newLock("cb1"), newLock("cb2")}
+		var inserted []string
+		if err := client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+			var err error
+			inserted, err = lockRepo.InsertMultiWithTx(cx, tx, locks)
+			return err
+		}); err != nil {
+			t.Fatalf("unexpected error: %+v", err)
+		}
+		ids = append(ids, inserted...)
+		for _, id := range inserted {
+			if _, err := lockRepo.Get(ctx, id); err != nil {
+				t.Errorf("%s is not written: %+v", id, err)
+			}
+		}
+	})
+
+	t.Run("Rollback", func(t *testing.T) {
+		// The unique constraints are rolled back with the documents.
+		locks := []*model.Lock{newLock("rb1"), newLock("rb2")}
+		errRollback := xerrors.New("rollback")
+		err := client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+			// The context from outside the transaction, as callers may pass it.
+			if _, err := lockRepo.InsertMultiWithTx(ctx, tx, locks); err != nil {
+				return err
+			}
+			return errRollback
+		})
+		if !xerrors.Is(err, errRollback) {
+			t.Fatalf("want the error of the callback, got %+v", err)
+		}
+		for _, l := range locks {
+			insertable(t, l)
+		}
+	})
+
+	t.Run("DuplicateUniqueInBatch", func(t *testing.T) {
+		// A unique value given again by a later subject is reported before it is written.
+		first := newLock("du1")
+		err := client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+			_, err := lockRepo.InsertMultiWithTx(cx, tx, []*model.Lock{first, newLock("du1")})
+			return err
+		})
+		if !xerrors.Is(err, model.ErrUniqueConstraint) {
+			t.Fatalf("want ErrUniqueConstraint, got %+v", err)
+		}
+		insertable(t, first)
+	})
+
+	t.Run("TakenUnique", func(t *testing.T) {
+		// A unique value already taken is reported, as by Insert.
+		taken := newLock("tu1")
+		id, err := lockRepo.Insert(ctx, taken)
+		if err != nil {
+			t.Fatalf("failed to insert: %+v", err)
+		}
+		ids = append(ids, id)
+		err = client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+			_, err := lockRepo.InsertMultiWithTx(cx, tx, []*model.Lock{newLock("tu2"), newLock("tu1")})
+			return err
+		})
+		if !xerrors.Is(err, model.ErrUniqueConstraint) {
+			t.Fatalf("want ErrUniqueConstraint, got %+v", err)
+		}
+		insertable(t, newLock("tu2"))
+	})
+}
+
+// TestInsertMultiWithTxTwoUniqueFields checks the conflicts of InsertMultiWithTx on a model with two unique fields,
+// as when the subjects are inserted one by one.
+func TestInsertMultiWithTxTwoUniqueFields(t *testing.T) {
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	var ids []string
+	defer func() {
+		if err := model.NewAccountRepository(client).DeleteMultiByIDs(ctx, ids); err != nil {
+			t.Errorf("failed to delete: %+v", err)
+		}
+	}()
+
+	t.Run("WaivedConflictSkipsOtherFields", func(t *testing.T) {
+		// The middleware waives the conflict of the taken email, so the first subject writes no unique constraint,
+		// and the second can take the handle.
+		taken := &model.Account{Email: "waived taken " + suffix}
+		id, err := model.NewAccountRepository(client).Insert(ctx, taken)
+		if err != nil {
+			t.Fatalf("failed to insert: %+v", err)
+		}
+		ids = append(ids, id)
+		handle := "waived handle " + suffix
+		repo := model.NewAccountRepository(client)
+		var inserted []string
+		err = client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+			var err error
+			inserted, err = repo.InsertMultiWithTx(context.WithValue(cx, model.UniqueMiddlewareKey{}, waiveField{field: "Email"}), tx,
+				[]*model.Account{{Email: taken.Email, Handle: handle}, {Handle: handle}})
+			return err
+		})
+		if err != nil {
+			t.Fatalf("unexpected error: %+v", err)
+		}
+		ids = append(ids, inserted...)
+	})
+
+	t.Run("AllConflicts", func(t *testing.T) {
+		// The middleware gets every conflict of a subject at once.
+		m := &recordConflicts{}
+		repo := model.NewAccountRepository(client)
+		account := func() *model.Account {
+			return &model.Account{Email: "all email " + suffix, Handle: "all handle " + suffix}
+		}
+		err := client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+			_, err := repo.InsertMultiWithTx(context.WithValue(cx, model.UniqueMiddlewareKey{}, m), tx,
+				[]*model.Account{account(), account()})
+			return err
+		})
+		if !xerrors.Is(err, model.ErrUniqueConstraint) {
+			t.Fatalf("want ErrUniqueConstraint, got %+v", err)
+		}
+		if len(m.fields) != 2 || m.fields[0] != "Email" || m.fields[1] != "Handle" {
+			t.Errorf("want the conflicts of Email and Handle, got %v", m.fields)
+		}
+	})
+}
+
+func TestInsertMultiWithTxMirrorToOtherDatabase(t *testing.T) {
+	// The middleware inserts the account into another database in a transaction of its own, with the context it
+	// gets: the unique values written in the call do not count there.
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	other, err := firestore.NewClientWithDatabase(ctx, os.Getenv("FIRESTORE_PROJECT_ID"), "other")
+	if err != nil {
+		t.Fatalf("failed to initialize firestore client: %+v", err)
+	}
+	defer other.Close()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	repo := model.NewAccountRepository(client, &mirrorAccount{client: other})
+	var ids []string
+	err = client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		var err error
+		ids, err = repo.InsertMultiWithTx(ctx, tx, []*model.Account{
+			{Email: "mirror first " + suffix},
+			{Email: "mirror second " + suffix},
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatalf("want the accounts inserted, got %+v", err)
+	}
+	if err := model.NewAccountRepository(client).DeleteMultiByIDs(ctx, ids); err != nil {
+		t.Errorf("failed to delete: %+v", err)
+	}
+}
+
+func TestInsertMultiWithTxParallelMiddleware(t *testing.T) {
+	// The middleware inserts copies of the account in two transactions of their own at once, with the context it
+	// gets: the bulk inserts in them do not share the reservations of the outer call.
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	other, err := firestore.NewClientWithDatabase(ctx, os.Getenv("FIRESTORE_PROJECT_ID"), "other")
+	if err != nil {
+		t.Fatalf("failed to initialize firestore client: %+v", err)
+	}
+	defer other.Close()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	repo := model.NewAccountRepository(client, &mirrorAccountInParallel{client: other})
+	var ids []string
+	err = client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		var err error
+		ids, err = repo.InsertMultiWithTx(ctx, tx, []*model.Account{
+			{Email: "parallel first " + suffix},
+			{Email: "parallel second " + suffix},
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatalf("want the accounts inserted, got %+v", err)
+	}
+	if err := model.NewAccountRepository(client).DeleteMultiByIDs(ctx, ids); err != nil {
+		t.Errorf("failed to delete: %+v", err)
+	}
+}
+
+func TestInsertMultiWithTxNested(t *testing.T) {
+	// The middleware of the first lock inserts a lock in the same transaction with the value of the second: the
+	// second gets ErrUniqueConstraint, as the value is taken in the transaction.
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	shared := fmt.Sprint("InsertMultiWithTx nested ", time.Now().UnixNano())
+	m := &insertInTx{repo: model.NewLockRepository(client), text2: shared}
+	repo := model.NewLockRepository(client, m)
+	err := client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		m.tx = tx
+		_, err := repo.InsertMultiWithTx(ctx, tx, []*model.Lock{
+			{Text2: shared + " first"},
+			{Text2: shared},
+		})
+		return err
+	})
+	if !xerrors.Is(err, model.ErrUniqueConstraint) {
+		t.Fatalf("want ErrUniqueConstraint, got %+v", err)
+	}
+}
+
+func TestInsertMultiWithTxReentered(t *testing.T) {
+	// The middleware of an account starts another transaction, whose middleware inserts the same email in the
+	// first one: it gets ErrUniqueConstraint and skips it, and both transactions commit.
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	email := "reentered " + suffix
+	reenter := &reenterAccount{repo: model.NewAccountRepository(client), email: email}
+	audit := &auditInOtherTx{client: client, repo: model.NewLockRepository(client, reenter), text2: "reentered audit " + suffix}
+	repo := model.NewAccountRepository(client, audit)
+	var ids []string
+	err := client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		reenter.tx = tx
+		var err error
+		ids, err = repo.InsertMultiWithTx(ctx, tx, []*model.Account{{Email: email}})
+		return err
+	})
+	if err != nil {
+		t.Fatalf("want the account inserted, got %+v", err)
+	}
+	if !xerrors.Is(reenter.err, model.ErrUniqueConstraint) {
+		t.Errorf("want ErrUniqueConstraint for the email given again, got %+v", reenter.err)
+	}
+	if err := model.NewAccountRepository(client).DeleteMultiByIDs(ctx, ids); err != nil {
+		t.Errorf("failed to delete: %+v", err)
+	}
+}
+
+// auditInOtherTx is a middleware of Account that inserts a lock in a transaction of its own, once.
+type auditInOtherTx struct {
+	client *firestore.Client
+	repo   model.LockRepository
+	text2  string
+	done   bool
+}
+
+func (m *auditInOtherTx) BeforeInsert(ctx context.Context, _ *model.Account) (bool, error) {
+	if m.done {
+		return true, nil
+	}
+	m.done = true
+	return true, m.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		_, err := m.repo.InsertMultiWithTx(ctx, tx, []*model.Lock{{Text2: m.text2}})
+		return err
+	})
+}
+
+func (m *auditInOtherTx) BeforeUpdate(context.Context, *model.Account, *model.Account) (bool, error) {
+	return true, nil
+}
+
+func (m *auditInOtherTx) BeforeDelete(context.Context, *model.Account, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *auditInOtherTx) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+// reenterAccount is a middleware of Lock that inserts an account with email in tx, and keeps the error.
+type reenterAccount struct {
+	repo  model.AccountRepository
+	tx    *firestore.Transaction
+	email string
+	err   error
+}
+
+func (m *reenterAccount) BeforeInsert(ctx context.Context, _ *model.Lock) (bool, error) {
+	_, m.err = m.repo.InsertMultiWithTx(ctx, m.tx, []*model.Account{{Email: m.email}})
+	return true, nil
+}
+
+func (m *reenterAccount) BeforeUpdate(context.Context, *model.Lock, *model.Lock) (bool, error) {
+	return true, nil
+}
+
+func (m *reenterAccount) BeforeDelete(context.Context, *model.Lock, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *reenterAccount) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+// insertInTx is a middleware of Lock that inserts a lock with text2 in tx when it gets the first subject.
+type insertInTx struct {
+	repo  model.LockRepository
+	tx    *firestore.Transaction
+	text2 string
+	done  bool
+}
+
+func (m *insertInTx) BeforeInsert(ctx context.Context, _ *model.Lock) (bool, error) {
+	if m.done {
+		return true, nil
+	}
+	m.done = true
+	_, err := m.repo.InsertMultiWithTx(ctx, m.tx, []*model.Lock{{Text2: m.text2}})
+	return true, err
+}
+
+func (m *insertInTx) BeforeUpdate(context.Context, *model.Lock, *model.Lock) (bool, error) {
+	return true, nil
+}
+
+func (m *insertInTx) BeforeDelete(context.Context, *model.Lock, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *insertInTx) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+// mirrorAccount is a middleware of Account that inserts a copy of the account with the client.
+type mirrorAccount struct {
+	client *firestore.Client
+}
+
+func (m *mirrorAccount) BeforeInsert(ctx context.Context, subject *model.Account) (bool, error) {
+	repo := model.NewAccountRepository(m.client)
+	return true, m.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		_, err := repo.InsertWithTx(ctx, tx, &model.Account{Email: subject.Email})
+		return err
+	})
+}
+
+func (m *mirrorAccount) BeforeUpdate(context.Context, *model.Account, *model.Account) (bool, error) {
+	return true, nil
+}
+
+func (m *mirrorAccount) BeforeDelete(context.Context, *model.Account, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *mirrorAccount) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+// mirrorAccountInParallel is a middleware of Account that inserts two copies of the account with the client, in
+// two transactions at once.
+type mirrorAccountInParallel struct {
+	client *firestore.Client
+}
+
+func (m *mirrorAccountInParallel) BeforeInsert(ctx context.Context, subject *model.Account) (bool, error) {
+	repo := model.NewAccountRepository(m.client)
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i := range errs {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			errs[i] = m.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+				_, err := repo.InsertMultiWithTx(ctx, tx, []*model.Account{{Email: fmt.Sprint(subject.Email, " copy ", i)}})
+				return err
+			})
+		}(i)
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return true, err
+		}
+	}
+	return true, nil
+}
+
+func (m *mirrorAccountInParallel) BeforeUpdate(context.Context, *model.Account, *model.Account) (bool, error) {
+	return true, nil
+}
+
+func (m *mirrorAccountInParallel) BeforeDelete(context.Context, *model.Account, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *mirrorAccountInParallel) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+// waiveField is a middleware of the unique constraints that lets the conflicts of one field through.
+type waiveField struct {
+	field string
+}
+
+func (m waiveField) WrapError(_ context.Context, err error, uniques []*model.Unique) error {
+	for _, u := range uniques {
+		if u.Data != m.field {
+			return err
+		}
+	}
+	return nil
+}
+
+// recordConflicts is a middleware of the unique constraints that keeps the fields of the conflicts it gets.
+type recordConflicts struct {
+	fields []string
+}
+
+func (m *recordConflicts) WrapError(_ context.Context, err error, uniques []*model.Unique) error {
+	for _, u := range uniques {
+		m.fields = append(m.fields, u.Data)
+	}
+	return err
 }

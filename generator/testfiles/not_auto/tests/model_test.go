@@ -15,6 +15,8 @@ import (
 	model "github.com/go-generalize/volcago/generator/testfiles/not_auto"
 	"golang.org/x/xerrors"
 	"google.golang.org/genproto/googleapis/type/latlng"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 var desc = "Hello, World!"
@@ -1102,4 +1104,99 @@ func TestFirestoreValueCheck(t *testing.T) {
 	if _, err = taskRepo.Get(ctx, id); err == nil {
 		t.Fatalf("should get an error")
 	}
+}
+
+// TestInsertMultiWithTx checks InsertMultiWithTx of a model whose identities are given.
+func TestInsertMultiWithTx(t *testing.T) {
+	client := initFirestoreClient(t)
+	taskRepo := model.NewTaskRepository(client)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	// The suffix keeps the documents and the unique constraints of a run, failed or not, apart from the next run.
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	newTask := func(name string) *model.Task {
+		return &model.Task{
+			Identity: "InsertMultiWithTx_" + name + "_" + suffix,
+			Desc:     "InsertMultiWithTx " + name + " " + suffix,
+			Created:  time.Unix(0, time.Now().UnixNano()),
+		}
+	}
+	var written []string
+	defer func() {
+		if err := taskRepo.DeleteMultiByIdentities(ctx, written); err != nil {
+			t.Errorf("failed to delete: %+v", err)
+		}
+	}()
+
+	// notWritten checks that the task was not written: neither the document nor its unique constraint.
+	notWritten := func(t *testing.T, tk *model.Task) {
+		t.Helper()
+
+		if _, err := taskRepo.Get(ctx, tk.Identity); !xerrors.Is(err, model.ErrNotFound) {
+			t.Errorf("%s: want ErrNotFound, got %+v", tk.Identity, err)
+		}
+		again := *tk
+		if _, err := taskRepo.Insert(ctx, &again); err != nil {
+			t.Errorf("%s: the unique constraint is left: %+v", tk.Identity, err)
+			return
+		}
+		written = append(written, tk.Identity)
+	}
+
+	t.Run("CallbackContext", func(t *testing.T) {
+		// The context of the transaction does not start a nested transaction.
+		tks := []*model.Task{newTask("cb1"), newTask("cb2")}
+		if err := client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+			_, err := taskRepo.InsertMultiWithTx(cx, tx, tks)
+			return err
+		}); err != nil {
+			t.Fatalf("unexpected error: %+v", err)
+		}
+		for _, tk := range tks {
+			written = append(written, tk.Identity)
+			if _, err := taskRepo.Get(ctx, tk.Identity); err != nil {
+				t.Errorf("%s is not written: %+v", tk.Identity, err)
+			}
+		}
+	})
+
+	t.Run("AfterWrite", func(t *testing.T) {
+		// A call after a write in the same transaction reads nothing in it, so the transaction commits.
+		first, second := newTask("aw1"), newTask("aw2")
+		if err := client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+			if _, err := taskRepo.InsertWithTx(cx, tx, first); err != nil {
+				return err
+			}
+			_, err := taskRepo.InsertMultiWithTx(cx, tx, []*model.Task{second})
+			return err
+		}); err != nil {
+			t.Fatalf("unexpected error: %+v", err)
+		}
+		written = append(written, first.Identity, second.Identity)
+	})
+
+	t.Run("AlreadyExists", func(t *testing.T) {
+		// A document that exists makes the commit fail, and nothing of the call is written.
+		existing := newTask("ae1")
+		if _, err := taskRepo.Insert(ctx, existing); err != nil {
+			t.Fatalf("failed to insert: %+v", err)
+		}
+		written = append(written, existing.Identity)
+
+		fresh := newTask("ae2")
+		again := newTask("ae3")
+		again.Identity = existing.Identity
+		err := client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+			_, err := taskRepo.InsertMultiWithTx(cx, tx, []*model.Task{fresh, again})
+			return err
+		})
+		if status.Code(err) != codes.AlreadyExists {
+			t.Fatalf("want AlreadyExists, got %+v", err)
+		}
+		notWritten(t, fresh)
+		// The unique constraint of the subject with the taken identity is not left either.
+		notWritten(t, newTask("ae3"))
+	})
 }
