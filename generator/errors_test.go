@@ -112,6 +112,12 @@ func TestErrors(t *testing.T) {
 			want:   nameErr,
 		},
 		{
+			name:   "document keys of the same name",
+			fields: key + "\n\tBase",
+			decls:  "type Base struct {\n\t" + key + "\n}",
+			want:   "fields with the same name cannot be used: Base.ID and ID",
+		},
+		{
 			name:   "field that holds the struct around it",
 			fields: key + "\n\tNext *Model `firestore:\"next\"`",
 			want:   "Next holds the struct example.com/model.Model around it",

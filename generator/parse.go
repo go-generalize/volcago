@@ -128,7 +128,8 @@ func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
 func (ps *parsedStruct) walk(rawKey, fsKey string, obj *types.Object, nullableFields []string, visit func(parsedEntry) error) error {
 	// A field promoted from an embedded struct is keyed by its path, such as Meta.ID. The generated
 	// code names the fields by their Go names, and updates them by name at run time, so two fields
-	// of the same name cannot be generated, unless both are ignored with firestore:"-".
+	// of the same name cannot be generated. Fields ignored with firestore:"-" and the document key
+	// are not updated, so they may share a name, with one document key at most.
 	keys := make([]string, 0, len(obj.Entries))
 	for k := range obj.Entries {
 		keys = append(keys, k)
@@ -136,19 +137,27 @@ func (ps *parsedStruct) walk(rawKey, fsKey string, obj *types.Object, nullableFi
 	sort.Strings(keys)
 
 	type named struct {
-		key     string
-		ignored bool
+		key string
+		// updated tells whether the field is updated: neither ignored nor the document key.
+		updated, documentKey bool
 	}
 	byName := make(map[string]named, len(keys))
 	entries := make([]types.ObjectEntry, 0, len(keys))
 	for _, k := range keys {
 		e := obj.Entries[k]
-		tags, err := structtag.Parse(e.RawTag)
-		ignored := err == nil && isIgnoredField(tags)
-		if other, ok := byName[e.RawName]; ok && (!ignored || !other.ignored) {
+		this := named{key: k, updated: true}
+		if tags, err := structtag.Parse(e.RawTag); err == nil {
+			_, keyErr := tags.Get("firestore_key")
+			this.documentKey = keyErr == nil
+			this.updated = !this.documentKey && !isIgnoredField(tags)
+		}
+
+		other, ok := byName[e.RawName]
+		if ok && (this.updated || other.updated || this.documentKey && other.documentKey) {
 			return xerrors.Errorf("fields with the same name cannot be used: %s and %s", other.key, k)
-		} else if !ok || !ignored {
-			byName[e.RawName] = named{key: k, ignored: ignored}
+		}
+		if !ok || this.documentKey {
+			byName[e.RawName] = this
 		}
 		entries = append(entries, e)
 	}
