@@ -2,6 +2,7 @@ package generator
 
 import (
 	"go/token"
+	gotypes "go/types"
 	"testing"
 
 	"github.com/go-generalize/go-easyparser/types"
@@ -21,7 +22,11 @@ func TestRestorableKeptName(t *testing.T) {
 		"R": {RawName: "R", RawTag: `json:"Winner"`, Type: &types.String{}, Position: direct, FieldIndex: 1},
 	}}
 
-	if got := restorable(obj, byFieldName, true); len(got) != 0 {
+	goStruct := gotypes.NewStruct([]*gotypes.Var{
+		gotypes.NewField(token.NoPos, nil, "R", gotypes.Typ[gotypes.String], false),
+	}, nil)
+
+	if got := restorable(obj, byFieldName, goStruct, true); len(got) != 0 {
 		t.Errorf("restorable() = %v, want none", got)
 	}
 }

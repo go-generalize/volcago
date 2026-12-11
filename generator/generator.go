@@ -1,6 +1,7 @@
 package generator
 
 import (
+	gotypes "go/types"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -19,6 +20,8 @@ type Generator struct {
 	psr *easyparser.Parser
 	// mu keeps one parse of psr at a time.
 	mu sync.Mutex
+	// goTypes are the named types that the parse keyed by JSON name met, by name. They are read only.
+	goTypes map[string]*gotypes.Named
 
 	AppVersion string
 }
@@ -38,9 +41,17 @@ func NewGenerator(dir string) (*Generator, error) {
 	}
 
 	psr.IgnoreOmittedJSONField = true
-	psr.Replacer = replacer
+	goTypes := make(map[string]*gotypes.Named)
+	psr.Replacer = func(t gotypes.Type) types.Type {
+		if n, ok := t.(*gotypes.Named); ok {
+			goTypes[n.String()] = n
+		}
+
+		return replacer(t)
+	}
 
 	types, err := psr.Parse()
+	psr.Replacer = replacer
 
 	if err != nil {
 		return nil, xerrors.Errorf("failed to parse: %w", err)
@@ -49,9 +60,10 @@ func NewGenerator(dir string) (*Generator, error) {
 	psr.KeyByFieldName = true
 
 	return &Generator{
-		dir:   dir,
-		types: types,
-		psr:   psr,
+		dir:     dir,
+		types:   types,
+		psr:     psr,
+		goTypes: goTypes,
 
 		AppVersion: "devel",
 	}, nil
@@ -136,7 +148,11 @@ func (g *Generator) prepare(structName string, opt GenerateOption) (*renderer, e
 		return nil, xerrors.Errorf("struct not found: %s", structName)
 	}
 
-	parsed := parseStruct(typ, g.parseByFieldName(typ.Name, structName))
+	var goStruct *gotypes.Struct
+	if n := g.goTypes[typ.Name]; n != nil {
+		goStruct, _ = n.Underlying().(*gotypes.Struct)
+	}
+	parsed := parseStruct(typ, g.parseByFieldName(typ.Name, structName), goStruct)
 
 	gen, err := newModelBuilder(parsed, g.dir, structName, g.AppVersion, opt)
 
