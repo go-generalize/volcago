@@ -3,6 +3,7 @@ package generator
 import (
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"github.com/go-generalize/go-easyparser"
 	"github.com/go-generalize/go-easyparser/types"
@@ -16,6 +17,8 @@ type Generator struct {
 	// psr parses the types keyed by Go field name for each struct to generate. types, keyed by JSON
 	// name, lose the fields that share a JSON name; the plain ones among them are restored from those.
 	psr *easyparser.Parser
+	// mu keeps one parse of psr at a time.
+	mu sync.Mutex
 
 	AppVersion string
 }
@@ -59,6 +62,9 @@ func NewGenerator(dir string) (*Generator, error) {
 // complete when its fields are promoted: a struct that is being parsed has no fields yet, and one
 // that refers back to the struct it is embedded in would otherwise be parsed first at random.
 func (g *Generator) parseByFieldName(name, structName string) *types.Object {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
 	g.psr.Filter = func(fo *easyparser.FilterOpt) bool {
 		return fo.BasePackage && (fo.Dependency || fo.Name == structName)
 	}
