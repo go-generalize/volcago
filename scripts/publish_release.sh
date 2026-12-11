@@ -4,6 +4,8 @@
 # TAGS is the list of lower release tags that the files were checked against, which can be empty.
 # With RELEASE_REPO, the URL of the repository, they are read again before the publication is
 # requested, and must not have changed.
+# With RELEASE_REPO and COMMIT, the commit that was built and checked, the tag must point to COMMIT
+# before the publication is requested and after it.
 #
 # Each step can be run again: the release is created as a draft, the files are uploaded to it, their
 # digests are checked, and only then is it published. A release that is already published is only
@@ -227,6 +229,25 @@ else
 	fi
 fi
 
+# on_commit fails unless the tag points to COMMIT, when both RELEASE_REPO and COMMIT are given. The
+# peeled line of an annotated tag names its commit.
+on_commit() {
+	local refs tagged
+	if [ -z "${RELEASE_REPO:-}" ] || [ -z "${COMMIT:-}" ]; then
+		return 0
+	fi
+	refs="$(git ls-remote "$RELEASE_REPO" "refs/tags/$tag" "refs/tags/$tag^{}")" || exit 1
+	tagged="$(awk -v t="refs/tags/$tag^{}" '$2 == t { print $1 }' <<<"$refs")"
+	if [ -z "$tagged" ]; then
+		tagged="$(awk -v t="refs/tags/$tag" '$2 == t { print $1 }' <<<"$refs")"
+	fi
+	[ "$tagged" = "$COMMIT" ]
+}
+
+if ! on_commit; then
+	echo "$tag does not point to $COMMIT, which was built and checked" >&2
+	exit 1
+fi
 # Every PATCH of a release names its tag: GitHub moves a draft whose tag_name is left out of a PATCH to
 # a new tag "untagged-...", and publishes it there.
 if ! gh api --method PATCH "repos/$GH_REPO/releases/$id" -F draft=false -f tag_name="$tag" -f name="$tag" >/dev/null; then
@@ -239,6 +260,10 @@ fi
 got="$(gh api "repos/$GH_REPO/releases/$id" --jq .tag_name)"
 if [ "$got" != "$tag" ]; then
 	echo "The release $id was published on the tag ${got:-?}, not on $tag; delete the release and that tag, then rerun the failed jobs of this run" >&2
+	exit 1
+fi
+if ! on_commit; then
+	echo "The release $tag ($id) was published, but $tag does not point to $COMMIT, which was built and checked" >&2
 	exit 1
 fi
 if ! complete "$id"; then
