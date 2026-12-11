@@ -112,6 +112,11 @@ func TestErrors(t *testing.T) {
 			want:   nameErr,
 		},
 		{
+			name:   "field that holds the struct around it",
+			fields: key + "\n\tNext *Model `firestore:\"next\"`",
+			want:   "Next holds the struct example.com/model.Model around it",
+		},
+		{
 			name:   "promoted fields of the same name",
 			fields: key + "\n\tBase\n\tOther",
 			decls:  "type Base struct {\n\tName string\n}\n\ntype Other struct {\n\tName string\n}",

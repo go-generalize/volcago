@@ -27,6 +27,8 @@ type parsedStruct struct {
 	useLo bool
 
 	typ *types.Object
+	// visiting holds the names of the structs that walk is in.
+	visiting map[string]bool
 	// legacyKeys are the raw keys of the fields that were generated before KeyByFieldName, when the
 	// fields that shared a JSON name were lost. Nil when they are not known.
 	legacyKeys map[string]bool
@@ -72,36 +74,54 @@ func parseStruct(typ, legacy *types.Object) *parsedStruct {
 
 	if legacy != nil {
 		ps.legacyKeys = make(map[string]bool)
-		addRawKeys(ps.legacyKeys, "", legacy)
+		addRawKeys(ps.legacyKeys, "", legacy, map[string]bool{legacy.Name: true})
 	}
 
 	return ps
 }
 
 // addRawKeys adds the raw keys of the fields of obj and of the structs nested in it, as walk makes
-// them, to keys.
-func addRawKeys(keys map[string]bool, rawKey string, obj *types.Object) {
+// them, to keys. It does not enter again the structs in visiting, the ones it is already in.
+func addRawKeys(keys map[string]bool, rawKey string, obj *types.Object, visiting map[string]bool) {
 	for _, e := range obj.Entries {
 		fieldRawKey := strings.Join(sliceutil.RemoveEmpty([]string{rawKey, e.RawName}), ".")
 		keys[fieldRawKey] = true
 
-		switch t := e.Type.(type) {
-		case *types.Object:
-			if isNestedStruct(t) {
-				addRawKeys(keys, fieldRawKey, t)
-			}
-		case *types.Nullable:
-			if o, ok := t.Inner.(*types.Object); ok && isNestedStruct(t) {
-				addRawKeys(keys, fieldRawKey, o)
-			}
+		o := nestedObject(e.Type)
+		if o == nil || visiting[o.Name] {
+			continue
 		}
+
+		visiting[o.Name] = true
+		addRawKeys(keys, fieldRawKey, o, visiting)
+		delete(visiting, o.Name)
 	}
+}
+
+// nestedObject returns the struct that t holds, by value or by pointer, or nil when t is not a
+// nested struct.
+func nestedObject(t types.Type) *types.Object {
+	if !isNestedStruct(t) {
+		return nil
+	}
+
+	switch t := t.(type) {
+	case *types.Object:
+		return t
+	case *types.Nullable:
+		o, _ := t.Inner.(*types.Object)
+		return o
+	}
+
+	return nil
 }
 
 // parseFields walks the struct and the structs nested in it, and calls visit with each field that is
 // not a nested struct, in order. It stops at the first error of visit and returns it, wrapped with
 // the names of the fields that hold the nested structs around the field.
 func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
+	ps.visiting = map[string]bool{ps.typ.Name: true}
+
 	return ps.walk("", "", ps.typ, []string{}, visit)
 }
 
@@ -165,6 +185,15 @@ func (ps *parsedStruct) walk(rawKey, fsKey string, obj *types.Object, nullableFi
 			return strings.Join(sliceutil.RemoveEmpty([]string{fsKey, fsTag.Name}), ".")
 		}()
 
+		if o := nestedObject(e.Type); o != nil && ps.visiting[o.Name] {
+			// Walking it again would not end. An ignored field is left out as it would be.
+			if isIgnoredField(tags) {
+				continue
+			}
+
+			return xerrors.Errorf("%s: %s holds the struct %s around it, which is not supported", pos, e.RawName, o.Name)
+		}
+
 		if isNestedStruct(e.Type) {
 			isNullable := false
 			var o *types.Object
@@ -183,7 +212,10 @@ func (ps *parsedStruct) walk(rawKey, fsKey string, obj *types.Object, nullableFi
 				nullableFields = append(nullableFields, fieldRawKey)
 			}
 
-			if err := ps.walk(fieldRawKey, fieldFsKey, o, nullableFields, visit); err != nil {
+			ps.visiting[o.Name] = true
+			err := ps.walk(fieldRawKey, fieldFsKey, o, nullableFields, visit)
+			delete(ps.visiting, o.Name)
+			if err != nil {
 				return xerrors.Errorf("failed to parse %s: %w", e.RawName, err)
 			}
 			continue

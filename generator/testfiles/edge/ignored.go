@@ -3,12 +3,14 @@ package edge
 //go:generate volcago Ignored
 
 // Ignored has fields with firestore:"-", which the generator leaves out, two with json:"-" only and
-// one with the JSON name of Name, which it keeps, and two ignored fields of the same name.
+// one with the JSON name of Name, which it keeps, an ignored field that holds Ignored itself, and
+// two ignored fields of the same name.
 type Ignored struct {
 	ID        string        `firestore:"-" firestore_key:""`
 	Name      string        `firestore:"name"`
 	Skipped   string        `firestore:"-"`
 	SkippedTo string        `firestore:"-,omitempty"`
+	Next      *Ignored      `json:"-" firestore:"-"`
 	JSONOnly  string        `json:"-"`
 	JSONOnly2 string        `json:"-"`
 	NameJSON  string        `json:"Name"`
