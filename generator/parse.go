@@ -86,8 +86,9 @@ func fieldID(e types.ObjectEntry) string {
 
 // restorable returns the fields of byFieldName that obj lost because they shared a JSON name with
 // another field, and that are plain: declared at a known position, the only field of their Go name,
-// and none of a nested struct, a document key, a field ignored with firestore:"-", a field with a
-// unique tag and the Indexes field, which change the whole repository. The others stay lost, so
+// and none of a nested struct, a document key, a field ignored with firestore:"-", the Indexes
+// field and a field with a unique or an indexer tag, which change what the repository writes and
+// searches. Documents saved before have no index entries for a restored field. The others stay lost, so
 // that every struct is generated as before, but for its restored fields.
 func restorable(obj, byFieldName *types.Object) []types.ObjectEntry {
 	if byFieldName == nil {
@@ -119,6 +120,9 @@ func restorable(obj, byFieldName *types.Object) []types.ObjectEntry {
 			continue
 		}
 		if _, err := tags.Get("unique"); err == nil {
+			continue
+		}
+		if _, err := tags.Get("indexer"); err == nil {
 			continue
 		}
 
