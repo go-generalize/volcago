@@ -118,6 +118,12 @@ func TestErrors(t *testing.T) {
 			want:   "fields with the same name cannot be used: Base.ID and ID",
 		},
 		{
+			name:   "document key hidden by an ignored field",
+			fields: "Base\n\tID string `firestore:\"-\"`",
+			decls:  "type Base struct {\n\t" + key + "\n}",
+			want:   "fields with the same name cannot be used: Base.ID and ID",
+		},
+		{
 			name:   "field that holds the struct around it",
 			fields: key + "\n\tNext *Model `firestore:\"next\"`",
 			want:   "Next holds the struct example.com/model.Model around it",
