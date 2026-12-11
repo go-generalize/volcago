@@ -124,7 +124,7 @@ func restorable(obj, byFieldName *types.Object, goStruct *gotypes.Struct, top bo
 
 	restored := make([]types.ObjectEntry, 0)
 	for k, e := range byFieldName.Entries {
-		if strings.Contains(k, ".") || e.Position == nil || kept[fieldID(e)] || keptNames[e.RawName] || names[e.RawName] > 1 || isNestedStruct(e.Type) ||
+		if strings.Contains(k, ".") || e.Position == nil || kept[fieldID(e)] || keptNames[e.RawName] || names[e.RawName] != 1 || isNestedStruct(e.Type) ||
 			e.RawName == indexesField || top && searchParamFields[e.RawName] {
 			continue
 		}
@@ -183,17 +183,27 @@ func goStructOf(t gotypes.Type) *gotypes.Struct {
 	return s
 }
 
-// goTypeName returns the name of the type that t is or points to, as go-easyparser names it, or ""
-// for an unnamed type.
+// goTypeName returns the name of the struct that t holds, as go-easyparser names it: a named struct
+// type has its name, and any other struct, even through a named pointer type, has none.
 func goTypeName(t gotypes.Type) string {
-	if p, ok := t.(*gotypes.Pointer); ok {
-		t = p.Elem()
+	seen := map[*gotypes.Named]bool{}
+	for {
+		switch u := gotypes.Unalias(t).(type) {
+		case *gotypes.Pointer:
+			t = u.Elem()
+		case *gotypes.Named:
+			if _, ok := u.Underlying().(*gotypes.Struct); ok {
+				return u.String()
+			}
+			if seen[u] {
+				return ""
+			}
+			seen[u] = true
+			t = u.Underlying()
+		default:
+			return ""
+		}
 	}
-	if n, ok := t.(*gotypes.Named); ok {
-		return n.String()
-	}
-
-	return ""
 }
 
 // nestedGoStruct returns the struct in go/types of the field name of st or of a struct embedded in
