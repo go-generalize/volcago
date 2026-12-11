@@ -99,6 +99,24 @@ func TestErrors(t *testing.T) {
 			want:   "failed to parse indexes field",
 		},
 		{
+			name:   "field of the same name as a promoted field",
+			fields: key + "\n\tBase\n\tName string `firestore:\"name\"`",
+			decls:  "type Base struct {\n\tName string `firestore:\"legacy_name\"`\n}",
+			want:   "fields with the same name cannot be used: Base.Name and Name",
+		},
+		{
+			name:   "promoted fields of the same name",
+			fields: key + "\n\tBase\n\tOther",
+			decls:  "type Base struct {\n\tName string\n}\n\ntype Other struct {\n\tName string\n}",
+			want:   "fields with the same name cannot be used: Base.Name and Other.Name",
+		},
+		{
+			name:   "fields of the same name in a nested struct",
+			fields: key + "\n\tNested Nested `firestore:\"nested\"`",
+			decls:  "type Nested struct {\n\tBase\n\tName string\n}\n\ntype Base struct {\n\tName string\n}",
+			want:   "failed to parse Nested: fields with the same name cannot be used: Base.Name and Name",
+		},
+		{
 			// The generated code does not compile. The positions in the error are those of the
 			// template, so only the stage is pinned.
 			name:   "no key field",
