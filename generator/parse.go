@@ -85,9 +85,10 @@ func fieldID(e types.ObjectEntry) string {
 }
 
 // restorable returns the fields of byFieldName that obj lost because they shared a JSON name with
-// another field, and that are plain: declared at a known position, neither a nested struct nor a
-// document key nor ignored with firestore:"-", and the only field of their Go name. The others stay
-// lost, so that every struct is generated as before, but for its restored fields.
+// another field, and that are plain: declared at a known position, the only field of their Go name,
+// and none of a nested struct, a document key, a field ignored with firestore:"-", a field with a
+// unique tag and the Indexes field, which change the whole repository. The others stay lost, so
+// that every struct is generated as before, but for its restored fields.
 func restorable(obj, byFieldName *types.Object) []types.ObjectEntry {
 	if byFieldName == nil {
 		return nil
@@ -105,7 +106,8 @@ func restorable(obj, byFieldName *types.Object) []types.ObjectEntry {
 
 	restored := make([]types.ObjectEntry, 0)
 	for _, e := range byFieldName.Entries {
-		if e.Position == nil || kept[fieldID(e)] || names[e.RawName] > 1 || isNestedStruct(e.Type) {
+		if e.Position == nil || kept[fieldID(e)] || names[e.RawName] > 1 || isNestedStruct(e.Type) ||
+			e.RawName == indexesField {
 			continue
 		}
 
@@ -114,6 +116,9 @@ func restorable(obj, byFieldName *types.Object) []types.ObjectEntry {
 			continue
 		}
 		if _, err := tags.Get("firestore_key"); err == nil {
+			continue
+		}
+		if _, err := tags.Get("unique"); err == nil {
 			continue
 		}
 
