@@ -75,9 +75,26 @@ func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
 }
 
 func (ps *parsedStruct) walk(rawKey, fsKey string, obj *types.Object, nullableFields []string, visit func(parsedEntry) error) error {
+	// A field promoted from an embedded struct is keyed by its path, such as Meta.ID. As in Go, a
+	// field at a shallower depth hides the fields of the same name, and fields of the same name at
+	// the same depth hide each other.
+	depths := make(map[string]int, len(obj.Entries))
+	shallowest := make(map[string]int, len(obj.Entries))
+	for k, e := range obj.Entries {
+		d := strings.Count(k, ".")
+		if cur, ok := depths[e.RawName]; !ok || d < cur {
+			depths[e.RawName] = d
+			shallowest[e.RawName] = 1
+		} else if d == cur {
+			shallowest[e.RawName]++
+		}
+	}
+
 	entries := make([]types.ObjectEntry, 0, len(obj.Entries))
-	for _, e := range obj.Entries {
-		entries = append(entries, e)
+	for k, e := range obj.Entries {
+		if strings.Count(k, ".") == depths[e.RawName] && shallowest[e.RawName] == 1 {
+			entries = append(entries, e)
+		}
 	}
 
 	sort.Slice(entries, func(i, j int) bool {
