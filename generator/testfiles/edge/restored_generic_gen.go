@@ -175,11 +175,13 @@ func (repo *restoredGenericRepository) RunInTransaction() func(ctx context.Conte
 // RestoredGenericSearchParam - params for search
 type RestoredGenericSearchParam struct {
 	ID      *QueryChainer
+	R       *QueryChainer
 	Payload struct {
 		Value *QueryChainer
 		X     *QueryChainer
 		Y     *QueryChainer
 	}
+	S *QueryChainer
 
 	CursorKey   string
 	CursorLimit int
@@ -187,11 +189,13 @@ type RestoredGenericSearchParam struct {
 
 // RestoredGenericUpdateParam - params for strict updates
 type RestoredGenericUpdateParam struct {
+	R       interface{}
 	Payload struct {
 		Value interface{}
 		X     interface{}
 		Y     interface{}
 	}
+	S interface{}
 }
 
 // Search - search documents
@@ -851,6 +855,15 @@ func (repo *restoredGenericRepository) searchByParam(v interface{}, param *Resto
 			query = param.ID.BuildCursorQuery(query)
 		}
 	}
+	if param.R != nil {
+		for _, chain := range param.R.QueryGroup {
+			query = query.Where("R", chain.Operator, chain.Value)
+		}
+		if direction := param.R.OrderByDirection; direction > 0 {
+			query = query.OrderBy("R", direction)
+			query = param.R.BuildCursorQuery(query)
+		}
+	}
 	if param.Payload.Value != nil {
 		for _, chain := range param.Payload.Value.QueryGroup {
 			query = query.Where("Payload.Value", chain.Operator, chain.Value)
@@ -876,6 +889,15 @@ func (repo *restoredGenericRepository) searchByParam(v interface{}, param *Resto
 		if direction := param.Payload.Y.OrderByDirection; direction > 0 {
 			query = query.OrderBy("Payload.Y", direction)
 			query = param.Payload.Y.BuildCursorQuery(query)
+		}
+	}
+	if param.S != nil {
+		for _, chain := range param.S.QueryGroup {
+			query = query.Where("S", chain.Operator, chain.Value)
+		}
+		if direction := param.S.OrderByDirection; direction > 0 {
+			query = query.OrderBy("S", direction)
+			query = param.S.BuildCursorQuery(query)
 		}
 	}
 

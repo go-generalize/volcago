@@ -85,7 +85,8 @@ func fieldID(e types.ObjectEntry) string {
 }
 
 // restorable returns the fields of byFieldName that obj lost because they shared a JSON name with
-// another field, and that are plain: declared at a known position, the only field of their Go name,
+// another field, and that are plain: declared in the struct itself, not promoted from an embedded
+// one, at a known position, the only field of their Go name,
 // and none of a nested struct, a document key, a field ignored with firestore:"-", the Indexes
 // field and a field with a unique or an indexer tag, which change what the repository writes and
 // searches. Documents saved before have no index entries for a restored field. The others stay lost, so
@@ -106,8 +107,8 @@ func restorable(obj, byFieldName *types.Object) []types.ObjectEntry {
 	}
 
 	restored := make([]types.ObjectEntry, 0)
-	for _, e := range byFieldName.Entries {
-		if e.Position == nil || kept[fieldID(e)] || names[e.RawName] > 1 || isNestedStruct(e.Type) ||
+	for k, e := range byFieldName.Entries {
+		if strings.Contains(k, ".") || e.Position == nil || kept[fieldID(e)] || names[e.RawName] > 1 || isNestedStruct(e.Type) ||
 			e.RawName == indexesField {
 			continue
 		}
@@ -143,15 +144,31 @@ func mergeRestored(kept, restored []types.ObjectEntry, byFieldName *types.Object
 		return kept
 	}
 
-	indexes := make(map[string]int, len(byFieldName.Entries))
+	// A field of two instances of a generic struct is declared once, so its position alone does not
+	// tell where it is; its type does, unless both instances have the same.
+	indexes := make(map[string][]types.ObjectEntry, len(byFieldName.Entries))
 	for _, e := range byFieldName.Entries {
-		indexes[fieldID(e)] = e.FieldIndex
+		indexes[fieldID(e)] = append(indexes[fieldID(e)], e)
+	}
+	indexOf := func(e types.ObjectEntry) (int, bool) {
+		found := -1
+		for _, f := range indexes[fieldID(e)] {
+			if typeKey(f.Type) != typeKey(e.Type) {
+				continue
+			}
+			if found >= 0 {
+				return 0, false
+			}
+			found = f.FieldIndex
+		}
+
+		return found, found >= 0
 	}
 
 	merged := make([]types.ObjectEntry, 0, len(kept)+len(restored))
 	next := 0
 	for _, e := range kept {
-		if index, ok := indexes[fieldID(e)]; ok {
+		if index, ok := indexOf(e); ok {
 			for next < len(restored) && restored[next].FieldIndex < index {
 				merged = append(merged, restored[next])
 				next++
@@ -188,6 +205,15 @@ func nestedByFieldName(e types.ObjectEntry, o, byFieldName *types.Object) *types
 	}
 
 	return found
+}
+
+// typeKey tells types apart: the name of a struct, or the Go type of anything else.
+func typeKey(t types.Type) string {
+	if o := nestedObject(t); o != nil {
+		return o.Name
+	}
+
+	return getGoTypeFromEPTypes(t)
 }
 
 // nestedObject returns the struct that t holds, by value or by pointer, or nil.
