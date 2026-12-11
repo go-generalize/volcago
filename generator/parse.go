@@ -163,25 +163,41 @@ func mergeRestored(kept, restored []types.ObjectEntry, byFieldName *types.Object
 	return append(merged, restored[next:]...)
 }
 
-// nestedByFieldName returns the nested struct that the field e of obj holds, from byFieldName, the
-// same struct keyed by Go field name. It is nil when it is not known.
-func nestedByFieldName(e types.ObjectEntry, byFieldName *types.Object) *types.Object {
+// nestedByFieldName returns the nested struct o that the field e of obj holds, from byFieldName, the
+// same struct keyed by Go field name. It is nil when it is not known for certain: the fields of two
+// instances of a generic struct have the same position, so the struct must be the only match.
+func nestedByFieldName(e types.ObjectEntry, o, byFieldName *types.Object) *types.Object {
 	if byFieldName == nil || e.Position == nil {
 		return nil
 	}
 
+	var found *types.Object
 	for _, f := range byFieldName.Entries {
 		if f.Position == nil || fieldID(f) != fieldID(e) {
 			continue
 		}
 
-		switch t := f.Type.(type) {
-		case *types.Object:
-			return t
-		case *types.Nullable:
-			o, _ := t.Inner.(*types.Object)
-			return o
+		n := nestedObject(f.Type)
+		if n == nil || n.Name != o.Name {
+			continue
 		}
+		if found != nil {
+			return nil
+		}
+		found = n
+	}
+
+	return found
+}
+
+// nestedObject returns the struct that t holds, by value or by pointer, or nil.
+func nestedObject(t types.Type) *types.Object {
+	switch t := t.(type) {
+	case *types.Object:
+		return t
+	case *types.Nullable:
+		o, _ := t.Inner.(*types.Object)
+		return o
 	}
 
 	return nil
@@ -259,7 +275,7 @@ func (ps *parsedStruct) walk(rawKey, fsKey string, obj, byFieldName *types.Objec
 				nullableFields = append(nullableFields, fieldRawKey)
 			}
 
-			if err := ps.walk(fieldRawKey, fieldFsKey, o, nestedByFieldName(e, byFieldName), nullableFields, visit); err != nil {
+			if err := ps.walk(fieldRawKey, fieldFsKey, o, nestedByFieldName(e, o, byFieldName), nullableFields, visit); err != nil {
 				return xerrors.Errorf("failed to parse %s: %w", e.RawName, err)
 			}
 			continue
