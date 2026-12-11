@@ -159,8 +159,8 @@ func restorable(obj, byFieldName *types.Object, goStruct *gotypes.Struct, top bo
 }
 
 // embeddingCycle tells whether a struct embedded in st, or in the structs embedded in it, refers back
-// to the struct that embeds it through the types that go-easyparser follows: fields, pointers,
-// slices, arrays and maps, not interfaces or functions. go-easyparser promotes nothing from a struct
+// to the struct that embeds it through the types that go-easyparser follows: exported fields,
+// pointers, slices, arrays and maps, not interfaces, functions or channels. go-easyparser promotes nothing from a struct
 // that it is still parsing, so the fields of such a struct depend on the order in which
 // go-easyparser meets the types.
 func embeddingCycle(st *gotypes.Struct) bool {
@@ -202,7 +202,7 @@ func embeddingCycle(st *gotypes.Struct) bool {
 					return true
 				}
 				for i := 0; i < u.NumFields(); i++ {
-					if reaches(u.Field(i).Type()) {
+					if f := u.Field(i); f.Exported() && reaches(f.Type()) {
 						return true
 					}
 				}
@@ -214,8 +214,6 @@ func embeddingCycle(st *gotypes.Struct) bool {
 				return reaches(u.Elem())
 			case *gotypes.Map:
 				return reaches(u.Key()) || reaches(u.Elem())
-			case *gotypes.Chan:
-				return reaches(u.Elem())
 			}
 
 			return false
