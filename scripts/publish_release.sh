@@ -4,6 +4,8 @@
 # TAGS is the list of lower release tags that the files were checked against, which can be empty.
 # With RELEASE_REPO, the URL of the repository, they are read again before the publication is
 # requested, and must not have changed.
+# With RELEASE_REPO and COMMIT, the commit that was built and checked, the tag must point to COMMIT
+# before the publication is requested and after it.
 #
 # Each step can be run again: the release is created as a draft, the files are uploaded to it, their
 # digests are checked, and only then is it published. A release that is already published is only
@@ -163,7 +165,7 @@ done < <(awk '$2 == "true"' <<<"$releases")
 retire=()
 for d in ${others[@]+"${others[@]}"}; do
 	if [ "$(awk -v d="$d" '$1 == d { print $3 }' <<<"$releases")" != deleting ]; then
-		gh api --method PATCH "repos/$GH_REPO/releases/$d" -f name="$retired" >/dev/null
+		gh api --method PATCH "repos/$GH_REPO/releases/$d" -f tag_name="$tag" -f name="$retired" >/dev/null
 	fi
 	retire+=("$d")
 done
@@ -189,7 +191,7 @@ else
 		gh api --method POST "repos/$GH_REPO/releases" --input - --jq .id)"
 	echo "Draft $id of $tag"
 	# Marked before the first upload, whose response can be lost while it still lands later.
-	gh api --method PATCH "repos/$GH_REPO/releases/$id" -f name="$marked" >/dev/null
+	gh api --method PATCH "repos/$GH_REPO/releases/$id" -f tag_name="$tag" -f name="$marked" >/dev/null
 	# Each attempt has a deadline, and the retries a total one: a response that never comes stops the
 	# run, which a rerun resumes on the marked draft, instead of holding the publisher of every
 	# release.
@@ -205,13 +207,13 @@ else
 		# The draft was created by this run and not marked for publication: when the tags cannot be
 		# read or changed, it is retired before the run stops.
 		if ! got="$("$(dirname "$0")/release_tags.sh" "$RELEASE_REPO" "$tag" lower | paste -sd ' ' -)"; then
-			gh api --method PATCH "repos/$GH_REPO/releases/$id" -f name="$retired" >/dev/null
+			gh api --method PATCH "repos/$GH_REPO/releases/$id" -f tag_name="$tag" -f name="$retired" >/dev/null
 			gh api --method DELETE "repos/$GH_REPO/releases/$id"
 			echo "The release tags could not be read; rerun the failed jobs of this run" >&2
 			exit 1
 		fi
 		if [ "$got" != "$TAGS" ]; then
-			gh api --method PATCH "repos/$GH_REPO/releases/$id" -f name="$retired" >/dev/null
+			gh api --method PATCH "repos/$GH_REPO/releases/$id" -f tag_name="$tag" -f name="$retired" >/dev/null
 			gh api --method DELETE "repos/$GH_REPO/releases/$id"
 			echo "The release tags changed since the checks; run the release workflow again" >&2
 			exit 1
@@ -220,19 +222,49 @@ else
 	# Marked before the publication is requested, and read back: a run that later sees the draft
 	# incomplete stops instead of deleting it while the request can still take effect. A draft that
 	# was marked already is not renamed again: its publication can have taken effect meanwhile.
-	gh api --method PATCH "repos/$GH_REPO/releases/$id" -f name="$releasing" >/dev/null
+	gh api --method PATCH "repos/$GH_REPO/releases/$id" -f tag_name="$tag" -f name="$releasing" >/dev/null
 	if [ "$(gh api "repos/$GH_REPO/releases/$id" --jq .name)" != "$releasing" ]; then
 		echo "Draft $id of $tag could not be marked for publication; rerun the failed jobs of this run" >&2
 		exit 1
 	fi
 fi
 
-if ! gh api --method PATCH "repos/$GH_REPO/releases/$id" -F draft=false -f name="$tag" >/dev/null; then
+# on_commit fails unless the tag points to COMMIT, when both RELEASE_REPO and COMMIT are given. The
+# peeled line of an annotated tag names its commit.
+on_commit() {
+	local refs tagged
+	if [ -z "${RELEASE_REPO:-}" ] || [ -z "${COMMIT:-}" ]; then
+		return 0
+	fi
+	refs="$(git ls-remote "$RELEASE_REPO" "refs/tags/$tag" "refs/tags/$tag^{}")" || exit 1
+	tagged="$(awk -v t="refs/tags/$tag^{}" '$2 == t { print $1 }' <<<"$refs")"
+	if [ -z "$tagged" ]; then
+		tagged="$(awk -v t="refs/tags/$tag" '$2 == t { print $1 }' <<<"$refs")"
+	fi
+	[ "$tagged" = "$COMMIT" ]
+}
+
+if ! on_commit; then
+	echo "$tag does not point to $COMMIT, which was built and checked" >&2
+	exit 1
+fi
+# Every PATCH of a release names its tag: GitHub moves a draft whose tag_name is left out of a PATCH to
+# a new tag "untagged-...", and publishes it there.
+if ! gh api --method PATCH "repos/$GH_REPO/releases/$id" -F draft=false -f tag_name="$tag" -f name="$tag" >/dev/null; then
 	# The release can have been published although the response was lost.
 	if [ "$(gh api "repos/$GH_REPO/releases/$id" --jq .draft)" != false ]; then
 		echo "$tag could not be published; rerun the failed jobs of this run" >&2
 		exit 1
 	fi
+fi
+got="$(gh api "repos/$GH_REPO/releases/$id" --jq .tag_name)"
+if [ "$got" != "$tag" ]; then
+	echo "The release $id was published on the tag ${got:-?}, not on $tag; delete the release and that tag, then rerun the failed jobs of this run" >&2
+	exit 1
+fi
+if ! on_commit; then
+	echo "The release $tag ($id) was published, but $tag does not point to $COMMIT, which was built and checked" >&2
+	exit 1
 fi
 if ! complete "$id"; then
 	echo "The published release $tag ($id) does not have the checked files" >&2
