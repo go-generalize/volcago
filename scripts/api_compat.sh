@@ -2938,8 +2938,8 @@ assemble_requirements() {
 	done | sort -u)" || exit 1
 	reference="$(cd "$source" && GOFLAGS=-mod=readonly go list -m all)" || exit 1
 	drop_module_edits
-	# Each of the loops below collects its changes for one go command.
-	local edits=() paths=()
+	# The go mod edits of each loop below are collected for one go mod edit.
+	local edits=()
 	while read -r path version; do
 		edits+=("-droprequire=$path")
 	done < <(requirements)
@@ -2964,17 +2964,18 @@ assemble_requirements() {
 			fi
 			edits+=("-replace=$path@$version=$rpath@$rversion")
 		fi
-		paths+=("$path")
 	done <<<"$used"
 	# The flags apply in the order given.
 	if [ "${#edits[@]}" -gt 0 ]; then
 		go mod edit "${edits[@]}"
 	fi
 	# go mod download of a module path adds the checksums of the module that the build list uses,
-	# a replacement included, to go.sum. Without a path it would download every module.
-	if [ "${#paths[@]}" -gt 0 ]; then
-		GOFLAGS=-mod=mod go mod download "${paths[@]}" || exit 1
-	fi
+	# a replacement included, to go.sum. One path at a time: a download can change the graph that
+	# the next one resolves.
+	while read -r path version rpath rversion; do
+		[ -n "$path" ] || continue
+		GOFLAGS=-mod=mod go mod download "$path" || exit 1
+	done <<<"$used"
 	# The go.mod is completed with the versions that the graph selects, which looks up no import;
 	# check_graph then names each version that differs from SOURCE or the fixtures.
 	GOFLAGS=-mod=mod go list -m all >/dev/null || exit 1
