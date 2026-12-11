@@ -32,6 +32,9 @@ func NewGenerator(dir string) (*Generator, error) {
 	}
 
 	psr.IgnoreOmittedJSONField = true
+	// The generator reads the fields by their Go names; keyed by JSON name, fields that share one,
+	// such as two tagged json:"-", would be lost.
+	psr.KeyByFieldName = true
 	psr.Replacer = replacer
 
 	types, err := psr.Parse()
