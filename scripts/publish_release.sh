@@ -236,12 +236,13 @@ if ! gh api --method PATCH "repos/$GH_REPO/releases/$id" -F draft=false -f tag_n
 		exit 1
 	fi
 fi
-if ! complete "$id"; then
-	echo "The published release $tag ($id) does not have the checked files" >&2
+got="$(gh api "repos/$GH_REPO/releases/$id" --jq .tag_name)"
+if [ "$got" != "$tag" ]; then
+	echo "The release $id was published on the tag ${got:-?}, not on $tag; delete the release and that tag, then rerun the failed jobs of this run" >&2
 	exit 1
 fi
-if [ "$(gh api "repos/$GH_REPO/releases/$id" --jq .tag_name)" != "$tag" ]; then
-	echo "The published release $id is not on the tag $tag" >&2
+if ! complete "$id"; then
+	echo "The published release $tag ($id) does not have the checked files" >&2
 	exit 1
 fi
 if [ "$(gh api "repos/$GH_REPO/releases/$id" --jq .immutable)" != true ]; then
