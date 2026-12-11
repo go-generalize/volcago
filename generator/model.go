@@ -28,6 +28,8 @@ type modelBuilder struct {
 	// restored number the index labels of the restored fields, after those of the other fields, so
 	// that the others keep the labels their documents are stored with.
 	restored []func() error
+	// usedLabels are the index labels given, for the restored fields to avoid.
+	usedLabels map[string]bool
 }
 
 // newModelBuilder starts the template parameters of the struct in the package in modelDir.
@@ -272,6 +274,15 @@ func (g *modelBuilder) addFields() error {
 		return xerrors.Errorf("failed to parse struct: %w", err)
 	}
 
+	// Labels made from different initials can be the same, such as a13 from A and from A1. The labels
+	// of the restored fields are made again until they differ from every other label.
+	g.usedLabels = make(map[string]bool)
+	for _, fi := range g.param.FieldInfos {
+		for _, idx := range fi.Indexes {
+			g.usedLabels[idx.Label] = true
+		}
+	}
+
 	for _, f := range g.restored {
 		if err := f(); err != nil {
 			return err
@@ -295,7 +306,20 @@ func (g *modelBuilder) addIndexer(e parsedEntry, tags *structtag.Tags, fieldInfo
 	}
 
 	if e.restored {
-		g.restored = append(g.restored, add)
+		g.restored = append(g.restored, func() error {
+			if err := add(); err != nil {
+				return err
+			}
+
+			for _, idx := range fieldInfo.Indexes {
+				for g.usedLabels[idx.Label] {
+					idx.Label = uppercaseExtraction(fieldInfo.Field, g.dupMap)
+				}
+				g.usedLabels[idx.Label] = true
+			}
+
+			return nil
+		})
 
 		return nil
 	}
