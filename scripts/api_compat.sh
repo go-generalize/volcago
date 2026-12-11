@@ -2749,13 +2749,21 @@ drop_module_edits() {
 # gets its version, so that the other side does not bring in newer dependencies. The replacements
 # and exclusions of SOURCE are added as well.
 raise_requirements() {
-	local path version old go_old go_new edit
-	while read -r path version; do
-		old="$(requirements | awk -v p="$path" '$1 == p { print $2 }')"
+	local path version old go_old go_new edit current
+	local edits=()
+	# The requirements are read once and changed in one go mod edit: go mod edit -require resolves
+	# nothing and changes only the requirement of its module, so reading them before each flag would
+	# give the same.
+	current="$(requirements)"
+	while read -r path version old; do
 		if [ -z "$old" ] || version_less "$old" "$version" || { [ "${2:-}" = exact ] && [ "$old" != "$version" ]; }; then
-			go mod edit -require="$path@$version"
+			edits+=("-require=$path@$version")
 		fi
-	done < <(cd "$1" && requirements)
+	done < <(awk 'FILENAME == ARGV[1] { have[$1] = $2; next } { print $1, $2, have[$1] }' \
+		<(printf '%s\n' "$current") <(cd "$1" && requirements))
+	if [ "${#edits[@]}" -gt 0 ]; then
+		go mod edit "${edits[@]}"
+	fi
 	# The go lines, such as 1.26 or 1.26.0, as versions.
 	go_old="$(go mod edit -json | sed -n 's/^\t"Go": "\(.*\)",$/\1/p')"
 	go_new="$(cd "$1" && go mod edit -json | sed -n 's/^\t"Go": "\(.*\)",$/\1/p')"
@@ -2930,29 +2938,40 @@ assemble_requirements() {
 	done | sort -u)" || exit 1
 	reference="$(cd "$source" && GOFLAGS=-mod=readonly go list -m all)" || exit 1
 	drop_module_edits
+	# The go mod edits of each loop below are collected for one go mod edit.
+	local edits=()
 	while read -r path version; do
-		go mod edit -droprequire="$path"
+		edits+=("-droprequire=$path")
 	done < <(requirements)
+	if [ "${#edits[@]}" -gt 0 ]; then
+		go mod edit "${edits[@]}"
+	fi
 	raise_requirements "$source" exact
 	# A module whose packages the fixtures import must be required explicitly, even when the graph
 	# of SOURCE has it only through another module: at the version that SOURCE selects, or at the
 	# version of the fixtures when SOURCE does not have it.
 	# A module that SOURCE does not have keeps the replacement that the fixtures use for it.
 	local selected rpath rversion
+	edits=()
 	while read -r path version rpath rversion; do
 		[ -n "$path" ] || continue
 		selected="$(awk -v p="$path" '$1 == p { print $2 }' <<<"$reference")"
-		go mod edit -require="$path@${selected:-$version}"
+		edits+=("-require=$path@${selected:-$version}")
 		if [ -z "$selected" ] && [ -n "$rpath" ]; then
 			if [ -z "$rversion" ]; then
 				echo "the fixtures replace $path by the directory $rpath, which is not supported" >&2
 				exit 1
 			fi
-			go mod edit -replace="$path@$version=$rpath@$rversion"
+			edits+=("-replace=$path@$version=$rpath@$rversion")
 		fi
 	done <<<"$used"
+	# The flags apply in the order given.
+	if [ "${#edits[@]}" -gt 0 ]; then
+		go mod edit "${edits[@]}"
+	fi
 	# go mod download of a module path adds the checksums of the module that the build list uses,
-	# a replacement included, to go.sum.
+	# a replacement included, to go.sum. One path at a time: a download can change the graph that
+	# the next one resolves.
 	while read -r path version rpath rversion; do
 		[ -n "$path" ] || continue
 		GOFLAGS=-mod=mod go mod download "$path" || exit 1
