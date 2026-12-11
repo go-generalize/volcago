@@ -27,6 +27,9 @@ type parsedStruct struct {
 	useLo bool
 
 	typ *types.Object
+	// legacyKeys are the raw keys of the fields that were generated before KeyByFieldName, when the
+	// fields that shared a JSON name were lost. Nil when they are not known.
+	legacyKeys map[string]bool
 }
 
 type entryKind int
@@ -53,10 +56,13 @@ type parsedEntry struct {
 	pos            string
 	// nested tells whether the field belongs to a nested struct.
 	nested bool
+	// recovered tells whether the field was lost before KeyByFieldName, as it shared its JSON name.
+	recovered bool
 }
 
 // parseStruct reads the name, the file and the fields of typ itself. parseFields reads the rest.
-func parseStruct(typ *types.Object) *parsedStruct {
+// legacy is the struct keyed by JSON name, nil when it is not known.
+func parseStruct(typ, legacy *types.Object) *parsedStruct {
 	ps := &parsedStruct{
 		pkgName:  typ.PkgName,
 		fileName: strings.TrimSuffix(filepath.Base(typ.Position.Filename), goFileExtension),
@@ -64,7 +70,32 @@ func parseStruct(typ *types.Object) *parsedStruct {
 		typ:      typ,
 	}
 
+	if legacy != nil {
+		ps.legacyKeys = make(map[string]bool)
+		addRawKeys(ps.legacyKeys, "", legacy)
+	}
+
 	return ps
+}
+
+// addRawKeys adds the raw keys of the fields of obj and of the structs nested in it, as walk makes
+// them, to keys.
+func addRawKeys(keys map[string]bool, rawKey string, obj *types.Object) {
+	for _, e := range obj.Entries {
+		fieldRawKey := strings.Join(sliceutil.RemoveEmpty([]string{rawKey, e.RawName}), ".")
+		keys[fieldRawKey] = true
+
+		switch t := e.Type.(type) {
+		case *types.Object:
+			if isNestedStruct(t) {
+				addRawKeys(keys, fieldRawKey, t)
+			}
+		case *types.Nullable:
+			if o, ok := t.Inner.(*types.Object); ok && isNestedStruct(t) {
+				addRawKeys(keys, fieldRawKey, o)
+			}
+		}
+	}
 }
 
 // parseFields walks the struct and the structs nested in it, and calls visit with each field that is
@@ -162,6 +193,7 @@ func (ps *parsedStruct) walk(rawKey, fsKey string, obj *types.Object, nullableFi
 			nullableFields: nullableFields,
 			pos:            pos,
 			nested:         rawKey != "",
+			recovered:      ps.legacyKeys != nil && !ps.legacyKeys[fieldRawKey],
 		}); err != nil {
 			return err
 		}

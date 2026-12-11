@@ -13,6 +13,9 @@ import (
 type Generator struct {
 	dir   string
 	types map[string]types.Type
+	// legacy holds the types keyed by JSON name, as the parser read them before KeyByFieldName. The
+	// fields missing from them get their index labels after the others.
+	legacy map[string]types.Type
 
 	AppVersion string
 }
@@ -43,9 +46,16 @@ func NewGenerator(dir string) (*Generator, error) {
 		return nil, xerrors.Errorf("failed to parse: %w", err)
 	}
 
+	psr.KeyByFieldName = false
+	legacy, err := psr.Parse()
+	if err != nil {
+		return nil, xerrors.Errorf("failed to parse: %w", err)
+	}
+
 	return &Generator{
-		dir:   dir,
-		types: types,
+		dir:    dir,
+		types:  types,
+		legacy: legacy,
 
 		AppVersion: "devel",
 	}, nil
@@ -108,7 +118,8 @@ func (g *Generator) prepare(structName string, opt GenerateOption) (*renderer, e
 		return nil, xerrors.Errorf("struct not found: %s", structName)
 	}
 
-	parsed := parseStruct(typ)
+	legacy, _ := g.legacy[typ.Name].(*types.Object)
+	parsed := parseStruct(typ, legacy)
 
 	gen, err := newModelBuilder(parsed, g.dir, structName, g.AppVersion, opt)
 

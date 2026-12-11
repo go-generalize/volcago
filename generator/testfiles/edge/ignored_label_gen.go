@@ -3,24 +3,24 @@
 package edge
 
 const (
-	IgnoredIndexLabelNameEqual         = "n4"  // perfect-match of Name
-	IgnoredIndexLabelNameLike          = "n3"  // like-match of Name
-	IgnoredIndexLabelNamePrefix        = "n1"  // prefix-match of Name
-	IgnoredIndexLabelNameSuffix        = "n2"  // suffix-match of Name
-	IgnoredIndexLabelJSONOnlyEqual     = "j4"  // perfect-match of JSONOnly
-	IgnoredIndexLabelJSONOnlyLike      = "j3"  // like-match of JSONOnly
-	IgnoredIndexLabelJSONOnlyPrefix    = "j1"  // prefix-match of JSONOnly
-	IgnoredIndexLabelJSONOnlySuffix    = "j2"  // suffix-match of JSONOnly
-	IgnoredIndexLabelJSONOnly2Equal    = "j8"  // perfect-match of JSONOnly2
-	IgnoredIndexLabelJSONOnly2Like     = "j7"  // like-match of JSONOnly2
-	IgnoredIndexLabelJSONOnly2Prefix   = "j5"  // prefix-match of JSONOnly2
-	IgnoredIndexLabelJSONOnly2Suffix   = "j6"  // suffix-match of JSONOnly2
-	IgnoredIndexLabelNameJSONEqual     = "n8"  // perfect-match of NameJSON
-	IgnoredIndexLabelNameJSONLike      = "n7"  // like-match of NameJSON
-	IgnoredIndexLabelNameJSONPrefix    = "n5"  // prefix-match of NameJSON
-	IgnoredIndexLabelNameJSONSuffix    = "n6"  // suffix-match of NameJSON
-	IgnoredIndexLabelNested_KeptEqual  = "ne3" // perfect-match of Nested.Kept
-	IgnoredIndexLabelNested_KeptLike   = "ne2" // like-match of Nested.Kept
-	IgnoredIndexLabelNested_KeptPrefix = "n9"  // prefix-match of Nested.Kept
-	IgnoredIndexLabelNested_KeptSuffix = "ne1" // suffix-match of Nested.Kept
+	IgnoredIndexLabelNameEqual         = "na3" // perfect-match of Name
+	IgnoredIndexLabelNameLike          = "na2" // like-match of Name
+	IgnoredIndexLabelNamePrefix        = "n9"  // prefix-match of Name
+	IgnoredIndexLabelNameSuffix        = "na1" // suffix-match of Name
+	IgnoredIndexLabelJSONOnlyEqual     = "j8"  // perfect-match of JSONOnly
+	IgnoredIndexLabelJSONOnlyLike      = "j7"  // like-match of JSONOnly
+	IgnoredIndexLabelJSONOnlyPrefix    = "j5"  // prefix-match of JSONOnly
+	IgnoredIndexLabelJSONOnlySuffix    = "j6"  // suffix-match of JSONOnly
+	IgnoredIndexLabelJSONOnly2Equal    = "j4"  // perfect-match of JSONOnly2
+	IgnoredIndexLabelJSONOnly2Like     = "j3"  // like-match of JSONOnly2
+	IgnoredIndexLabelJSONOnly2Prefix   = "j1"  // prefix-match of JSONOnly2
+	IgnoredIndexLabelJSONOnly2Suffix   = "j2"  // suffix-match of JSONOnly2
+	IgnoredIndexLabelNameJSONEqual     = "n4"  // perfect-match of NameJSON
+	IgnoredIndexLabelNameJSONLike      = "n3"  // like-match of NameJSON
+	IgnoredIndexLabelNameJSONPrefix    = "n1"  // prefix-match of NameJSON
+	IgnoredIndexLabelNameJSONSuffix    = "n2"  // suffix-match of NameJSON
+	IgnoredIndexLabelNested_KeptEqual  = "n8"  // perfect-match of Nested.Kept
+	IgnoredIndexLabelNested_KeptLike   = "n7"  // like-match of Nested.Kept
+	IgnoredIndexLabelNested_KeptPrefix = "n5"  // prefix-match of Nested.Kept
+	IgnoredIndexLabelNested_KeptSuffix = "n6"  // suffix-match of Nested.Kept
 )
