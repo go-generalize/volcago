@@ -154,10 +154,12 @@ func (g *Generator) prepare(structName string, opt GenerateOption) (*renderer, e
 	}
 
 	var goStruct *gotypes.Struct
+	var goPkg *gotypes.Package
 	if n := g.goTypes[typ.Name]; n != nil {
 		goStruct, _ = n.Underlying().(*gotypes.Struct)
+		goPkg = n.Obj().Pkg()
 	}
-	parsed := parseStruct(typ, g.parseByFieldName(typ.Name, structName), goStruct)
+	parsed := parseStruct(typ, g.parseByFieldName(typ.Name, structName), goStruct, goPkg)
 
 	gen, err := newModelBuilder(parsed, g.dir, structName, g.AppVersion, opt)
 

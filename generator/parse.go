@@ -30,8 +30,9 @@ type parsedStruct struct {
 	typ *types.Object
 	// byFieldName is typ keyed by Go field name, nil when it is not known.
 	byFieldName *types.Object
-	// goStruct is the struct of typ in go/types, nil when it is not known.
+	// goStruct is the struct of typ in go/types, nil when it is not known, and goPkg its package.
 	goStruct *gotypes.Struct
+	goPkg    *gotypes.Package
 }
 
 type entryKind int
@@ -63,10 +64,9 @@ type parsedEntry struct {
 	restored bool
 }
 
-// parseStruct reads the name, the file and the fields of typ itself. parseFields reads the rest.
 // byFieldName is typ keyed by Go field name and goStruct is its struct in go/types, each nil when it
-// is not known.
-func parseStruct(typ, byFieldName *types.Object, goStruct *gotypes.Struct) *parsedStruct {
+// is not known, and goPkg is the package of goStruct.
+func parseStruct(typ, byFieldName *types.Object, goStruct *gotypes.Struct, goPkg *gotypes.Package) *parsedStruct {
 	ps := &parsedStruct{
 		pkgName:     typ.PkgName,
 		fileName:    strings.TrimSuffix(filepath.Base(typ.Position.Filename), goFileExtension),
@@ -74,6 +74,7 @@ func parseStruct(typ, byFieldName *types.Object, goStruct *gotypes.Struct) *pars
 		typ:         typ,
 		byFieldName: byFieldName,
 		goStruct:    goStruct,
+		goPkg:       goPkg,
 	}
 
 	return ps
@@ -184,8 +185,9 @@ func goStructOf(t gotypes.Type) *gotypes.Struct {
 }
 
 // goTypeName returns the name of the struct that t holds, as go-easyparser names it: a named struct
-// type has its name, and any other struct, even through a named pointer type, has none.
-func goTypeName(t gotypes.Type) string {
+// type of pkg, the package of the struct to generate, has its name, and any other struct, even
+// through a named pointer type, has none.
+func goTypeName(t gotypes.Type, pkg *gotypes.Package) string {
 	seen := map[*gotypes.Named]bool{}
 	for {
 		switch u := gotypes.Unalias(t).(type) {
@@ -193,6 +195,10 @@ func goTypeName(t gotypes.Type) string {
 			t = u.Elem()
 		case *gotypes.Named:
 			if _, ok := u.Underlying().(*gotypes.Struct); ok {
+				if u.Obj().Pkg() != pkg {
+					return ""
+				}
+
 				return u.String()
 			}
 			if seen[u] {
@@ -207,8 +213,9 @@ func goTypeName(t gotypes.Type) string {
 }
 
 // nestedGoStruct returns the struct in go/types of the field name of st or of a struct embedded in
-// it, whose type has the name typeName, or nil when there is not exactly one such field.
-func nestedGoStruct(st *gotypes.Struct, name, typeName string) *gotypes.Struct {
+// it, whose struct has the name typeName in goTypeName, or nil when there is not exactly one such
+// field.
+func nestedGoStruct(st *gotypes.Struct, pkg *gotypes.Package, name, typeName string) *gotypes.Struct {
 	if st == nil {
 		return nil
 	}
@@ -224,7 +231,7 @@ func nestedGoStruct(st *gotypes.Struct, name, typeName string) *gotypes.Struct {
 
 		for i := 0; i < st.NumFields(); i++ {
 			f := st.Field(i)
-			if f.Name() == name && goTypeName(f.Type()) == typeName {
+			if f.Name() == name && goTypeName(f.Type(), pkg) == typeName {
 				found = append(found, f)
 			}
 			if s := goStructOf(f.Type()); f.Embedded() && s != nil {
@@ -419,7 +426,7 @@ func (ps *parsedStruct) walk(rawKey, fsKey string, obj, byFieldName *types.Objec
 				nullableFields = append(nullableFields, fieldRawKey)
 			}
 
-			if err := ps.walk(fieldRawKey, fieldFsKey, o, nestedByFieldName(e, o, byFieldName), nestedGoStruct(goStruct, e.RawName, o.Name), nullableFields, visit); err != nil {
+			if err := ps.walk(fieldRawKey, fieldFsKey, o, nestedByFieldName(e, o, byFieldName), nestedGoStruct(goStruct, ps.goPkg, e.RawName, o.Name), nullableFields, visit); err != nil {
 				return xerrors.Errorf("failed to parse %s: %w", e.RawName, err)
 			}
 			continue
