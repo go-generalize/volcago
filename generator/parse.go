@@ -243,14 +243,22 @@ func countGoNames(st *gotypes.Struct, names map[string]int, seen map[*gotypes.St
 	}
 }
 
-// goStructOf returns the struct that t holds, by value or by pointer, or nil.
+// goStructOf returns the struct that t holds, by value or through pointers, or nil.
 func goStructOf(t gotypes.Type) *gotypes.Struct {
-	if p, ok := t.Underlying().(*gotypes.Pointer); ok {
-		t = p.Elem()
+	seen := map[gotypes.Type]bool{}
+	for !seen[t] {
+		seen[t] = true
+		switch u := t.Underlying().(type) {
+		case *gotypes.Pointer:
+			t = u.Elem()
+		case *gotypes.Struct:
+			return u
+		default:
+			return nil
+		}
 	}
-	s, _ := t.Underlying().(*gotypes.Struct)
 
-	return s
+	return nil
 }
 
 // goTypeName returns the name of the struct that t holds, as go-easyparser names it: a named struct
