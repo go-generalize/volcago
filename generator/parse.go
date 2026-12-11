@@ -27,6 +27,8 @@ type parsedStruct struct {
 	useLo bool
 
 	typ *types.Object
+	// byFieldName is typ keyed by Go field name, nil when it is not known.
+	byFieldName *types.Object
 }
 
 type entryKind int
@@ -53,28 +55,112 @@ type parsedEntry struct {
 	pos            string
 	// nested tells whether the field belongs to a nested struct.
 	nested bool
+	// restored tells whether the field was lost by the parser, as it shared its JSON name, and is
+	// restored.
+	restored bool
 }
 
 // parseStruct reads the name, the file and the fields of typ itself. parseFields reads the rest.
-func parseStruct(typ *types.Object) *parsedStruct {
+// byFieldName is typ keyed by Go field name, nil when it is not known.
+func parseStruct(typ, byFieldName *types.Object) *parsedStruct {
 	ps := &parsedStruct{
-		pkgName:  typ.PkgName,
-		fileName: strings.TrimSuffix(filepath.Base(typ.Position.Filename), goFileExtension),
-		topLevel: typ.Entries,
-		typ:      typ,
+		pkgName:     typ.PkgName,
+		fileName:    strings.TrimSuffix(filepath.Base(typ.Position.Filename), goFileExtension),
+		topLevel:    typ.Entries,
+		typ:         typ,
+		byFieldName: byFieldName,
 	}
 
 	return ps
+}
+
+// fieldID identifies a field by its Go name and the position of its declaration, which an embedded
+// struct with a JSON name does not have.
+func fieldID(e types.ObjectEntry) string {
+	if e.Position == nil {
+		return e.RawName
+	}
+
+	return e.RawName + "@" + e.Position.String()
+}
+
+// restorable returns the fields of byFieldName that obj lost because they shared a JSON name with
+// another field, and that are plain: declared at a known position, neither a nested struct nor a
+// document key nor ignored with firestore:"-", and the only field of their Go name. The others stay
+// lost, so that every struct is generated as before, but for its restored fields.
+func restorable(obj, byFieldName *types.Object) []types.ObjectEntry {
+	if byFieldName == nil {
+		return nil
+	}
+
+	kept := make(map[string]bool, len(obj.Entries))
+	for _, e := range obj.Entries {
+		kept[fieldID(e)] = true
+	}
+
+	names := make(map[string]int, len(byFieldName.Entries))
+	for _, e := range byFieldName.Entries {
+		names[e.RawName]++
+	}
+
+	restored := make([]types.ObjectEntry, 0)
+	for _, e := range byFieldName.Entries {
+		if e.Position == nil || kept[fieldID(e)] || names[e.RawName] > 1 || isNestedStruct(e.Type) {
+			continue
+		}
+
+		tags, err := structtag.Parse(e.RawTag)
+		if err != nil || isIgnoredField(tags) {
+			continue
+		}
+		if _, err := tags.Get("firestore_key"); err == nil {
+			continue
+		}
+
+		restored = append(restored, e)
+	}
+
+	sort.Slice(restored, func(i, j int) bool {
+		return restored[i].FieldIndex < restored[j].FieldIndex
+	})
+
+	return restored
+}
+
+// nestedByFieldName returns the nested struct that the field e of obj holds, from byFieldName, the
+// same struct keyed by Go field name. It is nil when it is not known.
+func nestedByFieldName(e types.ObjectEntry, byFieldName *types.Object) *types.Object {
+	if byFieldName == nil || e.Position == nil {
+		return nil
+	}
+
+	for _, f := range byFieldName.Entries {
+		if f.Position == nil || fieldID(f) != fieldID(e) {
+			continue
+		}
+
+		switch t := f.Type.(type) {
+		case *types.Object:
+			return t
+		case *types.Nullable:
+			o, _ := t.Inner.(*types.Object)
+			return o
+		}
+	}
+
+	return nil
 }
 
 // parseFields walks the struct and the structs nested in it, and calls visit with each field that is
 // not a nested struct, in order. It stops at the first error of visit and returns it, wrapped with
 // the names of the fields that hold the nested structs around the field.
 func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
-	return ps.walk("", "", ps.typ, []string{}, visit)
+	return ps.walk("", "", ps.typ, ps.byFieldName, []string{}, visit)
 }
 
-func (ps *parsedStruct) walk(rawKey, fsKey string, obj *types.Object, nullableFields []string, visit func(parsedEntry) error) error {
+// byFieldName is obj keyed by Go field name, nil when it is not known. The fields restored from it
+// follow the others.
+func (ps *parsedStruct) walk(rawKey, fsKey string, obj, byFieldName *types.Object, nullableFields []string, visit func(parsedEntry) error) error {
 	entries := make([]types.ObjectEntry, 0, len(obj.Entries))
 	for _, e := range obj.Entries {
 		entries = append(entries, e)
@@ -84,7 +170,10 @@ func (ps *parsedStruct) walk(rawKey, fsKey string, obj *types.Object, nullableFi
 		return entries[i].FieldIndex < entries[j].FieldIndex
 	})
 
-	for _, e := range entries {
+	restoredFrom := len(entries)
+	entries = append(entries, restorable(obj, byFieldName)...)
+
+	for i, e := range entries {
 		typeName := getGoTypeFromEPTypes(e.Type)
 		pos := e.Position.String()
 
@@ -130,7 +219,7 @@ func (ps *parsedStruct) walk(rawKey, fsKey string, obj *types.Object, nullableFi
 				nullableFields = append(nullableFields, fieldRawKey)
 			}
 
-			if err := ps.walk(fieldRawKey, fieldFsKey, o, nullableFields, visit); err != nil {
+			if err := ps.walk(fieldRawKey, fieldFsKey, o, nestedByFieldName(e, byFieldName), nullableFields, visit); err != nil {
 				return xerrors.Errorf("failed to parse %s: %w", e.RawName, err)
 			}
 			continue
@@ -147,6 +236,7 @@ func (ps *parsedStruct) walk(rawKey, fsKey string, obj *types.Object, nullableFi
 			nullableFields: nullableFields,
 			pos:            pos,
 			nested:         rawKey != "",
+			restored:       i >= restoredFrom,
 		}); err != nil {
 			return err
 		}

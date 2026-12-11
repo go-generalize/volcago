@@ -174,12 +174,16 @@ func (repo *ignoredRepository) RunInTransaction() func(ctx context.Context, f fu
 
 // IgnoredSearchParam - params for search
 type IgnoredSearchParam struct {
-	ID       *QueryChainer
+	ID        *QueryChainer
+	JSONOnly2 *QueryChainer
+	NameJSON  *QueryChainer
+	Nested    struct {
+		Kept *QueryChainer
+		Memo *QueryChainer
+		Note *QueryChainer
+	}
 	Name     *QueryChainer
 	JSONOnly *QueryChainer
-	Nested   struct {
-		Kept *QueryChainer
-	}
 
 	CursorKey   string
 	CursorLimit int
@@ -187,11 +191,15 @@ type IgnoredSearchParam struct {
 
 // IgnoredUpdateParam - params for strict updates
 type IgnoredUpdateParam struct {
+	JSONOnly2 interface{}
+	NameJSON  interface{}
+	Nested    struct {
+		Kept interface{}
+		Memo interface{}
+		Note interface{}
+	}
 	Name     interface{}
 	JSONOnly interface{}
-	Nested   struct {
-		Kept interface{}
-	}
 }
 
 // Search - search documents
@@ -851,6 +859,51 @@ func (repo *ignoredRepository) searchByParam(v interface{}, param *IgnoredSearch
 			query = param.ID.BuildCursorQuery(query)
 		}
 	}
+	if param.JSONOnly2 != nil {
+		for _, chain := range param.JSONOnly2.QueryGroup {
+			query = query.Where("JSONOnly2", chain.Operator, chain.Value)
+		}
+		if direction := param.JSONOnly2.OrderByDirection; direction > 0 {
+			query = query.OrderBy("JSONOnly2", direction)
+			query = param.JSONOnly2.BuildCursorQuery(query)
+		}
+	}
+	if param.NameJSON != nil {
+		for _, chain := range param.NameJSON.QueryGroup {
+			query = query.Where("NameJSON", chain.Operator, chain.Value)
+		}
+		if direction := param.NameJSON.OrderByDirection; direction > 0 {
+			query = query.OrderBy("NameJSON", direction)
+			query = param.NameJSON.BuildCursorQuery(query)
+		}
+	}
+	if param.Nested.Kept != nil {
+		for _, chain := range param.Nested.Kept.QueryGroup {
+			query = query.Where("nested.kept", chain.Operator, chain.Value)
+		}
+		if direction := param.Nested.Kept.OrderByDirection; direction > 0 {
+			query = query.OrderBy("nested.kept", direction)
+			query = param.Nested.Kept.BuildCursorQuery(query)
+		}
+	}
+	if param.Nested.Memo != nil {
+		for _, chain := range param.Nested.Memo.QueryGroup {
+			query = query.Where("nested.memo", chain.Operator, chain.Value)
+		}
+		if direction := param.Nested.Memo.OrderByDirection; direction > 0 {
+			query = query.OrderBy("nested.memo", direction)
+			query = param.Nested.Memo.BuildCursorQuery(query)
+		}
+	}
+	if param.Nested.Note != nil {
+		for _, chain := range param.Nested.Note.QueryGroup {
+			query = query.Where("nested.note", chain.Operator, chain.Value)
+		}
+		if direction := param.Nested.Note.OrderByDirection; direction > 0 {
+			query = query.OrderBy("nested.note", direction)
+			query = param.Nested.Note.BuildCursorQuery(query)
+		}
+	}
 	if param.Name != nil {
 		for _, chain := range param.Name.QueryGroup {
 			query = query.Where("name", chain.Operator, chain.Value)
@@ -867,15 +920,6 @@ func (repo *ignoredRepository) searchByParam(v interface{}, param *IgnoredSearch
 		if direction := param.JSONOnly.OrderByDirection; direction > 0 {
 			query = query.OrderBy("JSONOnly", direction)
 			query = param.JSONOnly.BuildCursorQuery(query)
-		}
-	}
-	if param.Nested.Kept != nil {
-		for _, chain := range param.Nested.Kept.QueryGroup {
-			query = query.Where("nested.kept", chain.Operator, chain.Value)
-		}
-		if direction := param.Nested.Kept.OrderByDirection; direction > 0 {
-			query = query.OrderBy("nested.kept", direction)
-			query = param.Nested.Kept.BuildCursorQuery(query)
 		}
 	}
 

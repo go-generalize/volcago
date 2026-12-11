@@ -13,6 +13,9 @@ import (
 type Generator struct {
 	dir   string
 	types map[string]types.Type
+	// byFieldName holds the types keyed by Go field name. types, keyed by JSON name, lose the fields
+	// that share a JSON name; the plain ones among them are restored from byFieldName.
+	byFieldName map[string]types.Type
 
 	AppVersion string
 }
@@ -40,9 +43,16 @@ func NewGenerator(dir string) (*Generator, error) {
 		return nil, xerrors.Errorf("failed to parse: %w", err)
 	}
 
+	psr.KeyByFieldName = true
+	byFieldName, err := psr.Parse()
+	if err != nil {
+		return nil, xerrors.Errorf("failed to parse: %w", err)
+	}
+
 	return &Generator{
-		dir:   dir,
-		types: types,
+		dir:         dir,
+		types:       types,
+		byFieldName: byFieldName,
 
 		AppVersion: "devel",
 	}, nil
@@ -105,7 +115,8 @@ func (g *Generator) prepare(structName string, opt GenerateOption) (*renderer, e
 		return nil, xerrors.Errorf("struct not found: %s", structName)
 	}
 
-	parsed := parseStruct(typ)
+	byFieldName, _ := g.byFieldName[typ.Name].(*types.Object)
+	parsed := parseStruct(typ, byFieldName)
 
 	gen, err := newModelBuilder(parsed, g.dir, structName, g.AppVersion, opt)
 

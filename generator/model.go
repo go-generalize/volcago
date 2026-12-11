@@ -25,6 +25,9 @@ type modelBuilder struct {
 	structName string
 	opt        GenerateOption
 	dupMap     map[string]int
+	// restored number the index labels of the restored fields, after those of the other fields, so
+	// that the others keep the labels their documents are stored with.
+	restored []func() error
 }
 
 // newModelBuilder starts the template parameters of the struct in the package in modelDir.
@@ -269,9 +272,35 @@ func (g *modelBuilder) addFields() error {
 		return xerrors.Errorf("failed to parse struct: %w", err)
 	}
 
+	for _, f := range g.restored {
+		if err := f(); err != nil {
+			return err
+		}
+	}
+
 	g.param.UseLo = g.parsed.useLo
 
 	return nil
+}
+
+// addIndexer numbers the index labels of the field, or, when it is restored, has them numbered after
+// those of the other fields.
+func (g *modelBuilder) addIndexer(e parsedEntry, tags *structtag.Tags, fieldInfo *FieldInfo) error {
+	add := func() error {
+		if _, err := g.appendIndexer(tags, fieldInfo); err != nil {
+			return xerrors.Errorf("%s: %w", e.pos, err)
+		}
+
+		return nil
+	}
+
+	if e.restored {
+		g.restored = append(g.restored, add)
+
+		return nil
+	}
+
+	return add()
 }
 
 func (g *modelBuilder) addEntry(e parsedEntry) error {
@@ -314,8 +343,8 @@ func (g *modelBuilder) addEntry(e parsedEntry) error {
 			Indexes:        make([]*IndexesInfo, 0),
 			NullableFields: nullableFields,
 		}
-		if _, err := g.appendIndexer(nil, fieldInfo); err != nil {
-			return xerrors.Errorf("%s: %w", pos, err)
+		if err := g.addIndexer(e, nil, fieldInfo); err != nil {
+			return err
 		}
 		g.param.FieldInfos = append(g.param.FieldInfos, fieldInfo)
 		return nil
@@ -344,8 +373,8 @@ func (g *modelBuilder) addEntry(e parsedEntry) error {
 			}
 			g.param.UniqueInfos = append(g.param.UniqueInfos, ui)
 		}
-		if fieldInfo, err = g.appendIndexer(tags, fieldInfo); err != nil {
-			return xerrors.Errorf("%s: %w", pos, err)
+		if err := g.addIndexer(e, tags, fieldInfo); err != nil {
+			return err
 		}
 		g.param.FieldInfos = append(g.param.FieldInfos, fieldInfo)
 		return nil
