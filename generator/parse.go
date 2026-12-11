@@ -156,7 +156,8 @@ func mergeRestored(kept, restored []types.ObjectEntry, byFieldName *types.Object
 
 	// A field of a struct embedded twice, or of two instances of a generic struct, is declared once,
 	// so its position alone does not tell where it is. Among those of its type, the JSON-keyed parse
-	// keeps the last, as later fields replace earlier ones of the same JSON name.
+	// keeps the last, as later fields replace earlier ones of the same JSON name. Fields that line
+	// directives give the same position are told apart by their tags.
 	indexes := make(map[string][]types.ObjectEntry, len(byFieldName.Entries))
 	for _, e := range byFieldName.Entries {
 		indexes[fieldID(e)] = append(indexes[fieldID(e)], e)
@@ -169,7 +170,7 @@ func mergeRestored(kept, restored []types.ObjectEntry, byFieldName *types.Object
 
 		found := -1
 		for _, f := range indexes[fieldID(e)] {
-			if k, ok := typeKey(f.Type); ok && k == key && f.FieldIndex > found {
+			if k, ok := typeKey(f.Type); ok && k == key && f.RawTag == e.RawTag && f.FieldIndex > found {
 				found = f.FieldIndex
 			}
 		}
