@@ -17,13 +17,18 @@ type Generator struct {
 	types map[string]types.Type
 	// psr parses the types keyed by Go field name for each struct to generate. types, keyed by JSON
 	// name, lose the fields that share a JSON name; the plain ones among them are restored from those.
-	psr *easyparser.Parser
-	// mu keeps one parse of psr at a time.
-	mu sync.Mutex
+	psr *byFieldNameParser
 	// goTypes are the named types that the parse keyed by JSON name met, by name. They are read only.
 	goTypes map[string]*gotypes.Named
 
 	AppVersion string
+}
+
+// byFieldNameParser is the parser keyed by Go field name, shared by the copies of a Generator, and
+// the mutex that keeps one parse of it at a time.
+type byFieldNameParser struct {
+	mu  sync.Mutex
+	psr *easyparser.Parser
 }
 
 func NewGenerator(dir string) (*Generator, error) {
@@ -62,7 +67,7 @@ func NewGenerator(dir string) (*Generator, error) {
 	return &Generator{
 		dir:     dir,
 		types:   types,
-		psr:     psr,
+		psr:     &byFieldNameParser{psr: psr},
 		goTypes: goTypes,
 
 		AppVersion: "devel",
@@ -74,14 +79,14 @@ func NewGenerator(dir string) (*Generator, error) {
 // complete when its fields are promoted: a struct that is being parsed has no fields yet, and one
 // that refers back to the struct it is embedded in would otherwise be parsed first at random.
 func (g *Generator) parseByFieldName(name, structName string) *types.Object {
-	g.mu.Lock()
-	defer g.mu.Unlock()
+	g.psr.mu.Lock()
+	defer g.psr.mu.Unlock()
 
-	g.psr.Filter = func(fo *easyparser.FilterOpt) bool {
+	g.psr.psr.Filter = func(fo *easyparser.FilterOpt) bool {
 		return fo.BasePackage && (fo.Dependency || fo.Name == structName)
 	}
 
-	parsed, err := g.psr.Parse()
+	parsed, err := g.psr.psr.Parse()
 	if err != nil {
 		return nil
 	}
