@@ -23,6 +23,10 @@ const (
 	IgnoredIndexLabelNested_KeptLike             = "n7"  // like-match of Nested.Kept
 	IgnoredIndexLabelNested_KeptPrefix           = "n5"  // prefix-match of Nested.Kept
 	IgnoredIndexLabelNested_KeptSuffix           = "n6"  // suffix-match of Nested.Kept
+	IgnoredIndexLabelLabelEqual                  = "l4"  // perfect-match of Label
+	IgnoredIndexLabelLabelLike                   = "l3"  // like-match of Label
+	IgnoredIndexLabelLabelPrefix                 = "l1"  // prefix-match of Label
+	IgnoredIndexLabelLabelSuffix                 = "l2"  // suffix-match of Label
 	IgnoredIndexLabelAnonymous_Inner_ValueEqual  = "a4"  // perfect-match of Anonymous.Inner.Value
 	IgnoredIndexLabelAnonymous_Inner_ValueLike   = "a3"  // like-match of Anonymous.Inner.Value
 	IgnoredIndexLabelAnonymous_Inner_ValuePrefix = "a1"  // prefix-match of Anonymous.Inner.Value

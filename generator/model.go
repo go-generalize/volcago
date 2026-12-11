@@ -28,6 +28,9 @@ type modelBuilder struct {
 	// recovered number the index labels of the fields that were lost before KeyByFieldName, after
 	// those of the other fields, so that the others keep the labels their documents are stored with.
 	recovered []func() error
+	// recoveredKeys are the document keys that were lost before KeyByFieldName. They are used only
+	// when the struct has no other document key, so that they do not replace the key it had.
+	recoveredKeys []parsedEntry
 }
 
 // newModelBuilder starts the template parameters of the struct in the package in modelDir.
@@ -272,6 +275,15 @@ func (g *modelBuilder) addFields() error {
 		return xerrors.Errorf("failed to parse struct: %w", err)
 	}
 
+	if g.param.KeyFieldName == "" {
+		for _, e := range g.recoveredKeys {
+			e.recovered = false
+			if err := g.addEntry(e); err != nil {
+				return xerrors.Errorf("failed to parse struct: %w", err)
+			}
+		}
+	}
+
 	for _, f := range g.recovered {
 		if err := f(); err != nil {
 			return err
@@ -377,6 +389,12 @@ func (g *modelBuilder) addEntry(e parsedEntry) error {
 			return err
 		}
 		g.param.FieldInfos = append(g.param.FieldInfos, fieldInfo)
+		return nil
+	}
+
+	if e.recovered {
+		g.recoveredKeys = append(g.recoveredKeys, e)
+
 		return nil
 	}
 

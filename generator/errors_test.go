@@ -112,10 +112,10 @@ func TestErrors(t *testing.T) {
 			want:   nameErr,
 		},
 		{
-			name:   "document keys of the same name",
-			fields: key + "\n\tBase",
-			decls:  "type Base struct {\n\t" + key + "\n}",
-			want:   "fields with the same name cannot be used: Base.ID and ID",
+			name:   "document keys of the same name at the same depth",
+			fields: "Base\n\tOther",
+			decls:  "type Base struct {\n\t" + key + "\n}\n\ntype Other struct {\n\t" + key + "\n}",
+			want:   "fields with the same name cannot be used: Base.ID and Other.ID",
 		},
 		{
 			name:   "document key hidden by an ignored field",

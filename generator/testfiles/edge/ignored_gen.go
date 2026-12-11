@@ -182,6 +182,7 @@ type IgnoredSearchParam struct {
 	Nested    struct {
 		Kept *QueryChainer
 	}
+	Label     *QueryChainer
 	Anonymous struct {
 		Inner struct {
 			Value *QueryChainer
@@ -201,6 +202,7 @@ type IgnoredUpdateParam struct {
 	Nested    struct {
 		Kept interface{}
 	}
+	Label     interface{}
 	Anonymous struct {
 		Inner struct {
 			Value interface{}
@@ -908,6 +910,15 @@ func (repo *ignoredRepository) searchByParam(v interface{}, param *IgnoredSearch
 		if direction := param.Nested.Kept.OrderByDirection; direction > 0 {
 			query = query.OrderBy("nested.kept", direction)
 			query = param.Nested.Kept.BuildCursorQuery(query)
+		}
+	}
+	if param.Label != nil {
+		for _, chain := range param.Label.QueryGroup {
+			query = query.Where("Label", chain.Operator, chain.Value)
+		}
+		if direction := param.Label.OrderByDirection; direction > 0 {
+			query = query.OrderBy("Label", direction)
+			query = param.Label.BuildCursorQuery(query)
 		}
 	}
 	if param.Anonymous.Inner.Value != nil {

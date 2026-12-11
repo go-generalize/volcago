@@ -121,37 +121,39 @@ func nestedObject(t types.Type) *types.Object {
 // namedField is a field of a struct, under its key in the struct, to compare with the fields of the
 // same name.
 type namedField struct {
-	key string
+	key   string
+	entry types.ObjectEntry
 	// updated tells whether the field is updated: neither ignored nor the document key.
 	updated, documentKey bool
 }
 
-// canShareName tells whether fields, which have the same Go name, can be generated together: none
-// of them is updated, and a document key among them is the only field at the shallowest depth.
-func canShareName(fields []namedField) bool {
-	keyDepth, shallowest, atShallowest := -1, -1, 0
-	for _, f := range fields {
+// selectField returns the field that Go selects among fields, which have the same Go name, or nil
+// when it selects none, and whether they can be generated together: none of them is updated, and
+// when a document key is among them, the field Go selects is a document key.
+func selectField(fields []namedField) (*namedField, bool) {
+	var top *namedField
+	shallowest, atShallowest, hasKey := -1, 0, false
+	for i := range fields {
+		f := &fields[i]
 		if f.updated {
-			return false
+			return nil, false
 		}
+		hasKey = hasKey || f.documentKey
 
 		d := strings.Count(f.key, ".")
-		if f.documentKey {
-			if keyDepth >= 0 {
-				return false
-			}
-			keyDepth = d
-		}
-
 		switch {
 		case shallowest < 0 || d < shallowest:
-			shallowest, atShallowest = d, 1
+			top, shallowest, atShallowest = f, d, 1
 		case d == shallowest:
 			atShallowest++
 		}
 	}
 
-	return keyDepth < 0 || keyDepth == shallowest && atShallowest == 1
+	if atShallowest > 1 {
+		return nil, !hasKey
+	}
+
+	return top, !hasKey || top.documentKey
 }
 
 // parseFields walks the struct and the structs nested in it, and calls visit with each field that is
@@ -167,8 +169,8 @@ func (ps *parsedStruct) walk(rawKey, fsKey string, obj *types.Object, nullableFi
 	// A field promoted from an embedded struct is keyed by its path, such as Meta.ID. The generated
 	// code names the fields by their Go names, and updates them by name at run time, so two fields
 	// of the same name cannot be generated. Fields ignored with firestore:"-" and the document key
-	// are not updated, so they may share a name. The generated code reads the document key by its
-	// name, so it must be the one Go selects: the only one at the shallowest depth.
+	// are not updated, so they may share a name; only the one Go selects is generated. The
+	// generated code reads the document key by its name, so it must be the one Go selects.
 	keys := make([]string, 0, len(obj.Entries))
 	for k := range obj.Entries {
 		keys = append(keys, k)
@@ -177,10 +179,9 @@ func (ps *parsedStruct) walk(rawKey, fsKey string, obj *types.Object, nullableFi
 
 	byName := make(map[string][]namedField, len(keys))
 	names := make([]string, 0, len(keys))
-	entries := make([]types.ObjectEntry, 0, len(keys))
 	for _, k := range keys {
 		e := obj.Entries[k]
-		this := namedField{key: k, updated: true}
+		this := namedField{key: k, entry: e, updated: true}
 		if tags, err := structtag.Parse(e.RawTag); err == nil {
 			_, keyErr := tags.Get("firestore_key")
 			this.documentKey = keyErr == nil
@@ -191,12 +192,22 @@ func (ps *parsedStruct) walk(rawKey, fsKey string, obj *types.Object, nullableFi
 			names = append(names, e.RawName)
 		}
 		byName[e.RawName] = append(byName[e.RawName], this)
-		entries = append(entries, e)
 	}
 
+	entries := make([]types.ObjectEntry, 0, len(keys))
 	for _, name := range names {
-		if fields := byName[name]; len(fields) > 1 && !canShareName(fields) {
+		fields := byName[name]
+		if len(fields) == 1 {
+			entries = append(entries, fields[0].entry)
+			continue
+		}
+
+		selected, ok := selectField(fields)
+		if !ok {
 			return xerrors.Errorf("fields with the same name cannot be used: %s and %s", fields[0].key, fields[1].key)
+		}
+		if selected != nil {
+			entries = append(entries, selected.entry)
 		}
 	}
 
