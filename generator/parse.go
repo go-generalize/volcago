@@ -136,6 +136,33 @@ func restorable(obj, byFieldName *types.Object) []types.ObjectEntry {
 	return restored
 }
 
+// mergeRestored puts the restored fields among the kept ones in the order they are declared, which
+// the field indexes of byFieldName give, and keeps the order of the kept ones.
+func mergeRestored(kept, restored []types.ObjectEntry, byFieldName *types.Object) []types.ObjectEntry {
+	if len(restored) == 0 {
+		return kept
+	}
+
+	indexes := make(map[string]int, len(byFieldName.Entries))
+	for _, e := range byFieldName.Entries {
+		indexes[fieldID(e)] = e.FieldIndex
+	}
+
+	merged := make([]types.ObjectEntry, 0, len(kept)+len(restored))
+	next := 0
+	for _, e := range kept {
+		if index, ok := indexes[fieldID(e)]; ok {
+			for next < len(restored) && restored[next].FieldIndex < index {
+				merged = append(merged, restored[next])
+				next++
+			}
+		}
+		merged = append(merged, e)
+	}
+
+	return append(merged, restored[next:]...)
+}
+
 // nestedByFieldName returns the nested struct that the field e of obj holds, from byFieldName, the
 // same struct keyed by Go field name. It is nil when it is not known.
 func nestedByFieldName(e types.ObjectEntry, byFieldName *types.Object) *types.Object {
@@ -179,10 +206,14 @@ func (ps *parsedStruct) walk(rawKey, fsKey string, obj, byFieldName *types.Objec
 		return entries[i].FieldIndex < entries[j].FieldIndex
 	})
 
-	restoredFrom := len(entries)
-	entries = append(entries, restorable(obj, byFieldName)...)
+	restored := restorable(obj, byFieldName)
+	isRestored := make(map[string]bool, len(restored))
+	for _, e := range restored {
+		isRestored[fieldID(e)] = true
+	}
+	entries = mergeRestored(entries, restored, byFieldName)
 
-	for i, e := range entries {
+	for _, e := range entries {
 		typeName := getGoTypeFromEPTypes(e.Type)
 		pos := e.Position.String()
 
@@ -245,7 +276,7 @@ func (ps *parsedStruct) walk(rawKey, fsKey string, obj, byFieldName *types.Objec
 			nullableFields: nullableFields,
 			pos:            pos,
 			nested:         rawKey != "",
-			restored:       i >= restoredFrom,
+			restored:       isRestored[fieldID(e)],
 		}); err != nil {
 			return err
 		}

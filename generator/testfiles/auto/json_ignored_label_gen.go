@@ -3,12 +3,12 @@
 package model
 
 const (
-	JSONIgnoredIndexLabelSecondEqual  = "s4" // perfect-match of Second
-	JSONIgnoredIndexLabelSecondLike   = "s3" // like-match of Second
-	JSONIgnoredIndexLabelSecondPrefix = "s1" // prefix-match of Second
-	JSONIgnoredIndexLabelSecondSuffix = "s2" // suffix-match of Second
 	JSONIgnoredIndexLabelFirstEqual   = "f4" // perfect-match of First
 	JSONIgnoredIndexLabelFirstLike    = "f3" // like-match of First
 	JSONIgnoredIndexLabelFirstPrefix  = "f1" // prefix-match of First
 	JSONIgnoredIndexLabelFirstSuffix  = "f2" // suffix-match of First
+	JSONIgnoredIndexLabelSecondEqual  = "s4" // perfect-match of Second
+	JSONIgnoredIndexLabelSecondLike   = "s3" // like-match of Second
+	JSONIgnoredIndexLabelSecondPrefix = "s1" // prefix-match of Second
+	JSONIgnoredIndexLabelSecondSuffix = "s2" // suffix-match of Second
 )

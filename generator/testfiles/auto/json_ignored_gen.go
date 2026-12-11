@@ -175,8 +175,8 @@ func (repo *jsonignoredRepository) RunInTransaction() func(ctx context.Context, 
 // JSONIgnoredSearchParam - params for search
 type JSONIgnoredSearchParam struct {
 	ID     *QueryChainer
-	Second *QueryChainer
 	First  *QueryChainer
+	Second *QueryChainer
 
 	CursorKey   string
 	CursorLimit int
@@ -184,8 +184,8 @@ type JSONIgnoredSearchParam struct {
 
 // JSONIgnoredUpdateParam - params for strict updates
 type JSONIgnoredUpdateParam struct {
-	Second interface{}
 	First  interface{}
+	Second interface{}
 }
 
 // Search - search documents
@@ -845,15 +845,6 @@ func (repo *jsonignoredRepository) searchByParam(v interface{}, param *JSONIgnor
 			query = param.ID.BuildCursorQuery(query)
 		}
 	}
-	if param.Second != nil {
-		for _, chain := range param.Second.QueryGroup {
-			query = query.Where("second", chain.Operator, chain.Value)
-		}
-		if direction := param.Second.OrderByDirection; direction > 0 {
-			query = query.OrderBy("second", direction)
-			query = param.Second.BuildCursorQuery(query)
-		}
-	}
 	if param.First != nil {
 		for _, chain := range param.First.QueryGroup {
 			query = query.Where("first", chain.Operator, chain.Value)
@@ -861,6 +852,15 @@ func (repo *jsonignoredRepository) searchByParam(v interface{}, param *JSONIgnor
 		if direction := param.First.OrderByDirection; direction > 0 {
 			query = query.OrderBy("first", direction)
 			query = param.First.BuildCursorQuery(query)
+		}
+	}
+	if param.Second != nil {
+		for _, chain := range param.Second.QueryGroup {
+			query = query.Where("second", chain.Operator, chain.Value)
+		}
+		if direction := param.Second.OrderByDirection; direction > 0 {
+			query = query.OrderBy("second", direction)
+			query = param.Second.BuildCursorQuery(query)
 		}
 	}
 
