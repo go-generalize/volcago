@@ -97,11 +97,11 @@ func funcMap() template.FuncMap {
 					buf.WriteString("}\n")
 				}
 				for i := common; i < len(split)-1; i++ {
-					buf.WriteString(fmt.Sprintf("%s struct {\n", split[i]))
+					fmt.Fprintf(&buf, "%s struct {\n", split[i])
 				}
 				layers = split[:len(split)-1]
 
-				buf.WriteString(fmt.Sprintf("%s interface{}\n", split[len(split)-1]))
+				fmt.Fprintf(&buf, "%s interface{}\n", split[len(split)-1])
 			}
 
 			for i := len(layers) - 1; i >= 0; i-- {
@@ -128,11 +128,11 @@ func funcMap() template.FuncMap {
 					buf.WriteString("}\n")
 				}
 				for i := common; i < len(split)-1; i++ {
-					buf.WriteString(fmt.Sprintf("%s struct {\n", split[i]))
+					fmt.Fprintf(&buf, "%s struct {\n", split[i])
 				}
 				layers = split[:len(split)-1]
 
-				buf.WriteString(fmt.Sprintf("%s *QueryChainer\n", split[len(split)-1]))
+				fmt.Fprintf(&buf, "%s *QueryChainer\n", split[len(split)-1])
 			}
 
 			for i := len(layers) - 1; i >= 0; i-- {
