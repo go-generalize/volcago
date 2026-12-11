@@ -3,20 +3,20 @@
 package edge
 
 const (
-	RestoredLabelsIndexLabelAEqual     = "a14" // perfect-match of A
-	RestoredLabelsIndexLabelALike      = "a15" // like-match of A
-	RestoredLabelsIndexLabelAPrefix    = "a10" // prefix-match of A
-	RestoredLabelsIndexLabelASuffix    = "a16" // suffix-match of A
-	RestoredLabelsIndexLabelA1Equal    = "a4"  // perfect-match of A1
-	RestoredLabelsIndexLabelA1Like     = "a3"  // like-match of A1
-	RestoredLabelsIndexLabelA1Prefix   = "a1"  // prefix-match of A1
-	RestoredLabelsIndexLabelA1Suffix   = "a2"  // suffix-match of A1
-	RestoredLabelsIndexLabelAadEqual   = "a8"  // perfect-match of Aad
-	RestoredLabelsIndexLabelAadLike    = "a7"  // like-match of Aad
-	RestoredLabelsIndexLabelAadPrefix  = "a5"  // prefix-match of Aad
-	RestoredLabelsIndexLabelAadSuffix  = "a6"  // suffix-match of Aad
-	RestoredLabelsIndexLabelA12BEqual  = "a13" // perfect-match of A12B
-	RestoredLabelsIndexLabelA12BLike   = "a12" // like-match of A12B
-	RestoredLabelsIndexLabelA12BPrefix = "a9"  // prefix-match of A12B
-	RestoredLabelsIndexLabelA12BSuffix = "a11" // suffix-match of A12B
+	RestoredLabelsIndexLabelAEqual     = "a13_2" // perfect-match of A
+	RestoredLabelsIndexLabelALike      = "a12_2" // like-match of A
+	RestoredLabelsIndexLabelAPrefix    = "a10"   // prefix-match of A
+	RestoredLabelsIndexLabelASuffix    = "a11_2" // suffix-match of A
+	RestoredLabelsIndexLabelA1Equal    = "a4"    // perfect-match of A1
+	RestoredLabelsIndexLabelA1Like     = "a3"    // like-match of A1
+	RestoredLabelsIndexLabelA1Prefix   = "a1"    // prefix-match of A1
+	RestoredLabelsIndexLabelA1Suffix   = "a2"    // suffix-match of A1
+	RestoredLabelsIndexLabelAadEqual   = "a8"    // perfect-match of Aad
+	RestoredLabelsIndexLabelAadLike    = "a7"    // like-match of Aad
+	RestoredLabelsIndexLabelAadPrefix  = "a5"    // prefix-match of Aad
+	RestoredLabelsIndexLabelAadSuffix  = "a6"    // suffix-match of Aad
+	RestoredLabelsIndexLabelA12BEqual  = "a13"   // perfect-match of A12B
+	RestoredLabelsIndexLabelA12BLike   = "a12"   // like-match of A12B
+	RestoredLabelsIndexLabelA12BPrefix = "a9"    // prefix-match of A12B
+	RestoredLabelsIndexLabelA12BSuffix = "a11"   // suffix-match of A12B
 )

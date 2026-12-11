@@ -1,6 +1,7 @@
 package generator
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -274,8 +275,8 @@ func (g *modelBuilder) addFields() error {
 		return xerrors.Errorf("failed to parse struct: %w", err)
 	}
 
-	// Labels made from different initials can be the same, such as a13 from A and from A1. The labels
-	// of the restored fields are made again until they differ from every other label.
+	// Labels made from different initials can be the same, such as a13 from A and from A1. A label of
+	// a restored field that is already given gets a suffix, _2, _3 and so on, until it differs.
 	g.usedLabels = make(map[string]bool)
 	for _, fi := range g.param.FieldInfos {
 		for _, idx := range fi.Indexes {
@@ -312,10 +313,12 @@ func (g *modelBuilder) addIndexer(e parsedEntry, tags *structtag.Tags, fieldInfo
 			}
 
 			for _, idx := range fieldInfo.Indexes {
-				for g.usedLabels[idx.Label] {
-					idx.Label = uppercaseExtraction(fieldInfo.Field, g.dupMap)
+				label := idx.Label
+				for n := 2; g.usedLabels[label]; n++ {
+					label = fmt.Sprintf("%s_%d", idx.Label, n)
 				}
-				g.usedLabels[idx.Label] = true
+				idx.Label = label
+				g.usedLabels[label] = true
 			}
 
 			return nil
