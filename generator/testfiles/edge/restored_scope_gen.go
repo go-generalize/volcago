@@ -179,8 +179,9 @@ type RestoredScopeSearchParam struct {
 	A      struct {
 		B *QueryChainer
 	}
-	A_B *QueryChainer
-	C   *QueryChainer
+	A_B  *QueryChainer
+	C    *QueryChainer
+	Note *QueryChainer
 
 	CursorKey   string
 	CursorLimit int
@@ -192,8 +193,9 @@ type RestoredScopeUpdateParam struct {
 	A      struct {
 		B interface{}
 	}
-	A_B interface{}
-	C   interface{}
+	A_B  interface{}
+	C    interface{}
+	Note interface{}
 }
 
 // Search - search documents
@@ -887,6 +889,15 @@ func (repo *restoredScopeRepository) searchByParam(v interface{}, param *Restore
 		if direction := param.C.OrderByDirection; direction > 0 {
 			query = query.OrderBy("c", direction)
 			query = param.C.BuildCursorQuery(query)
+		}
+	}
+	if param.Note != nil {
+		for _, chain := range param.Note.QueryGroup {
+			query = query.Where("note", chain.Operator, chain.Value)
+		}
+		if direction := param.Note.OrderByDirection; direction > 0 {
+			query = query.OrderBy("note", direction)
+			query = param.Note.BuildCursorQuery(query)
 		}
 	}
 

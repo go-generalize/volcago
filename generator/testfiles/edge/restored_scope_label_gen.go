@@ -19,4 +19,8 @@ const (
 	RestoredScopeIndexLabelCLike        = "c3" // like-match of C
 	RestoredScopeIndexLabelCPrefix      = "c1" // prefix-match of C
 	RestoredScopeIndexLabelCSuffix      = "c2" // suffix-match of C
+	RestoredScopeIndexLabelNoteEqual    = "n4" // perfect-match of Note
+	RestoredScopeIndexLabelNoteLike     = "n3" // like-match of Note
+	RestoredScopeIndexLabelNotePrefix   = "n1" // prefix-match of Note
+	RestoredScopeIndexLabelNoteSuffix   = "n2" // suffix-match of Note
 )

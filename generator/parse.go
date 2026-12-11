@@ -74,6 +74,13 @@ func parseStruct(typ, byFieldName *types.Object) *parsedStruct {
 	return ps
 }
 
+// searchParamFields are the fields that SearchParam declares besides those of the struct.
+var searchParamFields = map[string]bool{
+	"IncludeSoftDeleted": true,
+	"CursorKey":          true,
+	"CursorLimit":        true,
+}
+
 // fieldID identifies a field by its Go name and the position of its declaration, which an embedded
 // struct with a JSON name does not have.
 func fieldID(e types.ObjectEntry) string {
@@ -91,7 +98,8 @@ func fieldID(e types.ObjectEntry) string {
 // field and a field with a unique or an indexer tag, which change what the repository writes and
 // searches. Documents saved before have no index entries for a restored field. The others stay lost, so
 // that every struct is generated as before, but for its restored fields.
-func restorable(obj, byFieldName *types.Object) []types.ObjectEntry {
+// At the top level, the names of the fields that SearchParam declares for itself are not restored.
+func restorable(obj, byFieldName *types.Object, top bool) []types.ObjectEntry {
 	if byFieldName == nil {
 		return nil
 	}
@@ -109,7 +117,7 @@ func restorable(obj, byFieldName *types.Object) []types.ObjectEntry {
 	restored := make([]types.ObjectEntry, 0)
 	for k, e := range byFieldName.Entries {
 		if strings.Contains(k, ".") || e.Position == nil || kept[fieldID(e)] || names[e.RawName] > 1 || isNestedStruct(e.Type) ||
-			e.RawName == indexesField {
+			e.RawName == indexesField || top && searchParamFields[e.RawName] {
 			continue
 		}
 
@@ -248,7 +256,7 @@ func (ps *parsedStruct) walk(rawKey, fsKey string, obj, byFieldName *types.Objec
 		return entries[i].FieldIndex < entries[j].FieldIndex
 	})
 
-	restored := restorable(obj, byFieldName)
+	restored := restorable(obj, byFieldName, rawKey == "")
 	isRestored := make(map[string]bool, len(restored))
 	for _, e := range restored {
 		isRestored[fieldID(e)] = true
