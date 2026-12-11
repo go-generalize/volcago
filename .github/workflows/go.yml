@@ -17,6 +17,7 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     strategy:
       fail-fast: false
@@ -91,6 +92,7 @@ jobs:
   golden-macos:
     # The generated samples must not depend on the platform that generates them.
     runs-on: macos-latest
+    timeout-minutes: 30
 
     strategy:
       fail-fast: false
@@ -150,6 +152,7 @@ jobs:
     # The CLI runs on Windows too, where paths and line endings differ. The emulator tests need the
     # Linux job.
     runs-on: windows-latest
+    timeout-minutes: 100
 
     strategy:
       fail-fast: false
@@ -224,6 +227,7 @@ jobs:
     # constraints can select files by Go release, so both supported releases run. The CLI flags are
     # not checked.
     runs-on: ubuntu-latest
+    timeout-minutes: 40
 
     strategy:
       fail-fast: false
