@@ -1,7 +1,7 @@
 github.com/fatih/structtag v1.2.0 h1:/OdNE99OxoI/PqaW/SuSK9uxxT3f/tcSZgon/ssNSx4=
 github.com/fatih/structtag v1.2.0/go.mod h1:mBJUNpUnHmRKrKlQQlmCrh5PuhftFbNv8Ys4/aAZl94=
-github.com/go-generalize/go-easyparser v0.5.0 h1:MyNXGpesbbXMZbITWATrRl/+UU5NwUMOctfx4oYeMWk=
-github.com/go-generalize/go-easyparser v0.5.0/go.mod h1:JY2y+clYM+/gEN3AdoZrHjqk0TvpOrE7KOSK+cwu1VQ=
+github.com/go-generalize/go-easyparser v0.6.0 h1:4JGvDDt8+ACtYYdaRGsQW2hCl/0FsIu7PMAtk515W84=
+github.com/go-generalize/go-easyparser v0.6.0/go.mod h1:JY2y+clYM+/gEN3AdoZrHjqk0TvpOrE7KOSK+cwu1VQ=
 github.com/go-utils/cont v0.1.2 h1:ynFzZJ7rZVySN9P4IGBOjmLt7knlUcdDLY9Q9Dl3nzg=
 github.com/go-utils/cont v0.1.2/go.mod h1:zXQ9kh3mb8Bydc0Ce+12tHwn/cb/+zL8twUeOs4E+eA=
 github.com/go-utils/gopackages v0.1.0 h1:zXn3KS4HzPGjpUcMZd2LzZ2wQ8K6haxGEebxCyxVloA=

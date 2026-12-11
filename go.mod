@@ -4,7 +4,7 @@ go 1.26.0
 
 require (
 	github.com/fatih/structtag v1.2.0
-	github.com/go-generalize/go-easyparser v0.5.0
+	github.com/go-generalize/go-easyparser v0.6.0
 	github.com/go-utils/cont v0.1.2
 	github.com/go-utils/gopackages v0.1.0
 	github.com/go-utils/plural v0.0.1
