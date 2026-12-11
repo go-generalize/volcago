@@ -2183,3 +2183,33 @@ func (m *recordConflicts) WrapError(_ context.Context, err error, uniques []*mod
 	}
 	return err
 }
+
+// TestJSONIgnoredFields checks that every field tagged json:"-" can be updated, not only the last.
+func TestJSONIgnoredFields(t *testing.T) {
+	client := initFirestoreClient(t)
+	repo := model.NewJSONIgnoredRepository(client)
+	ctx := context.Background()
+
+	id, err := repo.Insert(ctx, &model.JSONIgnored{First: "first", Second: "second"})
+	if err != nil {
+		t.Fatalf("%+v", err)
+	}
+	defer func() {
+		if err := repo.DeleteByID(ctx, id); err != nil {
+			t.Fatalf("%+v", err)
+		}
+	}()
+
+	if err := repo.StrictUpdate(ctx, id, &model.JSONIgnoredUpdateParam{First: "first2", Second: "second2"}); err != nil {
+		t.Fatalf("%+v", err)
+	}
+
+	got, err := repo.Get(ctx, id)
+	if err != nil {
+		t.Fatalf("%+v", err)
+	}
+
+	if got.First != "first2" || got.Second != "second2" {
+		t.Fatalf("unexpected fields: First=%q Second=%q (expected: first2, second2)", got.First, got.Second)
+	}
+}
