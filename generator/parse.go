@@ -26,6 +26,8 @@ type parsedStruct struct {
 	topLevel map[string]types.ObjectEntry
 	// useLo tells whether a nested struct is held by a pointer.
 	useLo bool
+	// leftOut holds the Go paths of the restored fields that parseFields leaves out.
+	leftOut map[string]bool
 
 	typ *types.Object
 	// byFieldName is typ keyed by Go field name, nil when it is not known.
@@ -434,8 +436,51 @@ func nestedObject(t types.Type) *types.Object {
 // parseFields walks the struct and the structs nested in it, and calls visit with each field that is
 // not a nested struct, in order. It stops at the first error of visit and returns it, wrapped with
 // the names of the fields that hold the nested structs around the field.
+//
+// A restored field is left out when another field, restored or not, has its Go path, or a field
+// below it: two nested structs of different types with the same path share their fields in the
+// generated params.
 func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
+	// The first walk only collects the paths. It goes on past the fields that visit would stop at, up
+	// to one that cannot be walked, which the second walk then stops before or panics at as well.
+	kept := map[string]bool{}
+	restored := map[string]int{}
+	func() {
+		defer func() { _ = recover() }()
+		_ = ps.walk("", "", ps.typ, ps.byFieldName, ps.goStruct, []string{}, collect(kept, restored))
+	}()
+
+	ps.leftOut = map[string]bool{}
+	for k, n := range restored {
+		if n > 1 || kept[k] {
+			ps.leftOut[k] = true
+		}
+	}
+
 	return ps.walk("", "", ps.typ, ps.byFieldName, ps.goStruct, []string{}, visit)
+}
+
+// collect returns a visit that adds the Go path of each restored field to restored, and the Go
+// paths of each other field and of the nested structs around it to kept.
+func collect(kept map[string]bool, restored map[string]int) func(parsedEntry) error {
+	return func(e parsedEntry) error {
+		if e.kind != leafEntry {
+			return nil
+		}
+		if e.restored {
+			restored[e.rawKey]++
+			return nil
+		}
+		for k := e.rawKey; k != ""; {
+			kept[k] = true
+			i := strings.LastIndex(k, ".")
+			if i < 0 {
+				break
+			}
+			k = k[:i]
+		}
+		return nil
+	}
 }
 
 // byFieldName is obj keyed by Go field name and goStruct is its struct in go/types, each nil when it
@@ -462,6 +507,9 @@ func (ps *parsedStruct) walk(rawKey, fsKey string, obj, byFieldName *types.Objec
 		pos := e.Position.String()
 
 		fieldRawKey := strings.Join(sliceutil.RemoveEmpty([]string{rawKey, e.RawName}), ".")
+		if isRestored[fieldID(e)] && ps.leftOut[fieldRawKey] {
+			continue
+		}
 
 		tags, err := structtag.Parse(e.RawTag)
 		if err != nil {
