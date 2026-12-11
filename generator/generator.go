@@ -13,9 +13,9 @@ import (
 type Generator struct {
 	dir   string
 	types map[string]types.Type
-	// byFieldName holds the types keyed by Go field name. types, keyed by JSON name, lose the fields
-	// that share a JSON name; the plain ones among them are restored from byFieldName.
-	byFieldName map[string]types.Type
+	// psr parses the types keyed by Go field name for each struct to generate. types, keyed by JSON
+	// name, lose the fields that share a JSON name; the plain ones among them are restored from those.
+	psr *easyparser.Parser
 
 	AppVersion string
 }
@@ -44,18 +44,33 @@ func NewGenerator(dir string) (*Generator, error) {
 	}
 
 	psr.KeyByFieldName = true
-	byFieldName, err := psr.Parse()
-	if err != nil {
-		return nil, xerrors.Errorf("failed to parse: %w", err)
-	}
 
 	return &Generator{
-		dir:         dir,
-		types:       types,
-		byFieldName: byFieldName,
+		dir:   dir,
+		types: types,
+		psr:   psr,
 
 		AppVersion: "devel",
 	}, nil
+}
+
+// parseByFieldName returns the struct name keyed by Go field name, or nil when it cannot be parsed,
+// which restores nothing. The parse starts from the struct, so that every struct embedded in it is
+// complete when its fields are promoted: a struct that is being parsed has no fields yet, and one
+// that refers back to the struct it is embedded in would otherwise be parsed first at random.
+func (g *Generator) parseByFieldName(name, structName string) *types.Object {
+	g.psr.Filter = func(fo *easyparser.FilterOpt) bool {
+		return fo.BasePackage && (fo.Dependency || fo.Name == structName)
+	}
+
+	parsed, err := g.psr.Parse()
+	if err != nil {
+		return nil
+	}
+
+	obj, _ := parsed[name].(*types.Object)
+
+	return obj
 }
 
 // GenerateOption is a parameter to generate repository
@@ -115,8 +130,7 @@ func (g *Generator) prepare(structName string, opt GenerateOption) (*renderer, e
 		return nil, xerrors.Errorf("struct not found: %s", structName)
 	}
 
-	byFieldName, _ := g.byFieldName[typ.Name].(*types.Object)
-	parsed := parseStruct(typ, byFieldName)
+	parsed := parseStruct(typ, g.parseByFieldName(typ.Name, structName))
 
 	gen, err := newModelBuilder(parsed, g.dir, structName, g.AppVersion, opt)
 
