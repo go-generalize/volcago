@@ -213,8 +213,8 @@ func goTypeName(t gotypes.Type, pkg *gotypes.Package) string {
 }
 
 // nestedGoStruct returns the struct in go/types of the field name of st or of a struct embedded in
-// it, whose struct has the name typeName in goTypeName, or nil when there is not exactly one such
-// field.
+// it that holds a struct with the name typeName in goTypeName, or nil when there is not exactly one
+// such field.
 func nestedGoStruct(st *gotypes.Struct, pkg *gotypes.Package, name, typeName string) *gotypes.Struct {
 	if st == nil {
 		return nil
@@ -231,7 +231,7 @@ func nestedGoStruct(st *gotypes.Struct, pkg *gotypes.Package, name, typeName str
 
 		for i := 0; i < st.NumFields(); i++ {
 			f := st.Field(i)
-			if f.Name() == name && goTypeName(f.Type(), pkg) == typeName {
+			if f.Name() == name && goStructOf(f.Type()) != nil && goTypeName(f.Type(), pkg) == typeName {
 				found = append(found, f)
 			}
 			if s := goStructOf(f.Type()); f.Embedded() && s != nil {
