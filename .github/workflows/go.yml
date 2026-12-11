@@ -216,9 +216,11 @@ jobs:
         env:
           # scripts/api_compat.sh asks the GitHub API which tags have a release.
           GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          API_COMPAT_ROOT=0 GOARCH=amd64 scripts/api_compat.sh
-          API_COMPAT_ROOT=0 GOARCH=386 scripts/api_compat.sh
+        # Once, with stable Go for amd64: the api-compat-release check runs the CLIs of every Windows
+        # architecture of the release on master, on a pull request that changes the release files and
+        # before a release, and the Go workflow tests oldstable elsewhere.
+        if: matrix.go == 'stable'
+        run: API_COMPAT_ROOT=0 GOARCH=amd64 scripts/api_compat.sh
 
   api-compat:
     # The Go API of the root module (generator, pkg) and the generated API must stay compatible
@@ -289,6 +291,45 @@ jobs:
           # The generators again for 386; the root module was compared for every platform above.
           API_COMPAT_ROOT=0 GOARCH=386 scripts/api_compat.sh
 
+  release-files:
+    # Whether the change touches what the release check depends on. A release and its tag are checked
+    # on every platform anyway: the release workflow runs the check, and so does a maintainer before
+    # pushing the tag.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          # The commits of the pull request, not the merge commit that the checkout makes: a merge
+          # with a later master can carry an edit to a release file over to another path.
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          changed=true
+          if [ -n "$BASE" ]; then
+            # Each path raw (-z: git quotes a path with control characters otherwise), one per line: a
+            # newline in a path can only add a match. When the paths cannot be read, the check runs.
+            if git diff --no-renames --ignore-submodules=none --name-only -z "$BASE"..."$HEAD_SHA" >"$RUNNER_TEMP/paths"; then
+              if ! tr '\0' '\n' <"$RUNNER_TEMP/paths" |
+                grep -qE '^(\.github/workflows/|scripts/|Makefile$|cmd/volcago/\.goreleaser\.yml$)|(^|/)go\.(mod|sum)$'; then
+                changed=false
+              fi
+            else
+              echo "::warning::The changed paths could not be read; the release check runs"
+            fi
+          fi
+          echo "changed=$changed" >>"$GITHUB_OUTPUT"
+
   api-compat-release:
-    # The check that a release runs, on every platform of the release, so that it works when needed.
+    # The check that a release runs, on every platform of the release, so that it works when needed:
+    # on master, and on a pull request that changes the files it depends on.
+    needs: release-files
+    # Left out only when release-files found no release file: a failure of that job keeps the check.
+    if: ${{ !cancelled() && needs.release-files.outputs.changed != 'false' }}
     uses: ./.github/workflows/api-compat-release.yml
