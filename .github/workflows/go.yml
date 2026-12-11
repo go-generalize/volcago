@@ -307,11 +307,15 @@ jobs:
       - id: diff
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+          # The commits of the pull request, not the merge commit that the checkout makes: a merge
+          # with a later master can carry an edit to a release file over to another path.
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           changed=true
           if [ -n "$BASE" ]; then
-            # The paths unquoted; read in full, so that a failure of git diff stops the job.
-            files="$(git -c core.quotePath=false diff --no-renames --name-only "$BASE"...HEAD)"
+            # Each path raw, one per line (-z: git quotes a path with control characters otherwise); a
+            # newline in a path can only add a match. A failure of git diff stops the job (pipefail).
+            files="$(git diff --no-renames --name-only -z "$BASE"..."$HEAD_SHA" | tr '\0' '\n')"
             if ! grep -qE '^(\.github/workflows/|scripts/|Makefile$|cmd/volcago/\.goreleaser\.yml$)|(^|/)go\.(mod|sum)$' <<<"$files"; then
               changed=false
             fi
