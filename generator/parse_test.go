@@ -1,0 +1,27 @@
+package generator
+
+import (
+	"go/token"
+	"testing"
+
+	"github.com/go-generalize/go-easyparser/types"
+)
+
+// TestRestorableKeptName pins that a lost field is not restored when a kept field has its Go name.
+// The parse keyed by Go field name can miss the kept one: a struct that refers back to the model
+// has no fields yet while the reference is parsed, and which of them is parsed first varies.
+func TestRestorableKeptName(t *testing.T) {
+	promoted := &token.Position{Filename: "b.go", Line: 2, Column: 2}
+	direct := &token.Position{Filename: "restored.go", Line: 5, Column: 2}
+
+	obj := &types.Object{Entries: map[string]types.ObjectEntry{
+		"R": {RawName: "R", Type: &types.String{}, Position: promoted},
+	}}
+	byFieldName := &types.Object{Entries: map[string]types.ObjectEntry{
+		"R": {RawName: "R", RawTag: `json:"Winner"`, Type: &types.String{}, Position: direct, FieldIndex: 1},
+	}}
+
+	if got := restorable(obj, byFieldName, true); len(got) != 0 {
+		t.Errorf("restorable() = %v, want none", got)
+	}
+}

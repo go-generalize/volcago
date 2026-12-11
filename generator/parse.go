@@ -103,9 +103,13 @@ func restorable(obj, byFieldName *types.Object, top bool) []types.ObjectEntry {
 		return nil
 	}
 
+	// keptNames covers a field promoted from a struct that byFieldName, parsed on its own, may not have
+	// had the fields of yet, while a recursive reference to it was being parsed.
 	kept := make(map[string]bool, len(obj.Entries))
+	keptNames := make(map[string]bool, len(obj.Entries))
 	for _, e := range obj.Entries {
 		kept[fieldID(e)] = true
+		keptNames[e.RawName] = true
 	}
 
 	names := make(map[string]int, len(byFieldName.Entries))
@@ -115,7 +119,7 @@ func restorable(obj, byFieldName *types.Object, top bool) []types.ObjectEntry {
 
 	restored := make([]types.ObjectEntry, 0)
 	for k, e := range byFieldName.Entries {
-		if strings.Contains(k, ".") || e.Position == nil || kept[fieldID(e)] || names[e.RawName] > 1 || isNestedStruct(e.Type) ||
+		if strings.Contains(k, ".") || e.Position == nil || kept[fieldID(e)] || keptNames[e.RawName] || names[e.RawName] > 1 || isNestedStruct(e.Type) ||
 			e.RawName == indexesField || top && searchParamFields[e.RawName] {
 			continue
 		}
