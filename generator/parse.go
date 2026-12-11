@@ -105,9 +105,10 @@ func fieldID(e types.ObjectEntry) string {
 // that every struct is generated as before, but for its restored fields.
 // At the top level, the names of the fields that SearchParam declares for itself are not restored.
 // The Go names are counted in goStruct, the struct in go/types, as go-easyparser promotes nothing
-// from a struct that it is still parsing.
+// from a struct that it is still parsing, and nothing is restored in a struct with an embedding
+// cycle, whose fields depend on the order in which go-easyparser meets the types.
 func restorable(obj, byFieldName *types.Object, goStruct *gotypes.Struct, top bool) []types.ObjectEntry {
-	if byFieldName == nil || goStruct == nil {
+	if byFieldName == nil || goStruct == nil || embeddingCycle(goStruct) {
 		return nil
 	}
 
@@ -155,6 +156,74 @@ func restorable(obj, byFieldName *types.Object, goStruct *gotypes.Struct, top bo
 	})
 
 	return restored
+}
+
+// embeddingCycle tells whether a struct embedded in st, or in the structs embedded in it, refers back
+// to the struct that embeds it. go-easyparser promotes nothing from a struct that it is still
+// parsing, so the fields of such a struct depend on the order in which go-easyparser meets the types.
+func embeddingCycle(st *gotypes.Struct) bool {
+	type edge struct{ from, to *gotypes.Struct }
+	var edges []edge
+	members := map[*gotypes.Struct]bool{}
+	var collect func(s *gotypes.Struct)
+	collect = func(s *gotypes.Struct) {
+		if members[s] {
+			return
+		}
+		members[s] = true
+
+		for i := 0; i < s.NumFields(); i++ {
+			f := s.Field(i)
+			if es := goStructOf(f.Type()); f.Embedded() && es != nil {
+				edges = append(edges, edge{from: s, to: es})
+				collect(es)
+			}
+		}
+	}
+	collect(st)
+
+	for _, e := range edges {
+		seen := map[gotypes.Type]bool{}
+		var reaches func(t gotypes.Type) bool
+		reaches = func(t gotypes.Type) bool {
+			t = gotypes.Unalias(t)
+			if seen[t] {
+				return false
+			}
+			seen[t] = true
+
+			switch u := t.(type) {
+			case *gotypes.Named:
+				return reaches(u.Underlying())
+			case *gotypes.Struct:
+				if u == e.from {
+					return true
+				}
+				for i := 0; i < u.NumFields(); i++ {
+					if reaches(u.Field(i).Type()) {
+						return true
+					}
+				}
+			case *gotypes.Pointer:
+				return reaches(u.Elem())
+			case *gotypes.Slice:
+				return reaches(u.Elem())
+			case *gotypes.Array:
+				return reaches(u.Elem())
+			case *gotypes.Map:
+				return reaches(u.Key()) || reaches(u.Elem())
+			case *gotypes.Chan:
+				return reaches(u.Elem())
+			}
+
+			return false
+		}
+		if reaches(e.to) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // countGoNames counts the names of the fields of st and of the structs embedded in it, whatever their
