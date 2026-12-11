@@ -29,8 +29,9 @@ type modelBuilder struct {
 	// restored number the index labels of the restored fields, after those of the other fields, so
 	// that the others keep the labels their documents are stored with.
 	restored []func() error
-	// usedLabels are the index labels given, for the restored fields to avoid.
-	usedLabels map[string]bool
+	// usedLabels and usedConstNames are the index labels and the names of their constants given,
+	// for the restored fields to avoid.
+	usedLabels, usedConstNames map[string]bool
 }
 
 // newModelBuilder starts the template parameters of the struct in the package in modelDir.
@@ -277,10 +278,14 @@ func (g *modelBuilder) addFields() error {
 
 	// Labels made from different initials can be the same, such as a13 from A and from A1. A label of
 	// a restored field that is already given gets a suffix, _2, _3 and so on, until it differs.
+	// The names of their constants are made from the raw keys, with dots replaced by underscores,
+	// so A_B and A.B have the same; a taken name gets a number before its pattern.
 	g.usedLabels = make(map[string]bool)
+	g.usedConstNames = make(map[string]bool)
 	for _, fi := range g.param.FieldInfos {
 		for _, idx := range fi.Indexes {
 			g.usedLabels[idx.Label] = true
+			g.usedConstNames[idx.ConstName] = true
 		}
 	}
 
@@ -293,6 +298,18 @@ func (g *modelBuilder) addFields() error {
 	g.param.UseLo = g.parsed.useLo
 
 	return nil
+}
+
+// numberConstName puts n before the pattern that ends the name of a label constant, such as Equal,
+// which the templates read.
+func numberConstName(name string, n int) string {
+	for _, p := range []string{"Prefix", "Suffix", "Like", "Equal"} {
+		if base, ok := strings.CutSuffix(name, p); ok {
+			return fmt.Sprintf("%s_%d%s", base, n, p)
+		}
+	}
+
+	return fmt.Sprintf("%s_%d", name, n)
 }
 
 // addIndexer numbers the index labels of the field, or, when it is restored, has them numbered after
@@ -319,6 +336,13 @@ func (g *modelBuilder) addIndexer(e parsedEntry, tags *structtag.Tags, fieldInfo
 				}
 				idx.Label = label
 				g.usedLabels[label] = true
+
+				name := idx.ConstName
+				for n := 2; g.usedConstNames[name]; n++ {
+					name = numberConstName(idx.ConstName, n)
+				}
+				idx.ConstName = name
+				g.usedConstNames[name] = true
 			}
 
 			return nil
