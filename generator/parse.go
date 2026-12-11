@@ -108,21 +108,28 @@ func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
 func (ps *parsedStruct) walk(rawKey, fsKey string, obj *types.Object, nullableFields []string, visit func(parsedEntry) error) error {
 	// A field promoted from an embedded struct is keyed by its path, such as Meta.ID. The generated
 	// code names the fields by their Go names, and updates them by name at run time, so two fields
-	// of the same name cannot be generated.
+	// of the same name cannot be generated, unless both are ignored with firestore:"-".
 	keys := make([]string, 0, len(obj.Entries))
 	for k := range obj.Entries {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 
-	byName := make(map[string]string, len(keys))
+	type named struct {
+		key     string
+		ignored bool
+	}
+	byName := make(map[string]named, len(keys))
 	entries := make([]types.ObjectEntry, 0, len(keys))
 	for _, k := range keys {
 		e := obj.Entries[k]
-		if other, ok := byName[e.RawName]; ok {
-			return xerrors.Errorf("fields with the same name cannot be used: %s and %s", other, k)
+		tags, err := structtag.Parse(e.RawTag)
+		ignored := err == nil && isIgnoredField(tags)
+		if other, ok := byName[e.RawName]; ok && (!ignored || !other.ignored) {
+			return xerrors.Errorf("fields with the same name cannot be used: %s and %s", other.key, k)
+		} else if !ok || !ignored {
+			byName[e.RawName] = named{key: k, ignored: ignored}
 		}
-		byName[e.RawName] = k
 		entries = append(entries, e)
 	}
 

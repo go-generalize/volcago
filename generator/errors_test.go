@@ -13,6 +13,7 @@ func TestErrors(t *testing.T) {
 	const (
 		key       = "ID string `firestore:\"-\" firestore_key:\"\"`"
 		uniqueErr = "The only field type that uses the `unique` tag is a string"
+		nameErr   = "fields with the same name cannot be used: Base.Name and Name"
 	)
 
 	tests := []struct {
@@ -102,7 +103,13 @@ func TestErrors(t *testing.T) {
 			name:   "field of the same name as a promoted field",
 			fields: key + "\n\tBase\n\tName string `firestore:\"name\"`",
 			decls:  "type Base struct {\n\tName string `firestore:\"legacy_name\"`\n}",
-			want:   "fields with the same name cannot be used: Base.Name and Name",
+			want:   nameErr,
+		},
+		{
+			name:   "ignored field of the same name as a field",
+			fields: key + "\n\tBase\n\tName string",
+			decls:  "type Base struct {\n\tName string `firestore:\"-\"`\n}",
+			want:   nameErr,
 		},
 		{
 			name:   "promoted fields of the same name",

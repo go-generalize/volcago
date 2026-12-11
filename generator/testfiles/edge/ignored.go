@@ -3,7 +3,7 @@ package edge
 //go:generate volcago Ignored
 
 // Ignored has fields with firestore:"-", which the generator leaves out, two with json:"-" only and
-// one with the JSON name of Name, which it keeps.
+// one with the JSON name of Name, which it keeps, and two ignored fields of the same name.
 type Ignored struct {
 	ID        string        `firestore:"-" firestore_key:""`
 	Name      string        `firestore:"name"`
@@ -13,6 +13,19 @@ type Ignored struct {
 	JSONOnly2 string        `json:"-"`
 	NameJSON  string        `json:"Name"`
 	Nested    IgnoredNested `firestore:"nested"`
+	IgnoredScratchA
+	IgnoredScratchB
+}
+
+// IgnoredScratchA and IgnoredScratchB are embedded in Ignored. Their fields share a name, but both
+// are ignored.
+type IgnoredScratchA struct {
+	Scratch string `firestore:"-"`
+}
+
+// IgnoredScratchB is embedded in Ignored.
+type IgnoredScratchB struct {
+	Scratch string `firestore:"-"`
 }
 
 // IgnoredNested has an ignored field too.
