@@ -9,6 +9,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1918,6 +1919,39 @@ func TestInsertMultiWithTxMirrorToOtherDatabase(t *testing.T) {
 	}
 }
 
+func TestInsertMultiWithTxParallelMiddleware(t *testing.T) {
+	// The middleware inserts copies of the account in two transactions of their own at once, with the context it
+	// gets: the bulk inserts in them do not share the reservations of the outer call.
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	other, err := firestore.NewClientWithDatabase(ctx, os.Getenv("FIRESTORE_PROJECT_ID"), "other")
+	if err != nil {
+		t.Fatalf("failed to initialize firestore client: %+v", err)
+	}
+	defer other.Close()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	repo := model.NewAccountRepository(client, &mirrorAccountInParallel{client: other})
+	var ids []string
+	err = client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+		var err error
+		ids, err = repo.InsertMultiWithTx(ctx, tx, []*model.Account{
+			{Email: "parallel first " + suffix},
+			{Email: "parallel second " + suffix},
+		})
+		return err
+	})
+	if err != nil {
+		t.Fatalf("want the accounts inserted, got %+v", err)
+	}
+	if err := model.NewAccountRepository(client).DeleteMultiByIDs(ctx, ids); err != nil {
+		t.Errorf("failed to delete: %+v", err)
+	}
+}
+
 func TestInsertMultiWithTxNested(t *testing.T) {
 	// The middleware of the first lock inserts a lock in the same transaction with the value of the second: the
 	// second gets ErrUniqueConstraint, as the value is taken in the transaction.
@@ -2080,6 +2114,47 @@ func (m *mirrorAccount) BeforeDelete(context.Context, *model.Account, ...model.D
 }
 
 func (m *mirrorAccount) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+// mirrorAccountInParallel is a middleware of Account that inserts two copies of the account with the client, in
+// two transactions at once.
+type mirrorAccountInParallel struct {
+	client *firestore.Client
+}
+
+func (m *mirrorAccountInParallel) BeforeInsert(ctx context.Context, subject *model.Account) (bool, error) {
+	repo := model.NewAccountRepository(m.client)
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	for i := range errs {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			errs[i] = m.client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+				_, err := repo.InsertMultiWithTx(ctx, tx, []*model.Account{{Email: fmt.Sprint(subject.Email, " copy ", i)}})
+				return err
+			})
+		}(i)
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return true, err
+		}
+	}
+	return true, nil
+}
+
+func (m *mirrorAccountInParallel) BeforeUpdate(context.Context, *model.Account, *model.Account) (bool, error) {
+	return true, nil
+}
+
+func (m *mirrorAccountInParallel) BeforeDelete(context.Context, *model.Account, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *mirrorAccountInParallel) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
 	return true, nil
 }
 
