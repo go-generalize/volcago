@@ -217,7 +217,8 @@ jobs:
           # scripts/api_compat.sh asks the GitHub API which tags have a release.
           GITHUB_TOKEN: ${{ github.token }}
         # Once, with stable Go for amd64: the api-compat-release check runs the CLIs of every Windows
-        # architecture of the release, and the Go workflow tests oldstable elsewhere.
+        # architecture of the release on master, on a pull request that changes the release files and
+        # before a release, and the Go workflow tests oldstable elsewhere.
         if: matrix.go == 'stable'
         run: API_COMPAT_ROOT=0 GOARCH=amd64 scripts/api_compat.sh
 
@@ -310,8 +311,8 @@ jobs:
           changed=true
           if [ -n "$BASE" ]; then
             # The paths unquoted; read in full, so that a failure of git diff stops the job.
-            files="$(git -c core.quotePath=false diff --name-only "$BASE"...HEAD)"
-            if ! grep -qE '^(\.github/workflows/|scripts/|Makefile$|cmd/volcago/\.goreleaser\.yml$|go\.(mod|sum)$)' <<<"$files"; then
+            files="$(git -c core.quotePath=false diff --no-renames --name-only "$BASE"...HEAD)"
+            if ! grep -qE '^(\.github/workflows/|scripts/|Makefile$|cmd/volcago/\.goreleaser\.yml$)|(^|/)go\.(mod|sum)$' <<<"$files"; then
               changed=false
             fi
           fi
