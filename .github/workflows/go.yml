@@ -313,11 +313,15 @@ jobs:
         run: |
           changed=true
           if [ -n "$BASE" ]; then
-            # Each path raw, one per line (-z: git quotes a path with control characters otherwise); a
-            # newline in a path can only add a match. A failure of git diff stops the job (pipefail).
-            files="$(git diff --no-renames --name-only -z "$BASE"..."$HEAD_SHA" | tr '\0' '\n')"
-            if ! grep -qE '^(\.github/workflows/|scripts/|Makefile$|cmd/volcago/\.goreleaser\.yml$)|(^|/)go\.(mod|sum)$' <<<"$files"; then
-              changed=false
+            # Each path raw (-z: git quotes a path with control characters otherwise), one per line: a
+            # newline in a path can only add a match. When the paths cannot be read, the check runs.
+            if git diff --no-renames --name-only -z "$BASE"..."$HEAD_SHA" >"$RUNNER_TEMP/paths"; then
+              if ! tr '\0' '\n' <"$RUNNER_TEMP/paths" |
+                grep -qE '^(\.github/workflows/|scripts/|Makefile$|cmd/volcago/\.goreleaser\.yml$)|(^|/)go\.(mod|sum)$'; then
+                changed=false
+              fi
+            else
+              echo "::warning::The changed paths could not be read; the release check runs"
             fi
           fi
           echo "changed=$changed" >>"$GITHUB_OUTPUT"
