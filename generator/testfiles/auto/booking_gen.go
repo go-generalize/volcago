@@ -80,6 +80,8 @@ type BookingRepositoryMiddleware interface {
 //     batches that were already committed are not passed to the middleware.
 //   - AfterDelete is called for each deleted subject, also by DeleteByReservation and DeleteMultiByReservations.
 //     Those two then call AfterDeleteByReservation once with the keys.
+//   - The subjects are passed as they are after the write, without a copy. When a before middleware changes memory that
+//     the subjects share, such as a slice, the after middleware are not guaranteed to see what was stored.
 type BookingRepositoryAfterMiddleware interface {
 	AfterInsert(ctx context.Context, subject *Booking) error
 	AfterUpdate(ctx context.Context, old, subject *Booking) error
@@ -223,6 +225,12 @@ func (repo *bookingRepository) afterDelete(ctx context.Context, subject *Booking
 	}
 
 	return nil
+}
+
+// afterDeleteOneByReservation is afterDeleteByReservation for a key. The caller does not need the name of the type, which a
+// parameter of the same name, such as a key named String, hides.
+func (repo *bookingRepository) afterDeleteOneByReservation(ctx context.Context, key string, opts ...DeleteOption) error {
+	return repo.afterDeleteByReservation(ctx, []string{key}, opts...)
 }
 
 func (repo *bookingRepository) afterDeleteByReservation(ctx context.Context, reservations []string, opts ...DeleteOption) error {
@@ -379,7 +387,8 @@ func (repo *bookingRepository) DeleteByReservation(ctx context.Context, reservat
 		return err
 	}
 
-	if err := repo.afterDeleteByReservation(ctx, []string{reservation}, opts...); err != nil {
+	// The key of the subject is the document deleted: the before middleware can have changed it.
+	if err := repo.afterDeleteOneByReservation(ctx, subject.Reservation, opts...); err != nil {
 		return xerrors.Errorf("after delete by reservation error: %w", err)
 	}
 

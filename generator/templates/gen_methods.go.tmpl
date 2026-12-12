@@ -169,7 +169,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteByFunc" . }} {
 		if err := repo.afterDelete(ctx, subject, opts...); err != nil {
 			return xerrors.Errorf("after delete error: %w", err)
 		}
-		if err := repo.afterDeleteBy{{ .KeyFieldName }}(ctx, []{{ .KeyFieldType }}{ {{ .KeyValueName }} }, opts...); err != nil {
+		if err := repo.afterDeleteOneBy{{ .KeyFieldName }}(ctx, subject.{{ .KeyFieldName }}, opts...); err != nil {
 			return xerrors.Errorf("after delete by {{ .KeyValueName }} error: %w", err)
 		}
 		return nil
@@ -179,7 +179,8 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteByFunc" . }} {
 		return err
 	}
 
-	if err := repo.afterDeleteBy{{ .KeyFieldName }}(ctx, []{{ .KeyFieldType }}{ {{ .KeyValueName }} }, opts...); err != nil {
+	// The key of the subject is the document deleted: the before middleware can have changed it.
+	if err := repo.afterDeleteOneBy{{ .KeyFieldName }}(ctx, subject.{{ .KeyFieldName }}, opts...); err != nil {
 		return xerrors.Errorf("after delete by {{ .KeyValueName }} error: %w", err)
 	}
 

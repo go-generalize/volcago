@@ -83,6 +83,8 @@ type TaskRepositoryMiddleware interface {
 //     batches that were already committed are not passed to the middleware.
 //   - AfterDelete is called for each deleted subject, also by DeleteByIdentity and DeleteMultiByIdentities.
 //     Those two then call AfterDeleteByIdentity once with the keys.
+//   - The subjects are passed as they are after the write, without a copy. When a before middleware changes memory that
+//     the subjects share, such as a slice, the after middleware are not guaranteed to see what was stored.
 type TaskRepositoryAfterMiddleware interface {
 	AfterInsert(ctx context.Context, subject *Task) error
 	AfterUpdate(ctx context.Context, old, subject *Task) error
@@ -226,6 +228,12 @@ func (repo *taskRepository) afterDelete(ctx context.Context, subject *Task, opts
 	}
 
 	return nil
+}
+
+// afterDeleteOneByIdentity is afterDeleteByIdentity for a key. The caller does not need the name of the type, which a
+// parameter of the same name, such as a key named String, hides.
+func (repo *taskRepository) afterDeleteOneByIdentity(ctx context.Context, key string, opts ...DeleteOption) error {
+	return repo.afterDeleteByIdentity(ctx, []string{key}, opts...)
 }
 
 func (repo *taskRepository) afterDeleteByIdentity(ctx context.Context, identities []string, opts ...DeleteOption) error {
@@ -405,7 +413,8 @@ func (repo *taskRepository) DeleteByIdentity(ctx context.Context, identity strin
 		return err
 	}
 
-	if err := repo.afterDeleteByIdentity(ctx, []string{identity}, opts...); err != nil {
+	// The key of the subject is the document deleted: the before middleware can have changed it.
+	if err := repo.afterDeleteOneByIdentity(ctx, subject.Identity, opts...); err != nil {
 		return xerrors.Errorf("after delete by identity error: %w", err)
 	}
 

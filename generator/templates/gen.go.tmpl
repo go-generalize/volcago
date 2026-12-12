@@ -109,6 +109,8 @@ type {{ $middlewareName }} interface {
 //     batches that were already committed are not passed to the middleware.
 //   - AfterDelete is called for each deleted subject, also by DeleteBy{{ .KeyFieldName }} and DeleteMultiBy{{ PluralForm .KeyFieldName }}.
 //     Those two then call AfterDeleteBy{{ .KeyFieldName }} once with the keys.
+//   - The subjects are passed as they are after the write, without a copy. When a before middleware changes memory that
+//     the subjects share, such as a slice, the after middleware are not guaranteed to see what was stored.
 type {{ $afterMiddlewareName }} interface {
 	AfterInsert(ctx context.Context, subject *{{ .StructNameRef }}) error
 	AfterUpdate(ctx context.Context, old, subject *{{ .StructNameRef }}) error
@@ -304,6 +306,12 @@ func (repo *{{ .RepositoryStructName }}) afterDelete(ctx context.Context, subjec
 	}
 
 	return nil
+}
+
+// afterDeleteOneBy{{ .KeyFieldName }} is afterDeleteBy{{ .KeyFieldName }} for a key. The caller does not need the name of the type, which a
+// parameter of the same name, such as a key named String, hides.
+func (repo *{{ .RepositoryStructName }}) afterDeleteOneBy{{ .KeyFieldName }}(ctx context.Context, key {{ .KeyFieldType }}, opts ...DeleteOption) error {
+	return repo.afterDeleteBy{{ .KeyFieldName }}(ctx, []{{ .KeyFieldType }}{key}, opts...)
 }
 
 func (repo *{{ .RepositoryStructName }}) afterDeleteBy{{ .KeyFieldName }}(ctx context.Context, {{ PluralForm .KeyValueName }} []{{ .KeyFieldType }}, opts ...DeleteOption) error {

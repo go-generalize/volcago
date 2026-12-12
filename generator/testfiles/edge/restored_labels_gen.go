@@ -81,6 +81,8 @@ type RestoredLabelsRepositoryMiddleware interface {
 //     batches that were already committed are not passed to the middleware.
 //   - AfterDelete is called for each deleted subject, also by DeleteByID and DeleteMultiByIDs.
 //     Those two then call AfterDeleteByID once with the keys.
+//   - The subjects are passed as they are after the write, without a copy. When a before middleware changes memory that
+//     the subjects share, such as a slice, the after middleware are not guaranteed to see what was stored.
 type RestoredLabelsRepositoryAfterMiddleware interface {
 	AfterInsert(ctx context.Context, subject *RestoredLabels) error
 	AfterUpdate(ctx context.Context, old, subject *RestoredLabels) error
@@ -224,6 +226,12 @@ func (repo *restoredLabelsRepository) afterDelete(ctx context.Context, subject *
 	}
 
 	return nil
+}
+
+// afterDeleteOneByID is afterDeleteByID for a key. The caller does not need the name of the type, which a
+// parameter of the same name, such as a key named String, hides.
+func (repo *restoredLabelsRepository) afterDeleteOneByID(ctx context.Context, key string, opts ...DeleteOption) error {
+	return repo.afterDeleteByID(ctx, []string{key}, opts...)
 }
 
 func (repo *restoredLabelsRepository) afterDeleteByID(ctx context.Context, ids []string, opts ...DeleteOption) error {
@@ -414,7 +422,8 @@ func (repo *restoredLabelsRepository) DeleteByID(ctx context.Context, id string,
 		return err
 	}
 
-	if err := repo.afterDeleteByID(ctx, []string{id}, opts...); err != nil {
+	// The key of the subject is the document deleted: the before middleware can have changed it.
+	if err := repo.afterDeleteOneByID(ctx, subject.ID, opts...); err != nil {
 		return xerrors.Errorf("after delete by id error: %w", err)
 	}
 
