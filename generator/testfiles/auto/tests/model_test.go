@@ -2687,3 +2687,172 @@ func TestAfterMiddlewareSoftDeleteAndStrictUpdate(t *testing.T) {
 		t.Fatalf("unexpected calls:\n got: %q\nwant: %q", m.calls, want)
 	}
 }
+
+// rekeyAccount is a middleware of Account whose before middleware change the key of the subject, and whose after
+// middleware record the keys they get.
+type rekeyAccount struct {
+	inserted, updated, updatedOld, deleted []string
+}
+
+func (m *rekeyAccount) BeforeInsert(_ context.Context, subject *model.Account) (bool, error) {
+	subject.ID = "rekey-insert-" + subject.Email
+	return true, nil
+}
+
+func (m *rekeyAccount) BeforeUpdate(_ context.Context, _, subject *model.Account) (bool, error) {
+	subject.ID = "rekey-update-" + subject.Email
+	return true, nil
+}
+
+func (m *rekeyAccount) BeforeDelete(_ context.Context, subject *model.Account, _ ...model.DeleteOption) (bool, error) {
+	subject.ID = "rekey-delete-" + subject.Email
+	return true, nil
+}
+
+func (m *rekeyAccount) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *rekeyAccount) AfterInsert(_ context.Context, subject *model.Account) error {
+	m.inserted = append(m.inserted, subject.ID)
+	return nil
+}
+
+func (m *rekeyAccount) AfterUpdate(_ context.Context, old, subject *model.Account) error {
+	m.updated = append(m.updated, subject.ID)
+	m.updatedOld = append(m.updatedOld, old.ID)
+	return nil
+}
+
+func (m *rekeyAccount) AfterDelete(_ context.Context, subject *model.Account, _ ...model.DeleteOption) error {
+	m.deleted = append(m.deleted, subject.ID)
+	return nil
+}
+
+func (m *rekeyAccount) AfterDeleteByID(context.Context, []string, ...model.DeleteOption) error {
+	return nil
+}
+
+func TestAfterMiddlewareGetsTheKeyOfTheWrittenDocument(t *testing.T) {
+	// A before middleware changes the key of the subject after the multiple methods chose the document to write.
+	// The document is written, and its id is returned, and the after middleware get the same key.
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	m := &rekeyAccount{}
+	repo := model.NewAccountRepository(client, m)
+	plain := model.NewAccountRepository(client)
+
+	accounts := []*model.Account{{Email: "rekey 1 " + suffix}, {Email: "rekey 2 " + suffix}}
+	ids, err := repo.InsertMulti(ctx, accounts)
+	if err != nil {
+		t.Fatalf("failed to insert: %+v", err)
+	}
+	t.Cleanup(func() {
+		for _, id := range ids {
+			_ = plain.DeleteByID(context.Background(), id)
+		}
+	})
+	if !reflect.DeepEqual(m.inserted, ids) {
+		t.Fatalf("InsertMulti: want the keys %q, got %q", ids, m.inserted)
+	}
+	for _, id := range ids {
+		if _, err = plain.Get(ctx, id); err != nil {
+			t.Fatalf("want the data inserted: %+v", err)
+		}
+	}
+
+	m.inserted = nil
+	id, err := repo.Insert(ctx, &model.Account{Email: "rekey single " + suffix})
+	if err != nil {
+		t.Fatalf("failed to insert: %+v", err)
+	}
+	t.Cleanup(func() { _ = plain.DeleteByID(context.Background(), id) })
+	if !reflect.DeepEqual(m.inserted, []string{id}) {
+		t.Fatalf("Insert: want the key %q, got %q", id, m.inserted)
+	}
+
+	for i, a := range accounts {
+		a.ID = ids[i]
+		a.Email = fmt.Sprintf("rekey %d updated %s", i+1, suffix)
+	}
+	if err = repo.UpdateMulti(ctx, accounts); err != nil {
+		t.Fatalf("failed to update: %+v", err)
+	}
+	if !reflect.DeepEqual(m.updated, ids) || !reflect.DeepEqual(m.updatedOld, ids) {
+		t.Fatalf("UpdateMulti: want the keys %q, got %q and %q", ids, m.updated, m.updatedOld)
+	}
+	for i, id := range ids {
+		if got, err := plain.Get(ctx, id); err != nil || got.Email != accounts[i].Email {
+			t.Fatalf("want the data updated: %+v, %+v", got, err)
+		}
+	}
+
+	for i, a := range accounts {
+		a.ID = ids[i]
+	}
+	if err = repo.DeleteMulti(ctx, accounts); err != nil {
+		t.Fatalf("failed to delete: %+v", err)
+	}
+	if !reflect.DeepEqual(m.deleted, ids) {
+		t.Fatalf("DeleteMulti: want the keys %q, got %q", ids, m.deleted)
+	}
+	for _, id := range ids {
+		if _, err = plain.Get(ctx, id); !xerrors.Is(err, model.ErrNotFound) {
+			t.Fatalf("want the data deleted: %+v", err)
+		}
+	}
+}
+
+// beforeOnlyAccount is a middleware of Account without after middleware that records the key of old.
+type beforeOnlyAccount struct {
+	oldIDs []string
+}
+
+func (m *beforeOnlyAccount) BeforeInsert(context.Context, *model.Account) (bool, error) {
+	return true, nil
+}
+
+func (m *beforeOnlyAccount) BeforeUpdate(_ context.Context, old, _ *model.Account) (bool, error) {
+	m.oldIDs = append(m.oldIDs, old.ID)
+	return true, nil
+}
+
+func (m *beforeOnlyAccount) BeforeDelete(context.Context, *model.Account, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *beforeOnlyAccount) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func TestUpdateMultiOldOfBeforeUpdateHasNoKey(t *testing.T) {
+	// UpdateMulti has always read old without its key, which is not stored. It stays so for BeforeUpdate.
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	m := &beforeOnlyAccount{}
+	repo := model.NewAccountRepository(client, m)
+
+	accounts := []*model.Account{{Email: "old key 1 " + suffix}, {Email: "old key 2 " + suffix}}
+	ids, err := repo.InsertMulti(ctx, accounts)
+	if err != nil {
+		t.Fatalf("failed to insert: %+v", err)
+	}
+	t.Cleanup(func() { _ = repo.DeleteMultiByIDs(context.Background(), ids) })
+
+	accounts[0].Email = "old key 1 updated " + suffix
+	accounts[1].Email = "old key 2 updated " + suffix
+	if err = repo.UpdateMulti(ctx, accounts); err != nil {
+		t.Fatalf("failed to update: %+v", err)
+	}
+	if !reflect.DeepEqual(m.oldIDs, []string{"", ""}) {
+		t.Fatalf("want old without keys, got %q", m.oldIDs)
+	}
+}
