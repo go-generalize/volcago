@@ -116,3 +116,22 @@ func TestMergeRestoredByTag(t *testing.T) {
 		t.Errorf("mergeRestored() = %v, want [Value R S]", got)
 	}
 }
+
+// TestRestoringNothingLost pins that a struct that lost no field is walked once, as on master: the
+// first walk of parseFields keeps an entry for every field, and a model can have very many.
+func TestRestoringNothingLost(t *testing.T) {
+	const tag = `json:"a"`
+	pos := &token.Position{Filename: "a.go", Line: 4, Column: 2}
+	entry := types.ObjectEntry{RawName: "A", RawTag: tag, Type: &types.String{}, Position: pos}
+
+	ps := &parsedStruct{
+		typ:         &types.Object{Entries: map[string]types.ObjectEntry{"a": entry}},
+		byFieldName: &types.Object{Entries: map[string]types.ObjectEntry{"A": entry}},
+		goStruct: gotypes.NewStruct([]*gotypes.Var{
+			gotypes.NewField(token.NoPos, nil, "A", gotypes.Typ[gotypes.String], false),
+		}, []string{tag}),
+	}
+	if ps.restoring() {
+		t.Error("restoring() = true, want false")
+	}
+}

@@ -347,6 +347,30 @@ func nestedObject(t types.Type) *types.Object {
 	return nil
 }
 
+// restoring tells whether a field of the struct is to be restored, which walk would merge.
+func (ps *parsedStruct) restoring() (ok bool) {
+	// A type that the generator does not support panics here as it does in walk, which reports it.
+	defer func() {
+		if recover() != nil {
+			ok = false
+		}
+	}()
+	restored := restorable(ps.typ, ps.byFieldName, ps.goStruct)
+	if len(restored) == 0 {
+		return false
+	}
+	entries := make([]types.ObjectEntry, 0, len(ps.typ.Entries))
+	for _, e := range ps.typ.Entries {
+		entries = append(entries, e)
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		return entries[i].FieldIndex < entries[j].FieldIndex
+	})
+	_, ok = mergeRestored(entries, restored, ps.byFieldName)
+
+	return ok
+}
+
 // maxRestoreDepth is the depth of nested structs from which nothing is restored in a model. The first
 // walk of parseFields goes past the errors of visit, so a struct that refers to itself, which visit
 // would stop at with an error, would make it descend for ever.
@@ -364,7 +388,7 @@ var errTooDeep = xerrors.New("nested structs too deep to restore fields in")
 // share their fields in the generated params, which declare the path again when a field of another
 // path comes between them.
 func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
-	if ps.byFieldName == nil {
+	if !ps.restoring() {
 		return ps.walk("", "", ps.typ, nil, nil, []string{}, visit)
 	}
 
@@ -381,7 +405,8 @@ func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
 			_ = recover()
 		}()
 		err := ps.walk("", "", ps.typ, ps.byFieldName, ps.goStruct, []string{}, func(e parsedEntry) error {
-			if e.kind != leafEntry {
+			// An ignored field is in no generated param, and a model can have very many of them.
+			if e.kind != leafEntry || (!e.restored && isIgnoredField(e.tags)) {
 				return nil
 			}
 			if e.restored {
