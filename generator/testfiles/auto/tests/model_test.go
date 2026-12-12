@@ -3344,3 +3344,108 @@ func TestAfterDeleteByIDGetsItsOwnKeys(t *testing.T) {
 		t.Fatalf("the keys of the caller were changed: %q", keys)
 	}
 }
+
+// modeLock is a middleware of Lock whose BeforeDelete sets the mode in the options for each subject: hard for a text
+// that has "hard" in it, soft for the others. Its after middleware record the modes they get.
+type modeLock struct {
+	deleted   []string
+	deletedBy []string
+}
+
+func modeName(opts []model.DeleteOption) string {
+	if len(opts) == 0 {
+		return "none"
+	}
+	if opts[0].Mode == model.DeleteModeSoft {
+		return "soft"
+	}
+	return "hard"
+}
+
+func (m *modeLock) BeforeInsert(context.Context, *model.Lock) (bool, error) {
+	return true, nil
+}
+
+func (m *modeLock) BeforeUpdate(context.Context, *model.Lock, *model.Lock) (bool, error) {
+	return true, nil
+}
+
+func (m *modeLock) BeforeDelete(_ context.Context, subject *model.Lock, opts ...model.DeleteOption) (bool, error) {
+	if len(opts) > 0 {
+		opts[0].Mode = model.DeleteModeSoft
+		if strings.Contains(subject.Text2, "hard") {
+			opts[0].Mode = model.DeleteModeHard
+		}
+	}
+	return true, nil
+}
+
+func (m *modeLock) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *modeLock) AfterInsert(context.Context, *model.Lock) error { return nil }
+
+func (m *modeLock) AfterUpdate(context.Context, *model.Lock, *model.Lock) error { return nil }
+
+func (m *modeLock) AfterDelete(_ context.Context, subject *model.Lock, opts ...model.DeleteOption) error {
+	m.deleted = append(m.deleted, subject.ID+" "+modeName(opts))
+	return nil
+}
+
+func (m *modeLock) AfterDeleteByID(_ context.Context, ids []string, opts ...model.DeleteOption) error {
+	m.deletedBy = append(m.deletedBy, strings.Join(ids, ",")+" "+modeName(opts))
+	return nil
+}
+
+func TestAfterDeleteGetsTheModeUsedForTheSubject(t *testing.T) {
+	// A before middleware chooses soft or hard for each subject of DeleteMulti by changing the options. The after
+	// middleware get the mode that was used for the subject, not the one that the last subject left.
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	plain := model.NewLockRepository(client)
+	m := &modeLock{}
+	repo := model.NewLockRepository(client, m)
+
+	locks := []*model.Lock{
+		{Text2: "mode soft first " + suffix}, {Text2: "mode hard second " + suffix}, {Text2: "mode soft third " + suffix},
+	}
+	ids, err := plain.InsertMulti(ctx, locks)
+	if err != nil {
+		t.Fatalf("failed to insert: %+v", err)
+	}
+	// The request is soft for all of them: the before middleware changes it.
+	if err = repo.DeleteMulti(ctx, locks, model.DeleteOption{Mode: model.DeleteModeSoft}); err != nil {
+		t.Fatalf("failed to delete: %+v", err)
+	}
+	want := []string{ids[0] + " soft", ids[1] + " hard", ids[2] + " soft"}
+	if !reflect.DeepEqual(m.deleted, want) {
+		t.Fatalf("want the modes %q, got %q", want, m.deleted)
+	}
+	// The soft deleted documents are left, and the hard deleted one is gone.
+	for i, wantErr := range []error{model.ErrAlreadyDeleted, model.ErrNotFound, model.ErrAlreadyDeleted} {
+		if _, err = plain.Get(ctx, ids[i]); !xerrors.Is(err, wantErr) {
+			t.Fatalf("document %d: want %v, got %+v", i, wantErr, err)
+		}
+	}
+
+	// DeleteMultiByIDs passes the request, not what the before middleware left in the options.
+	m.deleted, m.deletedBy = nil, nil
+	ids, err = plain.InsertMulti(ctx, []*model.Lock{{Text2: "mode hard by ids " + suffix}, {Text2: "mode soft by ids " + suffix}})
+	if err != nil {
+		t.Fatalf("failed to insert: %+v", err)
+	}
+	if err = repo.DeleteMultiByIDs(ctx, ids, model.DeleteOption{Mode: model.DeleteModeSoft}); err != nil {
+		t.Fatalf("failed to delete: %+v", err)
+	}
+	if want = []string{ids[0] + " hard", ids[1] + " soft"}; !reflect.DeepEqual(m.deleted, want) {
+		t.Fatalf("want the modes %q, got %q", want, m.deleted)
+	}
+	if want = []string{ids[0] + "," + ids[1] + " soft"}; !reflect.DeepEqual(m.deletedBy, want) {
+		t.Fatalf("want the request %q, got %q", want, m.deletedBy)
+	}
+}
