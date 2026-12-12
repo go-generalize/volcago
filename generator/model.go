@@ -1,6 +1,7 @@
 package generator
 
 import (
+	"fmt"
 	"log"
 	"os"
 	"path/filepath"
@@ -25,6 +26,12 @@ type modelBuilder struct {
 	structName string
 	opt        GenerateOption
 	dupMap     map[string]int
+	// restored number the index labels of the restored fields, after those of the other fields, so
+	// that the others keep the labels their documents are stored with.
+	restored []func() error
+	// usedLabels and usedConstNames are the index labels and the names of their constants given,
+	// for the restored fields to avoid.
+	usedLabels, usedConstNames map[string]bool
 }
 
 // newModelBuilder starts the template parameters of the struct in the package in modelDir.
@@ -269,9 +276,82 @@ func (g *modelBuilder) addFields() error {
 		return xerrors.Errorf("failed to parse struct: %w", err)
 	}
 
+	// Labels made from different initials can be the same, such as a13 from A and from A1. A label of
+	// a restored field that is already given gets a suffix, _2, _3 and so on, until it differs.
+	// The names of their constants are made from the raw keys, with dots replaced by underscores,
+	// so A_B and A.B have the same; a taken name gets a number before its pattern.
+	g.usedLabels = make(map[string]bool)
+	g.usedConstNames = make(map[string]bool)
+	for _, fi := range g.param.FieldInfos {
+		for _, idx := range fi.Indexes {
+			g.usedLabels[idx.Label] = true
+			g.usedConstNames[idx.ConstName] = true
+		}
+	}
+
+	for _, f := range g.restored {
+		if err := f(); err != nil {
+			return err
+		}
+	}
+
 	g.param.UseLo = g.parsed.useLo
 
 	return nil
+}
+
+// numberConstName puts n before the pattern that ends the name of a label constant, such as Equal,
+// which the templates read.
+func numberConstName(name string, n int) string {
+	for _, p := range []string{"Prefix", "Suffix", "Like", "Equal"} {
+		if base, ok := strings.CutSuffix(name, p); ok {
+			return fmt.Sprintf("%s_%d%s", base, n, p)
+		}
+	}
+
+	return fmt.Sprintf("%s_%d", name, n)
+}
+
+// addIndexer numbers the index labels of the field, or, when it is restored, has them numbered after
+// those of the other fields.
+func (g *modelBuilder) addIndexer(e parsedEntry, tags *structtag.Tags, fieldInfo *FieldInfo) error {
+	add := func() error {
+		if _, err := g.appendIndexer(tags, fieldInfo); err != nil {
+			return xerrors.Errorf("%s: %w", e.pos, err)
+		}
+
+		return nil
+	}
+
+	if e.restored {
+		g.restored = append(g.restored, func() error {
+			if err := add(); err != nil {
+				return err
+			}
+
+			for _, idx := range fieldInfo.Indexes {
+				label := idx.Label
+				for n := 2; g.usedLabels[label]; n++ {
+					label = fmt.Sprintf("%s_%d", idx.Label, n)
+				}
+				idx.Label = label
+				g.usedLabels[label] = true
+
+				name := idx.ConstName
+				for n := 2; g.usedConstNames[name]; n++ {
+					name = numberConstName(idx.ConstName, n)
+				}
+				idx.ConstName = name
+				g.usedConstNames[name] = true
+			}
+
+			return nil
+		})
+
+		return nil
+	}
+
+	return add()
 }
 
 func (g *modelBuilder) addEntry(e parsedEntry) error {
@@ -314,8 +394,8 @@ func (g *modelBuilder) addEntry(e parsedEntry) error {
 			Indexes:        make([]*IndexesInfo, 0),
 			NullableFields: nullableFields,
 		}
-		if _, err := g.appendIndexer(nil, fieldInfo); err != nil {
-			return xerrors.Errorf("%s: %w", pos, err)
+		if err := g.addIndexer(e, nil, fieldInfo); err != nil {
+			return err
 		}
 		g.param.FieldInfos = append(g.param.FieldInfos, fieldInfo)
 		return nil
@@ -344,8 +424,8 @@ func (g *modelBuilder) addEntry(e parsedEntry) error {
 			}
 			g.param.UniqueInfos = append(g.param.UniqueInfos, ui)
 		}
-		if fieldInfo, err = g.appendIndexer(tags, fieldInfo); err != nil {
-			return xerrors.Errorf("%s: %w", pos, err)
+		if err := g.addIndexer(e, tags, fieldInfo); err != nil {
+			return err
 		}
 		g.param.FieldInfos = append(g.param.FieldInfos, fieldInfo)
 		return nil

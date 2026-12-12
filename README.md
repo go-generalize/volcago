@@ -37,6 +37,9 @@ By writing a line starting with `go:generate`, the model for firestore will be a
 
 When used in SubCollection, add the argument `-sub-collection`.  
 
+Fields whose JSON name another field also has, such as two fields tagged `json:"-"`, are left out of
+the update parameters and the labels, all but one. Add the argument `-json-colliding-fields` to keep them.  
+
 If you want to use Meta information (such as CreatedAt and Version used in optimistic exclusive lock) together,
 you can invalidate it by removing the argument `-disable-meta`.  
 
