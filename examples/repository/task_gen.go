@@ -116,6 +116,9 @@ type TaskRepositoryMiddleware interface {
 //     while a before middleware changes its key is not supported: the pointer holds one key, so the after middleware
 //     see the last key put back into it, for every time it was passed.
 //   - The after middleware that are called are the ones the middleware of the repository had when the method started.
+//   - Calls for separate writes are not ordered by commit: when two requests write the same document at the same time,
+//     the after middleware of the earlier write can be called after those of the later one. A middleware that must
+//     follow the latest state, such as a search index, has to compare versions itself or read the document again.
 type TaskRepositoryAfterMiddleware interface {
 	AfterInsert(ctx context.Context, subject *model.Task) error
 	AfterUpdate(ctx context.Context, old, subject *model.Task) error
