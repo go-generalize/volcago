@@ -23,10 +23,6 @@ const (
 	IgnoredIndexLabelNested_KeptLike   = "n7"  // like-match of Nested.Kept
 	IgnoredIndexLabelNested_KeptPrefix = "n5"  // prefix-match of Nested.Kept
 	IgnoredIndexLabelNested_KeptSuffix = "n6"  // suffix-match of Nested.Kept
-	IgnoredIndexLabelNested_NoteEqual  = "ne7" // perfect-match of Nested.Note
-	IgnoredIndexLabelNested_NoteLike   = "ne6" // like-match of Nested.Note
-	IgnoredIndexLabelNested_NotePrefix = "ne4" // prefix-match of Nested.Note
-	IgnoredIndexLabelNested_NoteSuffix = "ne5" // suffix-match of Nested.Note
 	IgnoredIndexLabelNested_MemoEqual  = "ne3" // perfect-match of Nested.Memo
 	IgnoredIndexLabelNested_MemoLike   = "ne2" // like-match of Nested.Memo
 	IgnoredIndexLabelNested_MemoPrefix = "n9"  // prefix-match of Nested.Memo

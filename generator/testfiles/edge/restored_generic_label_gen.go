@@ -3,24 +3,20 @@
 package edge
 
 const (
-	RestoredGenericIndexLabelREqual              = "r4"  // perfect-match of R
-	RestoredGenericIndexLabelRLike               = "r3"  // like-match of R
-	RestoredGenericIndexLabelRPrefix             = "r1"  // prefix-match of R
-	RestoredGenericIndexLabelRSuffix             = "r2"  // suffix-match of R
-	RestoredGenericIndexLabelPayload_ValueEqual  = "p4"  // perfect-match of Payload.Value
-	RestoredGenericIndexLabelPayload_ValueLike   = "p3"  // like-match of Payload.Value
-	RestoredGenericIndexLabelPayload_ValuePrefix = "p1"  // prefix-match of Payload.Value
-	RestoredGenericIndexLabelPayload_ValueSuffix = "p2"  // suffix-match of Payload.Value
-	RestoredGenericIndexLabelPayload_XEqual      = "pa3" // perfect-match of Payload.X
-	RestoredGenericIndexLabelPayload_XLike       = "pa2" // like-match of Payload.X
-	RestoredGenericIndexLabelPayload_XPrefix     = "p9"  // prefix-match of Payload.X
-	RestoredGenericIndexLabelPayload_XSuffix     = "pa1" // suffix-match of Payload.X
-	RestoredGenericIndexLabelPayload_YEqual      = "p8"  // perfect-match of Payload.Y
-	RestoredGenericIndexLabelPayload_YLike       = "p7"  // like-match of Payload.Y
-	RestoredGenericIndexLabelPayload_YPrefix     = "p5"  // prefix-match of Payload.Y
-	RestoredGenericIndexLabelPayload_YSuffix     = "p6"  // suffix-match of Payload.Y
-	RestoredGenericIndexLabelSEqual              = "s4"  // perfect-match of S
-	RestoredGenericIndexLabelSLike               = "s3"  // like-match of S
-	RestoredGenericIndexLabelSPrefix             = "s1"  // prefix-match of S
-	RestoredGenericIndexLabelSSuffix             = "s2"  // suffix-match of S
+	RestoredGenericIndexLabelREqual              = "r4" // perfect-match of R
+	RestoredGenericIndexLabelRLike               = "r3" // like-match of R
+	RestoredGenericIndexLabelRPrefix             = "r1" // prefix-match of R
+	RestoredGenericIndexLabelRSuffix             = "r2" // suffix-match of R
+	RestoredGenericIndexLabelPayload_ValueEqual  = "p4" // perfect-match of Payload.Value
+	RestoredGenericIndexLabelPayload_ValueLike   = "p3" // like-match of Payload.Value
+	RestoredGenericIndexLabelPayload_ValuePrefix = "p1" // prefix-match of Payload.Value
+	RestoredGenericIndexLabelPayload_ValueSuffix = "p2" // suffix-match of Payload.Value
+	RestoredGenericIndexLabelPayload_YEqual      = "p8" // perfect-match of Payload.Y
+	RestoredGenericIndexLabelPayload_YLike       = "p7" // like-match of Payload.Y
+	RestoredGenericIndexLabelPayload_YPrefix     = "p5" // prefix-match of Payload.Y
+	RestoredGenericIndexLabelPayload_YSuffix     = "p6" // suffix-match of Payload.Y
+	RestoredGenericIndexLabelSEqual              = "s4" // perfect-match of S
+	RestoredGenericIndexLabelSLike               = "s3" // like-match of S
+	RestoredGenericIndexLabelSPrefix             = "s1" // prefix-match of S
+	RestoredGenericIndexLabelSSuffix             = "s2" // suffix-match of S
 )

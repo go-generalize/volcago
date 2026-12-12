@@ -28,15 +28,12 @@ type parsedStruct struct {
 	useLo bool
 	// leftOut holds the Go paths of the restored fields that parseFields leaves out.
 	leftOut map[string]bool
-	// walks counts the walks of the structs at each Go path.
-	walks map[string]int
 
 	typ *types.Object
 	// byFieldName is typ keyed by Go field name, nil when it is not known.
 	byFieldName *types.Object
-	// goStruct is the struct of typ in go/types, nil when it is not known, and goPkg its package.
+	// goStruct is the struct of typ in go/types, nil when it is not known.
 	goStruct *gotypes.Struct
-	goPkg    *gotypes.Package
 }
 
 type entryKind int
@@ -69,8 +66,8 @@ type parsedEntry struct {
 }
 
 // byFieldName is typ keyed by Go field name and goStruct is its struct in go/types, each nil when it
-// is not known, and goPkg is the package of goStruct.
-func parseStruct(typ, byFieldName *types.Object, goStruct *gotypes.Struct, goPkg *gotypes.Package) *parsedStruct {
+// is not known.
+func parseStruct(typ, byFieldName *types.Object, goStruct *gotypes.Struct) *parsedStruct {
 	ps := &parsedStruct{
 		pkgName:     typ.PkgName,
 		fileName:    strings.TrimSuffix(filepath.Base(typ.Position.Filename), goFileExtension),
@@ -78,7 +75,6 @@ func parseStruct(typ, byFieldName *types.Object, goStruct *gotypes.Struct, goPkg
 		typ:         typ,
 		byFieldName: byFieldName,
 		goStruct:    goStruct,
-		goPkg:       goPkg,
 	}
 
 	return ps
@@ -101,17 +97,20 @@ func fieldID(e types.ObjectEntry) string {
 	return e.RawName + "@" + e.Position.String()
 }
 
-// restorable returns the fields of byFieldName that obj lost because they shared a JSON name with
-// another field, and that are plain: declared in the struct itself, not promoted from an embedded
-// one, at a known position, the only field of their Go name, of a type the generator supports, and
-// none of a nested struct, a document key, a field ignored with firestore:"-", the Indexes field and
-// a field with a unique or an indexer tag, which change what the repository writes and searches. Documents saved before have no index entries for a restored field. The others stay lost, so
-// that every struct is generated as before, but for its restored fields.
-// At the top level, the names of the fields that SearchParam declares for itself are not restored.
+// restorable returns the fields of byFieldName that obj, the struct to generate, lost because they
+// shared a JSON name with another field, and that are plain: declared in the struct itself, not
+// promoted from an embedded one, at a known position, the only field of their Go name, of a type the
+// generator supports, not named as a field that SearchParam declares for itself, and none of a
+// nested struct, a document key, a field ignored with firestore:"-", the Indexes field and a field
+// with a unique or an indexer tag, which change what the repository writes and searches. Documents
+// saved before have no index entries for a restored field. The others stay lost, so that every
+// struct is generated as before, but for its restored fields. Fields of nested structs stay lost
+// too: the params hold a nested struct in a member of an unnamed struct type, which a field added to
+// it would change.
 // The Go names are counted in goStruct, the struct in go/types, as go-easyparser promotes nothing
 // from a struct that it is still parsing, and nothing is restored in a struct with an embedding
 // cycle, whose fields depend on the order in which go-easyparser meets the types.
-func restorable(obj, byFieldName *types.Object, goStruct *gotypes.Struct, top bool) []types.ObjectEntry {
+func restorable(obj, byFieldName *types.Object, goStruct *gotypes.Struct) []types.ObjectEntry {
 	if byFieldName == nil || goStruct == nil || embeddingCycle(goStruct) {
 		return nil
 	}
@@ -131,7 +130,7 @@ func restorable(obj, byFieldName *types.Object, goStruct *gotypes.Struct, top bo
 	restored := make([]types.ObjectEntry, 0)
 	for k, e := range byFieldName.Entries {
 		if strings.Contains(k, ".") || e.Position == nil || kept[fieldID(e)] || keptNames[e.RawName] || names[e.RawName] != 1 || isNestedStruct(e.Type) ||
-			e.RawName == indexesField || top && searchParamFields[e.RawName] {
+			e.RawName == indexesField || searchParamFields[e.RawName] {
 			continue
 		}
 		if _, ok := typeKey(e.Type); !ok {
@@ -265,70 +264,6 @@ func goStructOf(t gotypes.Type) *gotypes.Struct {
 	return nil
 }
 
-// goTypeName returns the name of the struct that t holds, as go-easyparser names it: a named struct
-// type of pkg, the package of the struct to generate, has its name, and any other struct, even
-// through a named pointer type, has none.
-func goTypeName(t gotypes.Type, pkg *gotypes.Package) string {
-	seen := map[*gotypes.Named]bool{}
-	for {
-		switch u := gotypes.Unalias(t).(type) {
-		case *gotypes.Pointer:
-			t = u.Elem()
-		case *gotypes.Named:
-			if _, ok := u.Underlying().(*gotypes.Struct); ok {
-				if u.Obj().Pkg() != pkg {
-					return ""
-				}
-
-				return u.String()
-			}
-			if seen[u] {
-				return ""
-			}
-			seen[u] = true
-			t = u.Underlying()
-		default:
-			return ""
-		}
-	}
-}
-
-// nestedGoStruct returns the struct in go/types of the field name of st or of a struct embedded in
-// it that holds a struct with the name typeName in goTypeName, or nil when there is not exactly one
-// such field.
-func nestedGoStruct(st *gotypes.Struct, pkg *gotypes.Package, name, typeName string) *gotypes.Struct {
-	if st == nil {
-		return nil
-	}
-
-	var found []*gotypes.Var
-	seen := map[*gotypes.Struct]bool{}
-	var find func(st *gotypes.Struct)
-	find = func(st *gotypes.Struct) {
-		if seen[st] {
-			return
-		}
-		seen[st] = true
-
-		for i := 0; i < st.NumFields(); i++ {
-			f := st.Field(i)
-			if f.Name() == name && goStructOf(f.Type()) != nil && goTypeName(f.Type(), pkg) == typeName {
-				found = append(found, f)
-			}
-			if s := goStructOf(f.Type()); f.Embedded() && s != nil {
-				find(s)
-			}
-		}
-	}
-	find(st)
-
-	if len(found) != 1 {
-		return nil
-	}
-
-	return goStructOf(found[0].Type())
-}
-
 // mergeRestored puts the restored fields among the kept ones in the order they are declared, which
 // the field indexes of byFieldName give, and keeps the order of the kept ones. It is false, with the
 // kept fields alone, when a kept field is not found in byFieldName, which go-easyparser leaves out
@@ -379,33 +314,6 @@ func mergeRestored(kept, restored []types.ObjectEntry, byFieldName *types.Object
 	return append(merged, restored[next:]...), true
 }
 
-// nestedByFieldName returns the nested struct o that the field e of obj holds, from byFieldName, the
-// same struct keyed by Go field name. It is nil when it is not known for certain: the fields of two
-// instances of a generic struct have the same position, so the struct must be the only match.
-func nestedByFieldName(e types.ObjectEntry, o, byFieldName *types.Object) *types.Object {
-	if byFieldName == nil || e.Position == nil {
-		return nil
-	}
-
-	var found *types.Object
-	for _, f := range byFieldName.Entries {
-		if f.Position == nil || fieldID(f) != fieldID(e) {
-			continue
-		}
-
-		n := nestedObject(f.Type)
-		if n == nil || n.Name != o.Name {
-			continue
-		}
-		if found != nil {
-			return nil
-		}
-		found = n
-	}
-
-	return found
-}
-
 // typeKey tells types apart: the name of a struct, or the Go type of anything else. It is false for
 // a type that the generator does not support, which a field replaced by another one can have.
 func typeKey(t types.Type) (key string, ok bool) {
@@ -439,18 +347,16 @@ func nestedObject(t types.Type) *types.Object {
 // not a nested struct, in order. It stops at the first error of visit and returns it, wrapped with
 // the names of the fields that hold the nested structs around the field.
 //
-// A restored field is left out when another field, restored or not, has its Go path, or one above or
-// below it, when it is in a struct at a Go path that another struct has, and when it comes between
-// two fields of a struct that it is not in: two nested structs of different types with the same
-// path share their fields in the generated params, which declare the path again when a field of
-// another path comes between them.
+// A restored field is left out when another field has its Go path or one below it, and when it comes
+// between two fields of a nested struct: two nested structs of different types with the same path
+// share their fields in the generated params, which declare the path again when a field of another
+// path comes between them.
 func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
 	// The first walk only collects the paths. It goes on past the fields that visit would stop at, up
 	// to one that cannot be walked, which the second walk then stops before or panics at as well.
 	kept := map[string]bool{}
 	restored := map[string]int{}
 	var order []parsedEntry
-	ps.walks = map[string]int{}
 	func() {
 		defer func() { _ = recover() }()
 		_ = ps.walk("", "", ps.typ, ps.byFieldName, ps.goStruct, []string{}, func(e parsedEntry) error {
@@ -483,13 +389,11 @@ func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
 		}
 	}
 
-	// above holds the paths of the nested structs around the fields.
+	// above holds the paths of the nested structs around the kept fields.
 	above := map[string]bool{}
-	for _, keys := range []map[string]bool{kept, keysOf(restored)} {
-		for k := range keys {
-			for _, p := range parentPaths(k) {
-				above[p] = true
-			}
+	for k := range kept {
+		for _, p := range parentPaths(k) {
+			above[p] = true
 		}
 	}
 
@@ -497,12 +401,6 @@ func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
 	for k, n := range restored {
 		if n > 1 || kept[k] || above[k] {
 			ps.leftOut[k] = true
-			continue
-		}
-		for _, p := range parentPaths(k) {
-			if kept[p] || restored[p] > 0 || ps.walks[p] > 1 {
-				ps.leftOut[k] = true
-			}
 		}
 	}
 	for i, e := range order {
@@ -593,23 +491,10 @@ func parentPaths(key string) []string {
 	return paths
 }
 
-// keysOf returns the keys of m.
-func keysOf(m map[string]int) map[string]bool {
-	keys := make(map[string]bool, len(m))
-	for k := range m {
-		keys[k] = true
-	}
-
-	return keys
-}
-
 // byFieldName is obj keyed by Go field name and goStruct is its struct in go/types, each nil when it
-// is not known. The fields restored from byFieldName are put among the others.
+// is not known or obj is a nested struct. The fields restored from byFieldName are put among the
+// others.
 func (ps *parsedStruct) walk(rawKey, fsKey string, obj, byFieldName *types.Object, goStruct *gotypes.Struct, nullableFields []string, visit func(parsedEntry) error) error {
-	if ps.walks != nil {
-		ps.walks[rawKey]++
-	}
-
 	entries := make([]types.ObjectEntry, 0, len(obj.Entries))
 	for _, e := range obj.Entries {
 		entries = append(entries, e)
@@ -619,7 +504,7 @@ func (ps *parsedStruct) walk(rawKey, fsKey string, obj, byFieldName *types.Objec
 		return entries[i].FieldIndex < entries[j].FieldIndex
 	})
 
-	restored := restorable(obj, byFieldName, goStruct, rawKey == "")
+	restored := restorable(obj, byFieldName, goStruct)
 	entries, ok := mergeRestored(entries, restored, byFieldName)
 	isRestored := make(map[string]bool, len(restored))
 	for _, e := range restored {
@@ -675,7 +560,7 @@ func (ps *parsedStruct) walk(rawKey, fsKey string, obj, byFieldName *types.Objec
 				nullableFields = append(nullableFields, fieldRawKey)
 			}
 
-			if err := ps.walk(fieldRawKey, fieldFsKey, o, nestedByFieldName(e, o, byFieldName), nestedGoStruct(goStruct, ps.goPkg, e.RawName, o.Name), nullableFields, visit); err != nil {
+			if err := ps.walk(fieldRawKey, fieldFsKey, o, nil, nil, nullableFields, visit); err != nil {
 				return xerrors.Errorf("failed to parse %s: %w", e.RawName, err)
 			}
 			continue

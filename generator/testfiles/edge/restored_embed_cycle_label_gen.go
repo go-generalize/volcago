@@ -3,8 +3,8 @@
 package edge
 
 const (
-	RestoredEmbedCycleIndexLabelChild_SecondEqual  = "c4" // perfect-match of Child.Second
-	RestoredEmbedCycleIndexLabelChild_SecondLike   = "c3" // like-match of Child.Second
-	RestoredEmbedCycleIndexLabelChild_SecondPrefix = "c1" // prefix-match of Child.Second
-	RestoredEmbedCycleIndexLabelChild_SecondSuffix = "c2" // suffix-match of Child.Second
+	RestoredEmbedCycleIndexLabelSecondEqual  = "s4" // perfect-match of Second
+	RestoredEmbedCycleIndexLabelSecondLike   = "s3" // like-match of Second
+	RestoredEmbedCycleIndexLabelSecondPrefix = "s1" // prefix-match of Second
+	RestoredEmbedCycleIndexLabelSecondSuffix = "s2" // suffix-match of Second
 )

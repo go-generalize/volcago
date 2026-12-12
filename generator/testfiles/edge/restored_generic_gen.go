@@ -178,7 +178,6 @@ type RestoredGenericSearchParam struct {
 	R       *QueryChainer
 	Payload struct {
 		Value *QueryChainer
-		X     *QueryChainer
 		Y     *QueryChainer
 	}
 	S *QueryChainer
@@ -192,7 +191,6 @@ type RestoredGenericUpdateParam struct {
 	R       interface{}
 	Payload struct {
 		Value interface{}
-		X     interface{}
 		Y     interface{}
 	}
 	S interface{}
@@ -871,15 +869,6 @@ func (repo *restoredGenericRepository) searchByParam(v interface{}, param *Resto
 		if direction := param.Payload.Value.OrderByDirection; direction > 0 {
 			query = query.OrderBy("Payload.Value", direction)
 			query = param.Payload.Value.BuildCursorQuery(query)
-		}
-	}
-	if param.Payload.X != nil {
-		for _, chain := range param.Payload.X.QueryGroup {
-			query = query.Where("Payload.X", chain.Operator, chain.Value)
-		}
-		if direction := param.Payload.X.OrderByDirection; direction > 0 {
-			query = query.OrderBy("Payload.X", direction)
-			query = param.Payload.X.BuildCursorQuery(query)
 		}
 	}
 	if param.Payload.Y != nil {

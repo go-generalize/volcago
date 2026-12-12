@@ -2,9 +2,9 @@ package edge
 
 //go:generate volcago RestoredGeneric
 
-// RestoredGeneric embeds two instances of Box, whose fields have the same positions. X, which shares
-// its JSON name with Y, is restored in the instance that is generated, and R, which shares its JSON
-// name with S, between the two instances.
+// RestoredGeneric embeds two instances of Box, whose fields have the same positions. R, which shares
+// its JSON name with S, is restored between the two instances. X, which shares its JSON name with Y,
+// is in a nested struct and is not restored.
 type RestoredGeneric struct {
 	ID string `firestore:"-" firestore_key:""`
 	RestoredGenericDeep

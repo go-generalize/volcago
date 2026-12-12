@@ -174,10 +174,8 @@ func (repo *restoredEmbedCycleRepository) RunInTransaction() func(ctx context.Co
 
 // RestoredEmbedCycleSearchParam - params for search
 type RestoredEmbedCycleSearchParam struct {
-	ID    *QueryChainer
-	Child struct {
-		Second *QueryChainer
-	}
+	ID     *QueryChainer
+	Second *QueryChainer
 
 	CursorKey   string
 	CursorLimit int
@@ -185,9 +183,7 @@ type RestoredEmbedCycleSearchParam struct {
 
 // RestoredEmbedCycleUpdateParam - params for strict updates
 type RestoredEmbedCycleUpdateParam struct {
-	Child struct {
-		Second interface{}
-	}
+	Second interface{}
 }
 
 // Search - search documents
@@ -847,13 +843,13 @@ func (repo *restoredEmbedCycleRepository) searchByParam(v interface{}, param *Re
 			query = param.ID.BuildCursorQuery(query)
 		}
 	}
-	if param.Child.Second != nil {
-		for _, chain := range param.Child.Second.QueryGroup {
-			query = query.Where("Child.Second", chain.Operator, chain.Value)
+	if param.Second != nil {
+		for _, chain := range param.Second.QueryGroup {
+			query = query.Where("Second", chain.Operator, chain.Value)
 		}
-		if direction := param.Child.Second.OrderByDirection; direction > 0 {
-			query = query.OrderBy("Child.Second", direction)
-			query = param.Child.Second.BuildCursorQuery(query)
+		if direction := param.Second.OrderByDirection; direction > 0 {
+			query = query.OrderBy("Second", direction)
+			query = param.Second.BuildCursorQuery(query)
 		}
 	}
 

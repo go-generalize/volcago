@@ -181,7 +181,6 @@ type IgnoredSearchParam struct {
 	NameJSON  *QueryChainer
 	Nested    struct {
 		Kept *QueryChainer
-		Note *QueryChainer
 		Memo *QueryChainer
 	}
 
@@ -197,7 +196,6 @@ type IgnoredUpdateParam struct {
 	NameJSON  interface{}
 	Nested    struct {
 		Kept interface{}
-		Note interface{}
 		Memo interface{}
 	}
 }
@@ -902,15 +900,6 @@ func (repo *ignoredRepository) searchByParam(v interface{}, param *IgnoredSearch
 		if direction := param.Nested.Kept.OrderByDirection; direction > 0 {
 			query = query.OrderBy("nested.kept", direction)
 			query = param.Nested.Kept.BuildCursorQuery(query)
-		}
-	}
-	if param.Nested.Note != nil {
-		for _, chain := range param.Nested.Note.QueryGroup {
-			query = query.Where("nested.note", chain.Operator, chain.Value)
-		}
-		if direction := param.Nested.Note.OrderByDirection; direction > 0 {
-			query = query.OrderBy("nested.note", direction)
-			query = param.Nested.Note.BuildCursorQuery(query)
 		}
 	}
 	if param.Nested.Memo != nil {

@@ -3,6 +3,7 @@ package generator
 import (
 	"go/token"
 	gotypes "go/types"
+	"strings"
 	"testing"
 
 	"github.com/go-generalize/go-easyparser/types"
@@ -26,7 +27,7 @@ func TestRestorableKeptName(t *testing.T) {
 		gotypes.NewField(token.NoPos, nil, "R", gotypes.Typ[gotypes.String], false),
 	}, nil)
 
-	if got := restorable(obj, byFieldName, goStruct, true); len(got) != 0 {
+	if got := restorable(obj, byFieldName, goStruct); len(got) != 0 {
 		t.Errorf("restorable() = %v, want none", got)
 	}
 }
@@ -82,5 +83,36 @@ func TestRedeclared(t *testing.T) {
 				t.Errorf("redeclared(%v) = %v, want %v", tt.keys, got, tt.want)
 			}
 		}
+	}
+}
+
+// TestMergeRestoredByTag pins that a restored field is placed by the kept field of the same tag, when
+// line directives give two fields the same position.
+func TestMergeRestoredByTag(t *testing.T) {
+	const (
+		valueName = "Value"
+		omitted   = `json:"-"`
+		model     = "m.go"
+	)
+	value := &token.Position{Filename: "value.go", Line: 1, Column: 2}
+	early := types.ObjectEntry{RawName: valueName, RawTag: `json:"early"`, Type: &types.String{}, Position: value}
+	late := types.ObjectEntry{RawName: valueName, RawTag: `json:"late" firestore:"-"`, Type: &types.String{}, Position: value, FieldIndex: 2}
+	r := types.ObjectEntry{RawName: "R", RawTag: omitted, Type: &types.String{}, Position: &token.Position{Filename: model, Line: 3}, FieldIndex: 1}
+	s := types.ObjectEntry{RawName: "S", RawTag: omitted, Type: &types.String{}, Position: &token.Position{Filename: model, Line: 5}, FieldIndex: 3}
+
+	byFieldName := &types.Object{Entries: map[string]types.ObjectEntry{
+		"Early.Value": early, "R": r, "Late.Value": late, "S": s,
+	}}
+
+	merged, ok := mergeRestored([]types.ObjectEntry{early, s}, []types.ObjectEntry{r}, byFieldName)
+	if !ok {
+		t.Fatal("mergeRestored() = false, want true")
+	}
+	var got []string
+	for _, e := range merged {
+		got = append(got, e.RawName)
+	}
+	if strings.Join(got, ",") != "Value,R,S" {
+		t.Errorf("mergeRestored() = %v, want [Value R S]", got)
 	}
 }
