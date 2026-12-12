@@ -215,14 +215,17 @@ func (repo *{{ .RepositoryStructName }}) deleteWithAfters(ctx context.Context, a
 		return xerrors.Errorf("before delete error: %w", err)
 	}
 {{ if .MetaFieldsEnabled }}
-	if len(opts) > 0 && opts[0].Mode == DeleteModeSoft {
+	// The options are copied as soon as the before middleware is done: the mode is decided from the copy, and the
+	// after middleware get it, as the before middleware can keep opts and change them later.
+	applied := append([]DeleteOption(nil), opts...)
+	if len(applied) > 0 && applied[0].Mode == DeleteModeSoft {
 		t := time.Now()
 		subject.DeletedAt = &t
 		if err := repo.update(ctx, subject); err != nil {
 			return xerrors.Errorf("error in update method: %w", err)
 		}
-		// The key of the subject is the document deleted, and the options are the ones the mode was decided with.
-		return repo.afterDeleteAndBy(ctx, afters, subject, subject.{{ .KeyFieldName }}, append([]DeleteOption(nil), opts...)...)
+		// The key of the subject is the document deleted.
+		return repo.afterDeleteAndBy(ctx, afters, subject, subject.{{ .KeyFieldName }}, applied...)
 	}
 {{ end }}
 	// The before middleware runs again here, as it did when this called Delete.
@@ -256,6 +259,11 @@ func (repo *{{ .RepositoryStructName }}) {{ template "InsertMultiFunc" . }} {
 	afters := repo.afterMiddlewares()
 	hasAfter := len(afters) > 0
 	var afterSubjects []*{{ .StructNameRef }}
+	// The document that each subject is queued for: the keys are put back after the commit, and one subject holds one.
+	var queuedIDs map[*{{ .StructNameRef }}]string
+	if hasAfter {
+		queuedIDs = make(map[*{{ .StructNameRef }}]string, len(subjects))
+	}
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -264,9 +272,15 @@ func (repo *{{ .RepositoryStructName }}) {{ template "InsertMultiFunc" . }} {
 		var ref *firestore.DocumentRef
 		if subject.{{ .KeyFieldName }} == "" {
 			ref = collect.NewDoc()
+			if err := repo.checkQueuedOnce(queuedIDs, i, subject, ref.ID); err != nil {
+				return nil, err
+			}
 			subject.{{ .KeyFieldName }} = ref.ID
 		} else {
 			ref = collect.Doc(subject.{{ .KeyFieldName }})
+			if err := repo.checkQueuedOnce(queuedIDs, i, subject, ref.ID); err != nil {
+				return nil, err
+			}
 			if s, err := ref.Get(ctx); err == nil {
 				return nil, xerrors.Errorf("already exists [%v]: %#v", subject.{{ .KeyFieldName }}, s)
 			}
@@ -330,12 +344,20 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiFunc" . }} {
 	hasAfter := len(afters) > 0
 	var afterSubjects, olds []*{{ .StructNameRef }}
 	var written []string
+	// The document that each subject is queued for: the keys are put back after the commit, and one subject holds one.
+	var queuedIDs map[*{{ .StructNameRef }}]string
+	if hasAfter {
+		queuedIDs = make(map[*{{ .StructNameRef }}]string, len(subjects))
+	}
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
 
 	for i, subject := range subjects {
 		ref := collect.Doc(subject.{{ .KeyFieldName }})
+		if err := repo.checkQueuedOnce(queuedIDs, i, subject, ref.ID); err != nil {
+			return err
+		}
 		snapShot, err := ref.Get(ctx)
 		if err != nil {
 			if status.Code(err) == codes.NotFound {
@@ -420,12 +442,20 @@ func (repo *{{ .RepositoryStructName }}) deleteMulti(ctx context.Context, afters
 	var afterSubjects []*{{ .StructNameRef }}
 	var afterOpts [][]DeleteOption
 	var written []string
+	// The document that each subject is queued for: the keys are put back after the commit, and one subject holds one.
+	var queuedIDs map[*{{ .StructNameRef }}]string
+	if hasAfter {
+		queuedIDs = make(map[*{{ .StructNameRef }}]string, len(subjects))
+	}
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
 
 	for i, subject := range subjects {
 		ref := collect.Doc(subject.{{ .KeyFieldName }})
+		if err := repo.checkQueuedOnce(queuedIDs, i, subject, ref.ID); err != nil {
+			return err
+		}
 		if _, err := ref.Get(ctx); err != nil {
 			if status.Code(err) == codes.NotFound {
 				return xerrors.Errorf("not found [%v]: %w", subject.{{ .KeyFieldName }}, err)
@@ -436,22 +466,24 @@ func (repo *{{ .RepositoryStructName }}) deleteMulti(ctx context.Context, afters
 		if err := repo.beforeDelete(ctx, subject, opts...); err != nil {
 			return xerrors.Errorf("before delete error(%d) [%v]: %w", i, subject.{{ .KeyFieldName }}, err)
 		}
-{{ if .MetaFieldsEnabled }}
-		if len(opts) > 0 && opts[0].Mode == DeleteModeSoft {
+
+		// The before middleware can change opts for each subject. The options are copied as soon as it is done: the mode
+		// is decided from the copy, and the after middleware get the copy of the subject.
+		applied := append([]DeleteOption(nil), opts...)
+{{- if .MetaFieldsEnabled }}
+		if len(applied) > 0 && applied[0].Mode == DeleteModeSoft {
 			t := time.Now()
 			subject.DeletedAt = &t
 			batch.Set(ref, subject)
 		} else {
 			batch.Delete(ref)
 		}
-{{ else }}
+{{- else }}
 		batch.Delete(ref)
-{{ end }}
+{{- end }}
 		if hasAfter {
 			afterSubjects = append(afterSubjects, subject)
-			// The before middleware can change opts for each subject, and the mode is read from it just above. The
-			// after middleware get the values that were used for the subject.
-			afterOpts = append(afterOpts, append([]DeleteOption(nil), opts...))
+			afterOpts = append(afterOpts, applied)
 			written = append(written, ref.ID)
 		}
 		i++

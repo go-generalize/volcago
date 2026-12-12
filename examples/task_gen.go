@@ -104,7 +104,9 @@ type TaskRepositoryMiddleware interface {
 //     document before the before middleware run, which can change the key of a subject: the key of the document that was
 //     written is put back into the subject before the after middleware get it, so the key is the written one and the
 //     caller sees it too. When a before middleware changes memory that the subjects share, such as a slice, the after
-//     middleware are not guaranteed to see what was stored.
+//     middleware are not guaranteed to see what was stored. When a multiple method gets the same subject twice and a
+//     before middleware changes its key so that the two are written to different documents, it returns an error
+//     before any batch is committed, as one subject cannot hold both keys.
 //   - The after middleware that are called are the ones the middleware of the repository had when the method started.
 type TaskRepositoryAfterMiddleware interface {
 	AfterInsert(ctx context.Context, subject *Task) error
@@ -213,6 +215,20 @@ func (repo *taskRepository) afterMiddlewares() []TaskRepositoryAfterMiddleware {
 	}
 
 	return afters
+}
+
+// checkQueuedOnce records the document that the subject is queued for, and returns an error when the same subject was
+// queued for another document. first is nil when there is no after middleware, and nothing is checked then.
+func (repo *taskRepository) checkQueuedOnce(first map[*Task]string, i int, subject *Task, id string) error {
+	if first == nil {
+		return nil
+	}
+	if queued, ok := first[subject]; ok && queued != id {
+		return xerrors.Errorf("the same subject is queued for two documents(%d) [%v] and [%v]", i, queued, id)
+	}
+	first[subject] = id
+
+	return nil
 }
 
 func (repo *taskRepository) afterInsert(ctx context.Context, afters []TaskRepositoryAfterMiddleware, subject *Task) error {
@@ -555,6 +571,11 @@ func (repo *taskRepository) InsertMulti(ctx context.Context, subjects []*Task) (
 	afters := repo.afterMiddlewares()
 	hasAfter := len(afters) > 0
 	var afterSubjects []*Task
+	// The document that each subject is queued for: the keys are put back after the commit, and one subject holds one.
+	var queuedIDs map[*Task]string
+	if hasAfter {
+		queuedIDs = make(map[*Task]string, len(subjects))
+	}
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -563,9 +584,15 @@ func (repo *taskRepository) InsertMulti(ctx context.Context, subjects []*Task) (
 		var ref *firestore.DocumentRef
 		if subject.ID == "" {
 			ref = collect.NewDoc()
+			if err := repo.checkQueuedOnce(queuedIDs, i, subject, ref.ID); err != nil {
+				return nil, err
+			}
 			subject.ID = ref.ID
 		} else {
 			ref = collect.Doc(subject.ID)
+			if err := repo.checkQueuedOnce(queuedIDs, i, subject, ref.ID); err != nil {
+				return nil, err
+			}
 			if s, err := ref.Get(ctx); err == nil {
 				return nil, xerrors.Errorf("already exists [%v]: %#v", subject.ID, s)
 			}
@@ -624,12 +651,20 @@ func (repo *taskRepository) UpdateMulti(ctx context.Context, subjects []*Task) (
 	hasAfter := len(afters) > 0
 	var afterSubjects, olds []*Task
 	var written []string
+	// The document that each subject is queued for: the keys are put back after the commit, and one subject holds one.
+	var queuedIDs map[*Task]string
+	if hasAfter {
+		queuedIDs = make(map[*Task]string, len(subjects))
+	}
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
 
 	for i, subject := range subjects {
 		ref := collect.Doc(subject.ID)
+		if err := repo.checkQueuedOnce(queuedIDs, i, subject, ref.ID); err != nil {
+			return err
+		}
 		snapShot, err := ref.Get(ctx)
 		if err != nil {
 			if status.Code(err) == codes.NotFound {
@@ -709,12 +744,20 @@ func (repo *taskRepository) deleteMulti(ctx context.Context, afters []TaskReposi
 	var afterSubjects []*Task
 	var afterOpts [][]DeleteOption
 	var written []string
+	// The document that each subject is queued for: the keys are put back after the commit, and one subject holds one.
+	var queuedIDs map[*Task]string
+	if hasAfter {
+		queuedIDs = make(map[*Task]string, len(subjects))
+	}
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
 
 	for i, subject := range subjects {
 		ref := collect.Doc(subject.ID)
+		if err := repo.checkQueuedOnce(queuedIDs, i, subject, ref.ID); err != nil {
+			return err
+		}
 		if _, err := ref.Get(ctx); err != nil {
 			if status.Code(err) == codes.NotFound {
 				return xerrors.Errorf("not found [%v]: %w", subject.ID, err)
@@ -726,13 +769,13 @@ func (repo *taskRepository) deleteMulti(ctx context.Context, afters []TaskReposi
 			return xerrors.Errorf("before delete error(%d) [%v]: %w", i, subject.ID, err)
 		}
 
+		// The before middleware can change opts for each subject. The options are copied as soon as it is done: the mode
+		// is decided from the copy, and the after middleware get the copy of the subject.
+		applied := append([]DeleteOption(nil), opts...)
 		batch.Delete(ref)
-
 		if hasAfter {
 			afterSubjects = append(afterSubjects, subject)
-			// The before middleware can change opts for each subject, and the mode is read from it just above. The
-			// after middleware get the values that were used for the subject.
-			afterOpts = append(afterOpts, append([]DeleteOption(nil), opts...))
+			afterOpts = append(afterOpts, applied)
 			written = append(written, ref.ID)
 		}
 		i++

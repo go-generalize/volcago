@@ -12,6 +12,7 @@ type ShadowNames struct {
 
 type (
 	afterOld      struct{}
+	applied       struct{}
 	afterOpts     struct{}
 	afterSubjects struct{}
 	afters        struct{}
@@ -23,6 +24,7 @@ type (
 	keys          struct{}
 	old           struct{}
 	olds          struct{}
+	queuedIDs     struct{}
 	snapShot      struct{}
 	written       struct{}
 	writtenOpts   struct{}
