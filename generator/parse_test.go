@@ -51,3 +51,36 @@ func TestParentPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestRedeclared(t *testing.T) {
+	const (
+		left  = "Details.Left"
+		right = "Details.Right"
+		first = "First"
+		item  = "Details.Item"
+		div   = "Divider"
+	)
+
+	tests := []struct {
+		keys []string
+		want []string
+	}{
+		{keys: []string{left, right, div}},
+		{keys: []string{left, div, right}, want: []string{"Details"}},
+		{keys: []string{first, first}, want: []string{first}},
+		{keys: []string{item, "Details.Item.Name"}, want: []string{item}},
+		{keys: []string{"Outer.Inner.First", "Outer.Second", "Outer.Inner.Third"}, want: []string{"Outer.Inner"}},
+	}
+	for _, tt := range tests {
+		got := redeclared(tt.keys)
+		if len(got) != len(tt.want) {
+			t.Errorf("redeclared(%v) = %v, want %v", tt.keys, got, tt.want)
+			continue
+		}
+		for _, w := range tt.want {
+			if !got[w] {
+				t.Errorf("redeclared(%v) = %v, want %v", tt.keys, got, tt.want)
+			}
+		}
+	}
+}

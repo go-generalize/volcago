@@ -516,7 +516,66 @@ func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
 		}
 	}
 
+	// Whatever the checks above miss, the restored fields must not declare a name twice in the
+	// generated params where the kept fields alone do not.
+	var keptKeys, finalKeys []string
+	for _, e := range order {
+		if !e.restored {
+			keptKeys = append(keptKeys, e.rawKey)
+		}
+		if !e.restored || !ps.leftOut[e.rawKey] {
+			finalKeys = append(finalKeys, e.rawKey)
+		}
+	}
+	before := redeclared(keptKeys)
+	for k := range redeclared(finalKeys) {
+		if !before[k] {
+			for r := range restored {
+				ps.leftOut[r] = true
+			}
+			break
+		}
+	}
+
 	return ps.walk("", "", ps.typ, ps.byFieldName, ps.goStruct, []string{}, visit)
+}
+
+// redeclared returns the Go paths that the params generated for the fields at the Go paths keys, in
+// order, declare twice in one struct. The params declare a struct for each run of fields under a
+// path, as GenerateUpdateParam and GenerateSearchParam do.
+func redeclared(keys []string) map[string]bool {
+	dups := map[string]bool{}
+	type frame struct {
+		path     string
+		declared map[string]bool
+	}
+	stack := []frame{{declared: map[string]bool{}}}
+	declare := func(name string) {
+		top := stack[len(stack)-1]
+		path := strings.Join(sliceutil.RemoveEmpty([]string{top.path, name}), ".")
+		if top.declared[name] {
+			dups[path] = true
+		}
+		top.declared[name] = true
+	}
+
+	var layers []string
+	for _, key := range keys {
+		split := strings.Split(key, ".")
+		common := 0
+		for common < len(split)-1 && common < len(layers) && split[common] == layers[common] {
+			common++
+		}
+		stack = stack[:common+1]
+		for i := common; i < len(split)-1; i++ {
+			declare(split[i])
+			stack = append(stack, frame{path: strings.Join(split[:i+1], "."), declared: map[string]bool{}})
+		}
+		layers = split[:len(split)-1]
+		declare(split[len(split)-1])
+	}
+
+	return dups
 }
 
 // parentPaths returns the paths above the Go path key, such as A and A.B for A.B.C.
