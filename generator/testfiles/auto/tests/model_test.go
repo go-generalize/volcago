@@ -2694,6 +2694,8 @@ type rekeyAccount struct {
 	inserted, updated, updatedOld, deleted []string
 	// The subjects that the after middleware got. They set Handle, which the caller can see if they are its subjects.
 	insertedSubjects, updatedSubjects, deletedSubjects []*model.Account
+	// err is returned by the after middleware.
+	err error
 }
 
 func (m *rekeyAccount) BeforeInsert(_ context.Context, subject *model.Account) (bool, error) {
@@ -2719,7 +2721,7 @@ func (m *rekeyAccount) AfterInsert(_ context.Context, subject *model.Account) er
 	m.inserted = append(m.inserted, subject.ID)
 	m.insertedSubjects = append(m.insertedSubjects, subject)
 	subject.Handle = "touched by after"
-	return nil
+	return m.err
 }
 
 func (m *rekeyAccount) AfterUpdate(_ context.Context, old, subject *model.Account) error {
@@ -2727,14 +2729,14 @@ func (m *rekeyAccount) AfterUpdate(_ context.Context, old, subject *model.Accoun
 	m.updatedOld = append(m.updatedOld, old.ID)
 	m.updatedSubjects = append(m.updatedSubjects, subject)
 	subject.Handle = "touched by after"
-	return nil
+	return m.err
 }
 
 func (m *rekeyAccount) AfterDelete(_ context.Context, subject *model.Account, _ ...model.DeleteOption) error {
 	m.deleted = append(m.deleted, subject.ID)
 	m.deletedSubjects = append(m.deletedSubjects, subject)
 	subject.Handle = "touched by after"
-	return nil
+	return m.err
 }
 
 func (m *rekeyAccount) AfterDeleteByID(context.Context, []string, ...model.DeleteOption) error {
@@ -3530,4 +3532,185 @@ func TestAfterMiddlewareIsTakenWhenTheMethodStarts(t *testing.T) {
 	if len(recorder.calls) != 0 {
 		t.Fatalf("want the after middleware that was added later not called, got %q", recorder.calls)
 	}
+}
+
+func TestMultiPutsBackAllTheKeysBeforeTheFirstAfter(t *testing.T) {
+	// The after middleware of the first subject fails: the subjects after it have the keys written too, not the ones
+	// the before middleware set.
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	errAfter := xerrors.New("after middleware failed")
+	m := &rekeyAccount{err: errAfter}
+	repo := model.NewAccountRepository(client, m)
+	plain := model.NewAccountRepository(client)
+
+	accounts := []*model.Account{{Email: "put back 1 " + suffix}, {Email: "put back 2 " + suffix}}
+	ids, err := repo.InsertMulti(ctx, accounts)
+	if !xerrors.Is(err, errAfter) {
+		t.Fatalf("want the error of the middleware, got %+v", err)
+	}
+	t.Cleanup(func() {
+		for _, id := range ids {
+			_ = plain.DeleteByID(context.Background(), id)
+		}
+	})
+	if len(ids) != 2 || len(m.inserted) != 1 {
+		t.Fatalf("want 2 ids and 1 call, got %q and %q", ids, m.inserted)
+	}
+	for i, a := range accounts {
+		if a.ID != ids[i] {
+			t.Fatalf("InsertMulti: want the key %q in the subject %d, got %q", ids[i], i, a.ID)
+		}
+	}
+
+	for i, a := range accounts {
+		a.ID = ids[i]
+		a.Handle = ""
+		a.Email = fmt.Sprintf("put back %d updated %s", i+1, suffix)
+	}
+	m.updated = nil
+	if err = repo.UpdateMulti(ctx, accounts); !xerrors.Is(err, errAfter) {
+		t.Fatalf("want the error of the middleware, got %+v", err)
+	}
+	if len(m.updated) != 1 {
+		t.Fatalf("want 1 call, got %q", m.updated)
+	}
+	for i, a := range accounts {
+		if a.ID != ids[i] {
+			t.Fatalf("UpdateMulti: want the key %q in the subject %d, got %q", ids[i], i, a.ID)
+		}
+	}
+
+	for i, a := range accounts {
+		a.ID = ids[i]
+		a.Handle = ""
+	}
+	m.deleted = nil
+	if err = repo.DeleteMulti(ctx, accounts); !xerrors.Is(err, errAfter) {
+		t.Fatalf("want the error of the middleware, got %+v", err)
+	}
+	if len(m.deleted) != 1 {
+		t.Fatalf("want 1 call, got %q", m.deleted)
+	}
+	for i, a := range accounts {
+		if a.ID != ids[i] {
+			t.Fatalf("DeleteMulti: want the key %q in the subject %d, got %q", ids[i], i, a.ID)
+		}
+	}
+}
+
+// holdOptsLock is a middleware of Lock that keeps the options of BeforeDelete, and changes them in AfterDelete.
+type holdOptsLock struct {
+	held []model.DeleteOption
+}
+
+func (m *holdOptsLock) BeforeInsert(context.Context, *model.Lock) (bool, error) { return true, nil }
+
+func (m *holdOptsLock) BeforeUpdate(context.Context, *model.Lock, *model.Lock) (bool, error) {
+	return true, nil
+}
+
+func (m *holdOptsLock) BeforeDelete(_ context.Context, _ *model.Lock, opts ...model.DeleteOption) (bool, error) {
+	m.held = opts
+	return true, nil
+}
+
+func (m *holdOptsLock) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *holdOptsLock) AfterInsert(context.Context, *model.Lock) error { return nil }
+
+func (m *holdOptsLock) AfterUpdate(context.Context, *model.Lock, *model.Lock) error { return nil }
+
+func (m *holdOptsLock) AfterDelete(context.Context, *model.Lock, ...model.DeleteOption) error {
+	for i := range m.held {
+		m.held[i].Mode = model.DeleteModeHard
+	}
+	return nil
+}
+
+func (m *holdOptsLock) AfterDeleteByID(context.Context, []string, ...model.DeleteOption) error {
+	return nil
+}
+
+func TestAfterDeleteGetsTheModeOfTheDeleteWhenOptsAreHeld(t *testing.T) {
+	// A middleware keeps the options it gets in BeforeDelete and changes them in AfterDelete. The after middleware
+	// after it get the mode that the delete used.
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	plain := model.NewLockRepository(client)
+	rec := &recordModeLock{}
+	repo := model.NewLockRepository(client, &holdOptsLock{}, rec)
+	soft := model.DeleteOption{Mode: model.DeleteModeSoft}
+
+	lock := &model.Lock{Text2: "held single " + suffix}
+	id, err := plain.Insert(ctx, lock)
+	if err != nil {
+		t.Fatalf("failed to insert: %+v", err)
+	}
+	if err = repo.Delete(ctx, lock, soft); err != nil {
+		t.Fatalf("failed to delete: %+v", err)
+	}
+	if want := []string{id + " soft"}; !reflect.DeepEqual(rec.deleted, want) {
+		t.Fatalf("Delete: want %q, got %q", want, rec.deleted)
+	}
+
+	rec.deleted, rec.deletedBy = nil, nil
+	id, err = plain.Insert(ctx, &model.Lock{Text2: "held by id " + suffix})
+	if err != nil {
+		t.Fatalf("failed to insert: %+v", err)
+	}
+	if err = repo.DeleteByID(ctx, id, soft); err != nil {
+		t.Fatalf("failed to delete: %+v", err)
+	}
+	if want := []string{id + " soft"}; !reflect.DeepEqual(rec.deleted, want) || !reflect.DeepEqual(rec.deletedBy, want) {
+		t.Fatalf("DeleteByID: want %q, got %q and %q", want, rec.deleted, rec.deletedBy)
+	}
+	// The document is soft deleted, as the mode of the delete was.
+	if _, err = plain.Get(ctx, id); !xerrors.Is(err, model.ErrAlreadyDeleted) {
+		t.Fatalf("want the data soft deleted: %+v", err)
+	}
+}
+
+// recordModeLock is a middleware of Lock whose after middleware record the mode they get.
+type recordModeLock struct {
+	deleted   []string
+	deletedBy []string
+}
+
+func (m *recordModeLock) BeforeInsert(context.Context, *model.Lock) (bool, error) { return true, nil }
+
+func (m *recordModeLock) BeforeUpdate(context.Context, *model.Lock, *model.Lock) (bool, error) {
+	return true, nil
+}
+
+func (m *recordModeLock) BeforeDelete(context.Context, *model.Lock, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *recordModeLock) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *recordModeLock) AfterInsert(context.Context, *model.Lock) error { return nil }
+
+func (m *recordModeLock) AfterUpdate(context.Context, *model.Lock, *model.Lock) error { return nil }
+
+func (m *recordModeLock) AfterDelete(_ context.Context, subject *model.Lock, opts ...model.DeleteOption) error {
+	m.deleted = append(m.deleted, subject.ID+" "+modeName(opts))
+	return nil
+}
+
+func (m *recordModeLock) AfterDeleteByID(_ context.Context, ids []string, opts ...model.DeleteOption) error {
+	m.deletedBy = append(m.deletedBy, strings.Join(ids, ",")+" "+modeName(opts))
+	return nil
 }
