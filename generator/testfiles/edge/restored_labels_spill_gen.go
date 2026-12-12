@@ -65,6 +65,29 @@ type RestoredLabelsSpillRepositoryMiddleware interface {
 	BeforeDeleteByID(ctx context.Context, ids []string, opts ...DeleteOption) (bool, error)
 }
 
+// RestoredLabelsSpillRepositoryAfterMiddleware - after middleware of RestoredLabelsSpillRepository
+//
+// A value passed to NewRestoredLabelsSpillRepository as a RestoredLabelsSpillRepositoryMiddleware that also implements this interface
+// is called after the write to Firestore succeeded. It is meant for work that follows the stored data, such as
+// sending it to a search engine.
+//
+//   - The methods are called by Insert, InsertMulti, Update, UpdateMulti, Delete, DeleteMulti, DeleteByID
+//     and DeleteMultiByIDs, in the order the middleware were passed. The first error stops the calls
+//     and is returned by the method. The write is not rolled back, so the data is already stored when an error is returned.
+//   - The *WithTx methods and StrictUpdate do not call them. A transaction may still be retried or fail at commit
+//     after the method returned, so the middleware cannot know that the data is stored.
+//     StrictUpdate has neither the old nor the new subject, and does not call BeforeUpdate either.
+//   - The multiple methods call them once all the batches of 500 documents are committed. When a batch fails, the
+//     batches that were already committed are not passed to the middleware.
+//   - AfterDelete is called for each deleted subject, also by DeleteByID and DeleteMultiByIDs.
+//     Those two then call AfterDeleteByID once with the keys.
+type RestoredLabelsSpillRepositoryAfterMiddleware interface {
+	AfterInsert(ctx context.Context, subject *RestoredLabelsSpill) error
+	AfterUpdate(ctx context.Context, old, subject *RestoredLabelsSpill) error
+	AfterDelete(ctx context.Context, subject *RestoredLabelsSpill, opts ...DeleteOption) error
+	AfterDeleteByID(ctx context.Context, ids []string, opts ...DeleteOption) error
+}
+
 type restoredLabelsSpillRepository struct {
 	collectionName   string
 	firestoreClient  *firestore.Client
@@ -153,6 +176,54 @@ func (repo *restoredLabelsSpillRepository) beforeDelete(ctx context.Context, sub
 	return nil
 }
 
+func (repo *restoredLabelsSpillRepository) afterInsert(ctx context.Context, subject *RestoredLabelsSpill) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.(RestoredLabelsSpillRepositoryAfterMiddleware); ok {
+			if err := am.AfterInsert(ctx, subject); err != nil {
+				return xerrors.Errorf("afterInsert.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
+func (repo *restoredLabelsSpillRepository) afterUpdate(ctx context.Context, old, subject *RestoredLabelsSpill) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.(RestoredLabelsSpillRepositoryAfterMiddleware); ok {
+			if err := am.AfterUpdate(ctx, old, subject); err != nil {
+				return xerrors.Errorf("afterUpdate.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
+func (repo *restoredLabelsSpillRepository) afterDelete(ctx context.Context, subject *RestoredLabelsSpill, opts ...DeleteOption) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.(RestoredLabelsSpillRepositoryAfterMiddleware); ok {
+			if err := am.AfterDelete(ctx, subject, opts...); err != nil {
+				return xerrors.Errorf("afterDelete.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
+func (repo *restoredLabelsSpillRepository) afterDeleteByID(ctx context.Context, ids []string, opts ...DeleteOption) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.(RestoredLabelsSpillRepositoryAfterMiddleware); ok {
+			if err := am.AfterDeleteByID(ctx, ids, opts...); err != nil {
+				return xerrors.Errorf("afterDeleteByID.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
 // GetCollection - *firestore.CollectionRef getter
 func (repo *restoredLabelsSpillRepository) GetCollection() *firestore.CollectionRef {
 	return repo.firestoreClient.Collection(repo.collectionName)
@@ -235,6 +306,7 @@ func (repo *restoredLabelsSpillRepository) GetWithDoc(ctx context.Context, doc *
 }
 
 // Insert - insert of `RestoredLabelsSpill`
+// When an after middleware returns an error, the error is returned with the id, and the data stays inserted.
 func (repo *restoredLabelsSpillRepository) Insert(ctx context.Context, subject *RestoredLabelsSpill) (_ string, err error) {
 	if err := repo.beforeInsert(ctx, subject); err != nil {
 		return "", xerrors.Errorf("before insert error: %w", err)
@@ -244,10 +316,20 @@ func (repo *restoredLabelsSpillRepository) Insert(ctx context.Context, subject *
 		return "", xerrors.Errorf("failed to saveIndexes: %w", err)
 	}
 
-	return repo.insert(ctx, subject)
+	id, err := repo.insert(ctx, subject)
+	if err != nil {
+		return "", err
+	}
+
+	if err = repo.afterInsert(ctx, subject); err != nil {
+		return id, xerrors.Errorf("after insert error: %w", err)
+	}
+
+	return id, nil
 }
 
 // Update - update of `RestoredLabelsSpill`
+// When an after middleware returns an error, the error is returned, and the data stays updated.
 func (repo *restoredLabelsSpillRepository) Update(ctx context.Context, subject *RestoredLabelsSpill) (err error) {
 	doc := repo.GetDocRef(subject.ID)
 
@@ -267,7 +349,15 @@ func (repo *restoredLabelsSpillRepository) Update(ctx context.Context, subject *
 		return xerrors.Errorf("failed to saveIndexes: %w", err)
 	}
 
-	return repo.update(ctx, subject)
+	if err := repo.update(ctx, subject); err != nil {
+		return err
+	}
+
+	if err := repo.afterUpdate(ctx, old, subject); err != nil {
+		return xerrors.Errorf("after update error: %w", err)
+	}
+
+	return nil
 }
 
 // StrictUpdate - strict update of `RestoredLabelsSpill`
@@ -276,15 +366,25 @@ func (repo *restoredLabelsSpillRepository) StrictUpdate(ctx context.Context, id 
 }
 
 // Delete - delete of `RestoredLabelsSpill`
+// When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *restoredLabelsSpillRepository) Delete(ctx context.Context, subject *RestoredLabelsSpill, opts ...DeleteOption) (err error) {
 	if err := repo.beforeDelete(ctx, subject, opts...); err != nil {
 		return xerrors.Errorf("before delete error: %w", err)
 	}
 
-	return repo.deleteByID(ctx, subject.ID)
+	if err := repo.deleteByID(ctx, subject.ID); err != nil {
+		return err
+	}
+
+	if err := repo.afterDelete(ctx, subject, opts...); err != nil {
+		return xerrors.Errorf("after delete error: %w", err)
+	}
+
+	return nil
 }
 
 // DeleteByID - delete `RestoredLabelsSpill` by `RestoredLabelsSpill.ID`
+// When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *restoredLabelsSpillRepository) DeleteByID(ctx context.Context, id string, opts ...DeleteOption) (err error) {
 	subject, err := repo.Get(ctx, id)
 	if err != nil {
@@ -295,7 +395,15 @@ func (repo *restoredLabelsSpillRepository) DeleteByID(ctx context.Context, id st
 		return xerrors.Errorf("before delete error: %w", err)
 	}
 
-	return repo.Delete(ctx, subject, opts...)
+	if err := repo.Delete(ctx, subject, opts...); err != nil {
+		return err
+	}
+
+	if err := repo.afterDeleteByID(ctx, []string{id}, opts...); err != nil {
+		return xerrors.Errorf("after delete by id error: %w", err)
+	}
+
+	return nil
 }
 
 // GetMulti - get `RestoredLabelsSpill` in bulk by array of `RestoredLabelsSpill.ID`
@@ -304,6 +412,8 @@ func (repo *restoredLabelsSpillRepository) GetMulti(ctx context.Context, ids []s
 }
 
 // InsertMulti - bulk insert of `RestoredLabelsSpill`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned with the ids, and the data stays inserted.
 func (repo *restoredLabelsSpillRepository) InsertMulti(ctx context.Context, subjects []*RestoredLabelsSpill) (_ []string, er error) {
 
 	ids := make([]string, 0, len(subjects))
@@ -347,12 +457,21 @@ func (repo *restoredLabelsSpillRepository) InsertMulti(ctx context.Context, subj
 		}
 	}
 
+	for i, subject := range subjects {
+		if err := repo.afterInsert(ctx, subject); err != nil {
+			return ids, xerrors.Errorf("after insert error(%d) [%v]: %w", i, subject.ID, err)
+		}
+	}
+
 	return ids, nil
 }
 
 // UpdateMulti - bulk update of `RestoredLabelsSpill`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays updated.
 func (repo *restoredLabelsSpillRepository) UpdateMulti(ctx context.Context, subjects []*RestoredLabelsSpill) (er error) {
 
+	olds := make([]*RestoredLabelsSpill, 0, len(subjects))
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -381,6 +500,7 @@ func (repo *restoredLabelsSpillRepository) UpdateMulti(ctx context.Context, subj
 		}
 
 		batch.Set(ref, subject)
+		olds = append(olds, old)
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -395,10 +515,18 @@ func (repo *restoredLabelsSpillRepository) UpdateMulti(ctx context.Context, subj
 		}
 	}
 
+	for i, subject := range subjects {
+		if err := repo.afterUpdate(ctx, olds[i], subject); err != nil {
+			return xerrors.Errorf("after update error(%d) [%v]: %w", i, subject.ID, err)
+		}
+	}
+
 	return nil
 }
 
 // DeleteMulti - bulk delete of `RestoredLabelsSpill`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *restoredLabelsSpillRepository) DeleteMulti(ctx context.Context, subjects []*RestoredLabelsSpill, opts ...DeleteOption) (er error) {
 
 	batches := make([]*firestore.WriteBatch, 0)
@@ -434,10 +562,18 @@ func (repo *restoredLabelsSpillRepository) DeleteMulti(ctx context.Context, subj
 		}
 	}
 
+	for i, subject := range subjects {
+		if err := repo.afterDelete(ctx, subject, opts...); err != nil {
+			return xerrors.Errorf("after delete error(%d) [%v]: %w", i, subject.ID, err)
+		}
+	}
+
 	return nil
 }
 
 // DeleteMultiByIDs - delete `RestoredLabelsSpill` in bulk by array of `RestoredLabelsSpill.ID`
+// The after middleware are called once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *restoredLabelsSpillRepository) DeleteMultiByIDs(ctx context.Context, ids []string, opts ...DeleteOption) (er error) {
 	subjects := make([]*RestoredLabelsSpill, len(ids))
 
@@ -453,7 +589,15 @@ func (repo *restoredLabelsSpillRepository) DeleteMultiByIDs(ctx context.Context,
 		subjects[i] = subject
 	}
 
-	return repo.DeleteMulti(ctx, subjects, opts...)
+	if err := repo.DeleteMulti(ctx, subjects, opts...); err != nil {
+		return err
+	}
+
+	if err := repo.afterDeleteByID(ctx, ids, opts...); err != nil {
+		return xerrors.Errorf("after delete by ids error: %w", err)
+	}
+
+	return nil
 }
 
 // SearchWithTx - search documents in transaction

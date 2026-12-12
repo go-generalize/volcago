@@ -679,3 +679,93 @@ func (mr *MockRestoredScopeRepositoryMiddlewareMockRecorder) BeforeUpdate(ctx, o
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BeforeUpdate", reflect.TypeOf((*MockRestoredScopeRepositoryMiddleware)(nil).BeforeUpdate), ctx, old, subject)
 }
+
+// MockRestoredScopeRepositoryAfterMiddleware is a mock of RestoredScopeRepositoryAfterMiddleware interface.
+type MockRestoredScopeRepositoryAfterMiddleware struct {
+	ctrl     *gomock.Controller
+	recorder *MockRestoredScopeRepositoryAfterMiddlewareMockRecorder
+	isgomock struct{}
+}
+
+// MockRestoredScopeRepositoryAfterMiddlewareMockRecorder is the mock recorder for MockRestoredScopeRepositoryAfterMiddleware.
+type MockRestoredScopeRepositoryAfterMiddlewareMockRecorder struct {
+	mock *MockRestoredScopeRepositoryAfterMiddleware
+}
+
+// NewMockRestoredScopeRepositoryAfterMiddleware creates a new mock instance.
+func NewMockRestoredScopeRepositoryAfterMiddleware(ctrl *gomock.Controller) *MockRestoredScopeRepositoryAfterMiddleware {
+	mock := &MockRestoredScopeRepositoryAfterMiddleware{ctrl: ctrl}
+	mock.recorder = &MockRestoredScopeRepositoryAfterMiddlewareMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockRestoredScopeRepositoryAfterMiddleware) EXPECT() *MockRestoredScopeRepositoryAfterMiddlewareMockRecorder {
+	return m.recorder
+}
+
+// AfterDelete mocks base method.
+func (m *MockRestoredScopeRepositoryAfterMiddleware) AfterDelete(ctx context.Context, subject *edge.RestoredScope, opts ...edge.DeleteOption) error {
+	m.ctrl.T.Helper()
+	varargs := []any{ctx, subject}
+	for _, a := range opts {
+		varargs = append(varargs, a)
+	}
+	ret := m.ctrl.Call(m, "AfterDelete", varargs...)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AfterDelete indicates an expected call of AfterDelete.
+func (mr *MockRestoredScopeRepositoryAfterMiddlewareMockRecorder) AfterDelete(ctx, subject any, opts ...any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	varargs := append([]any{ctx, subject}, opts...)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterDelete", reflect.TypeOf((*MockRestoredScopeRepositoryAfterMiddleware)(nil).AfterDelete), varargs...)
+}
+
+// AfterDeleteByID mocks base method.
+func (m *MockRestoredScopeRepositoryAfterMiddleware) AfterDeleteByID(ctx context.Context, ids []string, opts ...edge.DeleteOption) error {
+	m.ctrl.T.Helper()
+	varargs := []any{ctx, ids}
+	for _, a := range opts {
+		varargs = append(varargs, a)
+	}
+	ret := m.ctrl.Call(m, "AfterDeleteByID", varargs...)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AfterDeleteByID indicates an expected call of AfterDeleteByID.
+func (mr *MockRestoredScopeRepositoryAfterMiddlewareMockRecorder) AfterDeleteByID(ctx, ids any, opts ...any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	varargs := append([]any{ctx, ids}, opts...)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterDeleteByID", reflect.TypeOf((*MockRestoredScopeRepositoryAfterMiddleware)(nil).AfterDeleteByID), varargs...)
+}
+
+// AfterInsert mocks base method.
+func (m *MockRestoredScopeRepositoryAfterMiddleware) AfterInsert(ctx context.Context, subject *edge.RestoredScope) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AfterInsert", ctx, subject)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AfterInsert indicates an expected call of AfterInsert.
+func (mr *MockRestoredScopeRepositoryAfterMiddlewareMockRecorder) AfterInsert(ctx, subject any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterInsert", reflect.TypeOf((*MockRestoredScopeRepositoryAfterMiddleware)(nil).AfterInsert), ctx, subject)
+}
+
+// AfterUpdate mocks base method.
+func (m *MockRestoredScopeRepositoryAfterMiddleware) AfterUpdate(ctx context.Context, old, subject *edge.RestoredScope) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AfterUpdate", ctx, old, subject)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AfterUpdate indicates an expected call of AfterUpdate.
+func (mr *MockRestoredScopeRepositoryAfterMiddlewareMockRecorder) AfterUpdate(ctx, old, subject any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterUpdate", reflect.TypeOf((*MockRestoredScopeRepositoryAfterMiddleware)(nil).AfterUpdate), ctx, old, subject)
+}

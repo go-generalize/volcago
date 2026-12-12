@@ -64,6 +64,29 @@ type RestoredGenericRepositoryMiddleware interface {
 	BeforeDeleteByID(ctx context.Context, ids []string, opts ...DeleteOption) (bool, error)
 }
 
+// RestoredGenericRepositoryAfterMiddleware - after middleware of RestoredGenericRepository
+//
+// A value passed to NewRestoredGenericRepository as a RestoredGenericRepositoryMiddleware that also implements this interface
+// is called after the write to Firestore succeeded. It is meant for work that follows the stored data, such as
+// sending it to a search engine.
+//
+//   - The methods are called by Insert, InsertMulti, Update, UpdateMulti, Delete, DeleteMulti, DeleteByID
+//     and DeleteMultiByIDs, in the order the middleware were passed. The first error stops the calls
+//     and is returned by the method. The write is not rolled back, so the data is already stored when an error is returned.
+//   - The *WithTx methods and StrictUpdate do not call them. A transaction may still be retried or fail at commit
+//     after the method returned, so the middleware cannot know that the data is stored.
+//     StrictUpdate has neither the old nor the new subject, and does not call BeforeUpdate either.
+//   - The multiple methods call them once all the batches of 500 documents are committed. When a batch fails, the
+//     batches that were already committed are not passed to the middleware.
+//   - AfterDelete is called for each deleted subject, also by DeleteByID and DeleteMultiByIDs.
+//     Those two then call AfterDeleteByID once with the keys.
+type RestoredGenericRepositoryAfterMiddleware interface {
+	AfterInsert(ctx context.Context, subject *RestoredGeneric) error
+	AfterUpdate(ctx context.Context, old, subject *RestoredGeneric) error
+	AfterDelete(ctx context.Context, subject *RestoredGeneric, opts ...DeleteOption) error
+	AfterDeleteByID(ctx context.Context, ids []string, opts ...DeleteOption) error
+}
+
 type restoredGenericRepository struct {
 	collectionName   string
 	firestoreClient  *firestore.Client
@@ -152,6 +175,54 @@ func (repo *restoredGenericRepository) beforeDelete(ctx context.Context, subject
 	return nil
 }
 
+func (repo *restoredGenericRepository) afterInsert(ctx context.Context, subject *RestoredGeneric) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.(RestoredGenericRepositoryAfterMiddleware); ok {
+			if err := am.AfterInsert(ctx, subject); err != nil {
+				return xerrors.Errorf("afterInsert.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
+func (repo *restoredGenericRepository) afterUpdate(ctx context.Context, old, subject *RestoredGeneric) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.(RestoredGenericRepositoryAfterMiddleware); ok {
+			if err := am.AfterUpdate(ctx, old, subject); err != nil {
+				return xerrors.Errorf("afterUpdate.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
+func (repo *restoredGenericRepository) afterDelete(ctx context.Context, subject *RestoredGeneric, opts ...DeleteOption) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.(RestoredGenericRepositoryAfterMiddleware); ok {
+			if err := am.AfterDelete(ctx, subject, opts...); err != nil {
+				return xerrors.Errorf("afterDelete.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
+func (repo *restoredGenericRepository) afterDeleteByID(ctx context.Context, ids []string, opts ...DeleteOption) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.(RestoredGenericRepositoryAfterMiddleware); ok {
+			if err := am.AfterDeleteByID(ctx, ids, opts...); err != nil {
+				return xerrors.Errorf("afterDeleteByID.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
 // GetCollection - *firestore.CollectionRef getter
 func (repo *restoredGenericRepository) GetCollection() *firestore.CollectionRef {
 	return repo.firestoreClient.Collection(repo.collectionName)
@@ -219,15 +290,26 @@ func (repo *restoredGenericRepository) GetWithDoc(ctx context.Context, doc *fire
 }
 
 // Insert - insert of `RestoredGeneric`
+// When an after middleware returns an error, the error is returned with the id, and the data stays inserted.
 func (repo *restoredGenericRepository) Insert(ctx context.Context, subject *RestoredGeneric) (_ string, err error) {
 	if err := repo.beforeInsert(ctx, subject); err != nil {
 		return "", xerrors.Errorf("before insert error: %w", err)
 	}
 
-	return repo.insert(ctx, subject)
+	id, err := repo.insert(ctx, subject)
+	if err != nil {
+		return "", err
+	}
+
+	if err = repo.afterInsert(ctx, subject); err != nil {
+		return id, xerrors.Errorf("after insert error: %w", err)
+	}
+
+	return id, nil
 }
 
 // Update - update of `RestoredGeneric`
+// When an after middleware returns an error, the error is returned, and the data stays updated.
 func (repo *restoredGenericRepository) Update(ctx context.Context, subject *RestoredGeneric) (err error) {
 	doc := repo.GetDocRef(subject.ID)
 
@@ -243,7 +325,15 @@ func (repo *restoredGenericRepository) Update(ctx context.Context, subject *Rest
 		return xerrors.Errorf("before update error: %w", err)
 	}
 
-	return repo.update(ctx, subject)
+	if err := repo.update(ctx, subject); err != nil {
+		return err
+	}
+
+	if err := repo.afterUpdate(ctx, old, subject); err != nil {
+		return xerrors.Errorf("after update error: %w", err)
+	}
+
+	return nil
 }
 
 // StrictUpdate - strict update of `RestoredGeneric`
@@ -252,15 +342,25 @@ func (repo *restoredGenericRepository) StrictUpdate(ctx context.Context, id stri
 }
 
 // Delete - delete of `RestoredGeneric`
+// When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *restoredGenericRepository) Delete(ctx context.Context, subject *RestoredGeneric, opts ...DeleteOption) (err error) {
 	if err := repo.beforeDelete(ctx, subject, opts...); err != nil {
 		return xerrors.Errorf("before delete error: %w", err)
 	}
 
-	return repo.deleteByID(ctx, subject.ID)
+	if err := repo.deleteByID(ctx, subject.ID); err != nil {
+		return err
+	}
+
+	if err := repo.afterDelete(ctx, subject, opts...); err != nil {
+		return xerrors.Errorf("after delete error: %w", err)
+	}
+
+	return nil
 }
 
 // DeleteByID - delete `RestoredGeneric` by `RestoredGeneric.ID`
+// When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *restoredGenericRepository) DeleteByID(ctx context.Context, id string, opts ...DeleteOption) (err error) {
 	subject, err := repo.Get(ctx, id)
 	if err != nil {
@@ -271,7 +371,15 @@ func (repo *restoredGenericRepository) DeleteByID(ctx context.Context, id string
 		return xerrors.Errorf("before delete error: %w", err)
 	}
 
-	return repo.Delete(ctx, subject, opts...)
+	if err := repo.Delete(ctx, subject, opts...); err != nil {
+		return err
+	}
+
+	if err := repo.afterDeleteByID(ctx, []string{id}, opts...); err != nil {
+		return xerrors.Errorf("after delete by id error: %w", err)
+	}
+
+	return nil
 }
 
 // GetMulti - get `RestoredGeneric` in bulk by array of `RestoredGeneric.ID`
@@ -280,6 +388,8 @@ func (repo *restoredGenericRepository) GetMulti(ctx context.Context, ids []strin
 }
 
 // InsertMulti - bulk insert of `RestoredGeneric`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned with the ids, and the data stays inserted.
 func (repo *restoredGenericRepository) InsertMulti(ctx context.Context, subjects []*RestoredGeneric) (_ []string, er error) {
 
 	ids := make([]string, 0, len(subjects))
@@ -319,12 +429,21 @@ func (repo *restoredGenericRepository) InsertMulti(ctx context.Context, subjects
 		}
 	}
 
+	for i, subject := range subjects {
+		if err := repo.afterInsert(ctx, subject); err != nil {
+			return ids, xerrors.Errorf("after insert error(%d) [%v]: %w", i, subject.ID, err)
+		}
+	}
+
 	return ids, nil
 }
 
 // UpdateMulti - bulk update of `RestoredGeneric`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays updated.
 func (repo *restoredGenericRepository) UpdateMulti(ctx context.Context, subjects []*RestoredGeneric) (er error) {
 
+	olds := make([]*RestoredGeneric, 0, len(subjects))
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -349,6 +468,7 @@ func (repo *restoredGenericRepository) UpdateMulti(ctx context.Context, subjects
 		}
 
 		batch.Set(ref, subject)
+		olds = append(olds, old)
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -363,10 +483,18 @@ func (repo *restoredGenericRepository) UpdateMulti(ctx context.Context, subjects
 		}
 	}
 
+	for i, subject := range subjects {
+		if err := repo.afterUpdate(ctx, olds[i], subject); err != nil {
+			return xerrors.Errorf("after update error(%d) [%v]: %w", i, subject.ID, err)
+		}
+	}
+
 	return nil
 }
 
 // DeleteMulti - bulk delete of `RestoredGeneric`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *restoredGenericRepository) DeleteMulti(ctx context.Context, subjects []*RestoredGeneric, opts ...DeleteOption) (er error) {
 
 	batches := make([]*firestore.WriteBatch, 0)
@@ -402,10 +530,18 @@ func (repo *restoredGenericRepository) DeleteMulti(ctx context.Context, subjects
 		}
 	}
 
+	for i, subject := range subjects {
+		if err := repo.afterDelete(ctx, subject, opts...); err != nil {
+			return xerrors.Errorf("after delete error(%d) [%v]: %w", i, subject.ID, err)
+		}
+	}
+
 	return nil
 }
 
 // DeleteMultiByIDs - delete `RestoredGeneric` in bulk by array of `RestoredGeneric.ID`
+// The after middleware are called once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *restoredGenericRepository) DeleteMultiByIDs(ctx context.Context, ids []string, opts ...DeleteOption) (er error) {
 	subjects := make([]*RestoredGeneric, len(ids))
 
@@ -421,7 +557,15 @@ func (repo *restoredGenericRepository) DeleteMultiByIDs(ctx context.Context, ids
 		subjects[i] = subject
 	}
 
-	return repo.DeleteMulti(ctx, subjects, opts...)
+	if err := repo.DeleteMulti(ctx, subjects, opts...); err != nil {
+		return err
+	}
+
+	if err := repo.afterDeleteByID(ctx, ids, opts...); err != nil {
+		return xerrors.Errorf("after delete by ids error: %w", err)
+	}
+
+	return nil
 }
 
 // SearchWithTx - search documents in transaction

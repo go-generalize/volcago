@@ -32,6 +32,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "GetWithDocFunc" . }} {
 }
 
 // Insert - insert of `{{ .StructName }}`
+// When an after middleware returns an error, the error is returned with the id, and the data stays inserted.
 func (repo *{{ .RepositoryStructName }}) {{ template "InsertFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
@@ -46,10 +47,20 @@ func (repo *{{ .RepositoryStructName }}) {{ template "InsertFunc" . }} {
 		return "", xerrors.Errorf("failed to saveIndexes: %w", err)
 	}
 {{ end }}
-	return repo.insert(ctx, subject)
+	id, err := repo.insert(ctx, subject)
+	if err != nil {
+		return "", err
+	}
+
+	if err = repo.afterInsert(ctx, subject); err != nil {
+		return id, xerrors.Errorf("after insert error: %w", err)
+	}
+
+	return id, nil
 }
 
 // Update - update of `{{ .StructName }}`
+// When an after middleware returns an error, the error is returned, and the data stays updated.
 func (repo *{{ .RepositoryStructName }}) {{ template "UpdateFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
@@ -74,7 +85,15 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateFunc" . }} {
 		return xerrors.Errorf("failed to saveIndexes: %w", err)
 	}
 {{ end }}
-	return repo.update(ctx, subject)
+	if err := repo.update(ctx, subject); err != nil {
+		return err
+	}
+
+	if err := repo.afterUpdate(ctx, old, subject); err != nil {
+		return xerrors.Errorf("after update error: %w", err)
+	}
+
+	return nil
 }
 
 // StrictUpdate - strict update of `{{ .StructName }}`
@@ -88,6 +107,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "StrictUpdateFunc" . }} {
 }
 
 // Delete - delete of `{{ .StructName }}`
+// When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *{{ .RepositoryStructName }}) {{ template "DeleteFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
@@ -105,14 +125,26 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteFunc" . }} {
 		if err := repo.update(ctx, subject); err != nil {
 			return xerrors.Errorf("error in update method: %w", err)
 		}
+		if err := repo.afterDelete(ctx, subject, opts...); err != nil {
+			return xerrors.Errorf("after delete error: %w", err)
+		}
 		return nil
 	}
 {{- end }}
 
-	return repo.deleteBy{{ .KeyFieldName }}(ctx, subject.{{ .KeyFieldName }})
+	if err := repo.deleteBy{{ .KeyFieldName }}(ctx, subject.{{ .KeyFieldName }}); err != nil {
+		return err
+	}
+
+	if err := repo.afterDelete(ctx, subject, opts...); err != nil {
+		return xerrors.Errorf("after delete error: %w", err)
+	}
+
+	return nil
 }
 
 // DeleteBy{{ .KeyFieldName }} - delete `{{ .StructName }}` by `{{ .StructName }}.{{ .KeyFieldName }}`
+// When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *{{ .RepositoryStructName }}) {{ template "DeleteByFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
@@ -134,10 +166,24 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteByFunc" . }} {
 		if err := repo.update(ctx, subject); err != nil {
 			return xerrors.Errorf("error in update method: %w", err)
 		}
+		if err := repo.afterDelete(ctx, subject, opts...); err != nil {
+			return xerrors.Errorf("after delete error: %w", err)
+		}
+		if err := repo.afterDeleteBy{{ .KeyFieldName }}(ctx, []{{ .KeyFieldType }}{ {{ .KeyValueName }} }, opts...); err != nil {
+			return xerrors.Errorf("after delete by {{ .KeyValueName }} error: %w", err)
+		}
 		return nil
 	}
 {{ end }}
-	return repo.Delete(ctx, subject, opts...)
+	if err := repo.Delete(ctx, subject, opts...); err != nil {
+		return err
+	}
+
+	if err := repo.afterDeleteBy{{ .KeyFieldName }}(ctx, []{{ .KeyFieldType }}{ {{ .KeyValueName }} }, opts...); err != nil {
+		return xerrors.Errorf("after delete by {{ .KeyValueName }} error: %w", err)
+	}
+
+	return nil
 }
 
 // GetMulti - get `{{ .StructName }}` in bulk by array of `{{ .StructName }}.{{ .KeyFieldName }}`
@@ -151,6 +197,8 @@ func (repo *{{ .RepositoryStructName }}) {{ template "GetMultiFunc" . }} {
 }
 
 // InsertMulti - bulk insert of `{{ .StructName }}`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned with the ids, and the data stays inserted.
 func (repo *{{ .RepositoryStructName }}) {{ template "InsertMultiFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
@@ -199,10 +247,18 @@ func (repo *{{ .RepositoryStructName }}) {{ template "InsertMultiFunc" . }} {
 		}
 	}
 
+	for i, subject := range subjects {
+		if err := repo.afterInsert(ctx, subject); err != nil {
+			return {{ PluralForm .KeyValueName }}, xerrors.Errorf("after insert error(%d) [%v]: %w", i, subject.{{ .KeyFieldName }}, err)
+		}
+	}
+
 	return {{ PluralForm .KeyValueName }}, nil
 }
 
 // UpdateMulti - bulk update of `{{ .StructName }}`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays updated.
 func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
@@ -210,6 +266,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiFunc" . }} {
 	}
 {{- end }}
 
+	olds := make([]*{{ .StructNameRef }}, 0, len(subjects))
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -238,6 +295,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiFunc" . }} {
 		}
 {{ end }}
 		batch.Set(ref, subject)
+		olds = append(olds, old)
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -252,10 +310,18 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiFunc" . }} {
 		}
 	}
 
+	for i, subject := range subjects {
+		if err := repo.afterUpdate(ctx, olds[i], subject); err != nil {
+			return xerrors.Errorf("after update error(%d) [%v]: %w", i, subject.{{ .KeyFieldName }}, err)
+		}
+	}
+
 	return nil
 }
 
 // DeleteMulti - bulk delete of `{{ .StructName }}`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
@@ -304,10 +370,18 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiFunc" . }} {
 		}
 	}
 
+	for i, subject := range subjects {
+		if err := repo.afterDelete(ctx, subject, opts...); err != nil {
+			return xerrors.Errorf("after delete error(%d) [%v]: %w", i, subject.{{ .KeyFieldName }}, err)
+		}
+	}
+
 	return nil
 }
 
 // DeleteMultiBy{{ PluralForm .KeyFieldName }} - delete `{{ .StructName }}` in bulk by array of `{{ .StructName }}.{{ .KeyFieldName }}`
+// The after middleware are called once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiByFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
@@ -328,5 +402,13 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiByFunc" . }} {
 		subjects[i] = subject
 	}
 
-	return repo.DeleteMulti(ctx, subjects, opts...)
+	if err := repo.DeleteMulti(ctx, subjects, opts...); err != nil {
+		return err
+	}
+
+	if err := repo.afterDeleteBy{{ .KeyFieldName }}(ctx, {{ PluralForm .KeyValueName }}, opts...); err != nil {
+		return xerrors.Errorf("after delete by {{ PluralForm .KeyValueName }} error: %w", err)
+	}
+
+	return nil
 }

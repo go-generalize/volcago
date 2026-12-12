@@ -92,6 +92,29 @@ type {{ $middlewareName }} interface {
 	BeforeDelete(ctx context.Context, subject *{{ .StructNameRef }}, opts ...DeleteOption) (bool, error)
 	BeforeDeleteBy{{ .KeyFieldName }}(ctx context.Context, {{ PluralForm .KeyValueName }} []{{ .KeyFieldType }}, opts ...DeleteOption) (bool, error)
 }
+{{ $afterMiddlewareName := printf "%sAfterMiddleware" .RepositoryInterfaceName }}
+// {{ $afterMiddlewareName }} - after middleware of {{ .RepositoryInterfaceName }}
+//
+// A value passed to New{{ .RepositoryInterfaceName }} as a {{ $middlewareName }} that also implements this interface
+// is called after the write to Firestore succeeded. It is meant for work that follows the stored data, such as
+// sending it to a search engine.
+//
+//   - The methods are called by Insert, InsertMulti, Update, UpdateMulti, Delete, DeleteMulti, DeleteBy{{ .KeyFieldName }}
+//     and DeleteMultiBy{{ PluralForm .KeyFieldName }}, in the order the middleware were passed. The first error stops the calls
+//     and is returned by the method. The write is not rolled back, so the data is already stored when an error is returned.
+//   - The *WithTx methods and StrictUpdate do not call them. A transaction may still be retried or fail at commit
+//     after the method returned, so the middleware cannot know that the data is stored.
+//     StrictUpdate has neither the old nor the new subject, and does not call BeforeUpdate either.
+//   - The multiple methods call them once all the batches of 500 documents are committed. When a batch fails, the
+//     batches that were already committed are not passed to the middleware.
+//   - AfterDelete is called for each deleted subject, also by DeleteBy{{ .KeyFieldName }} and DeleteMultiBy{{ PluralForm .KeyFieldName }}.
+//     Those two then call AfterDeleteBy{{ .KeyFieldName }} once with the keys.
+type {{ $afterMiddlewareName }} interface {
+	AfterInsert(ctx context.Context, subject *{{ .StructNameRef }}) error
+	AfterUpdate(ctx context.Context, old, subject *{{ .StructNameRef }}) error
+	AfterDelete(ctx context.Context, subject *{{ .StructNameRef }}, opts ...DeleteOption) error
+	AfterDeleteBy{{ .KeyFieldName }}(ctx context.Context, {{ PluralForm .KeyValueName }} []{{ .KeyFieldType }}, opts ...DeleteOption) error
+}
 
 type {{ .RepositoryStructName }} struct {
 	collectionName   string
@@ -227,6 +250,54 @@ func (repo *{{ .RepositoryStructName }}) beforeDelete(ctx context.Context, subje
 		}
 		if !c {
 			continue
+		}
+	}
+
+	return nil
+}
+
+func (repo *{{ .RepositoryStructName }}) afterInsert(ctx context.Context, subject *{{ .StructNameRef }}) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.({{ $afterMiddlewareName }}); ok {
+			if err := am.AfterInsert(ctx, subject); err != nil {
+				return xerrors.Errorf("afterInsert.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
+func (repo *{{ .RepositoryStructName }}) afterUpdate(ctx context.Context, old, subject *{{ .StructNameRef }}) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.({{ $afterMiddlewareName }}); ok {
+			if err := am.AfterUpdate(ctx, old, subject); err != nil {
+				return xerrors.Errorf("afterUpdate.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
+func (repo *{{ .RepositoryStructName }}) afterDelete(ctx context.Context, subject *{{ .StructNameRef }}, opts ...DeleteOption) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.({{ $afterMiddlewareName }}); ok {
+			if err := am.AfterDelete(ctx, subject, opts...); err != nil {
+				return xerrors.Errorf("afterDelete.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
+func (repo *{{ .RepositoryStructName }}) afterDeleteBy{{ .KeyFieldName }}(ctx context.Context, {{ PluralForm .KeyValueName }} []{{ .KeyFieldType }}, opts ...DeleteOption) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.({{ $afterMiddlewareName }}); ok {
+			if err := am.AfterDeleteBy{{ .KeyFieldName }}(ctx, {{ PluralForm .KeyValueName }}, opts...); err != nil {
+				return xerrors.Errorf("afterDeleteBy{{ .KeyFieldName }}.middleware error: %w", err)
+			}
 		}
 	}
 

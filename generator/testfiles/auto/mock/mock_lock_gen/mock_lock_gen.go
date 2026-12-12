@@ -719,3 +719,93 @@ func (mr *MockLockRepositoryMiddlewareMockRecorder) BeforeUpdate(ctx, old, subje
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BeforeUpdate", reflect.TypeOf((*MockLockRepositoryMiddleware)(nil).BeforeUpdate), ctx, old, subject)
 }
+
+// MockLockRepositoryAfterMiddleware is a mock of LockRepositoryAfterMiddleware interface.
+type MockLockRepositoryAfterMiddleware struct {
+	ctrl     *gomock.Controller
+	recorder *MockLockRepositoryAfterMiddlewareMockRecorder
+	isgomock struct{}
+}
+
+// MockLockRepositoryAfterMiddlewareMockRecorder is the mock recorder for MockLockRepositoryAfterMiddleware.
+type MockLockRepositoryAfterMiddlewareMockRecorder struct {
+	mock *MockLockRepositoryAfterMiddleware
+}
+
+// NewMockLockRepositoryAfterMiddleware creates a new mock instance.
+func NewMockLockRepositoryAfterMiddleware(ctrl *gomock.Controller) *MockLockRepositoryAfterMiddleware {
+	mock := &MockLockRepositoryAfterMiddleware{ctrl: ctrl}
+	mock.recorder = &MockLockRepositoryAfterMiddlewareMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockLockRepositoryAfterMiddleware) EXPECT() *MockLockRepositoryAfterMiddlewareMockRecorder {
+	return m.recorder
+}
+
+// AfterDelete mocks base method.
+func (m *MockLockRepositoryAfterMiddleware) AfterDelete(ctx context.Context, subject *model.Lock, opts ...model.DeleteOption) error {
+	m.ctrl.T.Helper()
+	varargs := []any{ctx, subject}
+	for _, a := range opts {
+		varargs = append(varargs, a)
+	}
+	ret := m.ctrl.Call(m, "AfterDelete", varargs...)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AfterDelete indicates an expected call of AfterDelete.
+func (mr *MockLockRepositoryAfterMiddlewareMockRecorder) AfterDelete(ctx, subject any, opts ...any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	varargs := append([]any{ctx, subject}, opts...)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterDelete", reflect.TypeOf((*MockLockRepositoryAfterMiddleware)(nil).AfterDelete), varargs...)
+}
+
+// AfterDeleteByID mocks base method.
+func (m *MockLockRepositoryAfterMiddleware) AfterDeleteByID(ctx context.Context, ids []string, opts ...model.DeleteOption) error {
+	m.ctrl.T.Helper()
+	varargs := []any{ctx, ids}
+	for _, a := range opts {
+		varargs = append(varargs, a)
+	}
+	ret := m.ctrl.Call(m, "AfterDeleteByID", varargs...)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AfterDeleteByID indicates an expected call of AfterDeleteByID.
+func (mr *MockLockRepositoryAfterMiddlewareMockRecorder) AfterDeleteByID(ctx, ids any, opts ...any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	varargs := append([]any{ctx, ids}, opts...)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterDeleteByID", reflect.TypeOf((*MockLockRepositoryAfterMiddleware)(nil).AfterDeleteByID), varargs...)
+}
+
+// AfterInsert mocks base method.
+func (m *MockLockRepositoryAfterMiddleware) AfterInsert(ctx context.Context, subject *model.Lock) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AfterInsert", ctx, subject)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AfterInsert indicates an expected call of AfterInsert.
+func (mr *MockLockRepositoryAfterMiddlewareMockRecorder) AfterInsert(ctx, subject any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterInsert", reflect.TypeOf((*MockLockRepositoryAfterMiddleware)(nil).AfterInsert), ctx, subject)
+}
+
+// AfterUpdate mocks base method.
+func (m *MockLockRepositoryAfterMiddleware) AfterUpdate(ctx context.Context, old, subject *model.Lock) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AfterUpdate", ctx, old, subject)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AfterUpdate indicates an expected call of AfterUpdate.
+func (mr *MockLockRepositoryAfterMiddlewareMockRecorder) AfterUpdate(ctx, old, subject any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterUpdate", reflect.TypeOf((*MockLockRepositoryAfterMiddleware)(nil).AfterUpdate), ctx, old, subject)
+}

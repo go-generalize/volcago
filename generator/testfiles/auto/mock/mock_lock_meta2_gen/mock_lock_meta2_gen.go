@@ -679,3 +679,93 @@ func (mr *MockLockMeta2RepositoryMiddlewareMockRecorder) BeforeUpdate(ctx, old, 
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BeforeUpdate", reflect.TypeOf((*MockLockMeta2RepositoryMiddleware)(nil).BeforeUpdate), ctx, old, subject)
 }
+
+// MockLockMeta2RepositoryAfterMiddleware is a mock of LockMeta2RepositoryAfterMiddleware interface.
+type MockLockMeta2RepositoryAfterMiddleware struct {
+	ctrl     *gomock.Controller
+	recorder *MockLockMeta2RepositoryAfterMiddlewareMockRecorder
+	isgomock struct{}
+}
+
+// MockLockMeta2RepositoryAfterMiddlewareMockRecorder is the mock recorder for MockLockMeta2RepositoryAfterMiddleware.
+type MockLockMeta2RepositoryAfterMiddlewareMockRecorder struct {
+	mock *MockLockMeta2RepositoryAfterMiddleware
+}
+
+// NewMockLockMeta2RepositoryAfterMiddleware creates a new mock instance.
+func NewMockLockMeta2RepositoryAfterMiddleware(ctrl *gomock.Controller) *MockLockMeta2RepositoryAfterMiddleware {
+	mock := &MockLockMeta2RepositoryAfterMiddleware{ctrl: ctrl}
+	mock.recorder = &MockLockMeta2RepositoryAfterMiddlewareMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockLockMeta2RepositoryAfterMiddleware) EXPECT() *MockLockMeta2RepositoryAfterMiddlewareMockRecorder {
+	return m.recorder
+}
+
+// AfterDelete mocks base method.
+func (m *MockLockMeta2RepositoryAfterMiddleware) AfterDelete(ctx context.Context, subject *model.LockMeta2, opts ...model.DeleteOption) error {
+	m.ctrl.T.Helper()
+	varargs := []any{ctx, subject}
+	for _, a := range opts {
+		varargs = append(varargs, a)
+	}
+	ret := m.ctrl.Call(m, "AfterDelete", varargs...)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AfterDelete indicates an expected call of AfterDelete.
+func (mr *MockLockMeta2RepositoryAfterMiddlewareMockRecorder) AfterDelete(ctx, subject any, opts ...any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	varargs := append([]any{ctx, subject}, opts...)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterDelete", reflect.TypeOf((*MockLockMeta2RepositoryAfterMiddleware)(nil).AfterDelete), varargs...)
+}
+
+// AfterDeleteByID mocks base method.
+func (m *MockLockMeta2RepositoryAfterMiddleware) AfterDeleteByID(ctx context.Context, ids []string, opts ...model.DeleteOption) error {
+	m.ctrl.T.Helper()
+	varargs := []any{ctx, ids}
+	for _, a := range opts {
+		varargs = append(varargs, a)
+	}
+	ret := m.ctrl.Call(m, "AfterDeleteByID", varargs...)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AfterDeleteByID indicates an expected call of AfterDeleteByID.
+func (mr *MockLockMeta2RepositoryAfterMiddlewareMockRecorder) AfterDeleteByID(ctx, ids any, opts ...any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	varargs := append([]any{ctx, ids}, opts...)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterDeleteByID", reflect.TypeOf((*MockLockMeta2RepositoryAfterMiddleware)(nil).AfterDeleteByID), varargs...)
+}
+
+// AfterInsert mocks base method.
+func (m *MockLockMeta2RepositoryAfterMiddleware) AfterInsert(ctx context.Context, subject *model.LockMeta2) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AfterInsert", ctx, subject)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AfterInsert indicates an expected call of AfterInsert.
+func (mr *MockLockMeta2RepositoryAfterMiddlewareMockRecorder) AfterInsert(ctx, subject any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterInsert", reflect.TypeOf((*MockLockMeta2RepositoryAfterMiddleware)(nil).AfterInsert), ctx, subject)
+}
+
+// AfterUpdate mocks base method.
+func (m *MockLockMeta2RepositoryAfterMiddleware) AfterUpdate(ctx context.Context, old, subject *model.LockMeta2) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AfterUpdate", ctx, old, subject)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AfterUpdate indicates an expected call of AfterUpdate.
+func (mr *MockLockMeta2RepositoryAfterMiddlewareMockRecorder) AfterUpdate(ctx, old, subject any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterUpdate", reflect.TypeOf((*MockLockMeta2RepositoryAfterMiddleware)(nil).AfterUpdate), ctx, old, subject)
+}

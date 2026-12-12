@@ -67,6 +67,29 @@ type SubCollectionRepositoryMiddleware interface {
 	BeforeDeleteByID(ctx context.Context, ids []string, opts ...DeleteOption) (bool, error)
 }
 
+// SubCollectionRepositoryAfterMiddleware - after middleware of SubCollectionRepository
+//
+// A value passed to NewSubCollectionRepository as a SubCollectionRepositoryMiddleware that also implements this interface
+// is called after the write to Firestore succeeded. It is meant for work that follows the stored data, such as
+// sending it to a search engine.
+//
+//   - The methods are called by Insert, InsertMulti, Update, UpdateMulti, Delete, DeleteMulti, DeleteByID
+//     and DeleteMultiByIDs, in the order the middleware were passed. The first error stops the calls
+//     and is returned by the method. The write is not rolled back, so the data is already stored when an error is returned.
+//   - The *WithTx methods and StrictUpdate do not call them. A transaction may still be retried or fail at commit
+//     after the method returned, so the middleware cannot know that the data is stored.
+//     StrictUpdate has neither the old nor the new subject, and does not call BeforeUpdate either.
+//   - The multiple methods call them once all the batches of 500 documents are committed. When a batch fails, the
+//     batches that were already committed are not passed to the middleware.
+//   - AfterDelete is called for each deleted subject, also by DeleteByID and DeleteMultiByIDs.
+//     Those two then call AfterDeleteByID once with the keys.
+type SubCollectionRepositoryAfterMiddleware interface {
+	AfterInsert(ctx context.Context, subject *SubCollection) error
+	AfterUpdate(ctx context.Context, old, subject *SubCollection) error
+	AfterDelete(ctx context.Context, subject *SubCollection, opts ...DeleteOption) error
+	AfterDeleteByID(ctx context.Context, ids []string, opts ...DeleteOption) error
+}
+
 type subCollectionRepository struct {
 	collectionName   string
 	firestoreClient  *firestore.Client
@@ -166,6 +189,54 @@ func (repo *subCollectionRepository) beforeDelete(ctx context.Context, subject *
 	return nil
 }
 
+func (repo *subCollectionRepository) afterInsert(ctx context.Context, subject *SubCollection) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.(SubCollectionRepositoryAfterMiddleware); ok {
+			if err := am.AfterInsert(ctx, subject); err != nil {
+				return xerrors.Errorf("afterInsert.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
+func (repo *subCollectionRepository) afterUpdate(ctx context.Context, old, subject *SubCollection) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.(SubCollectionRepositoryAfterMiddleware); ok {
+			if err := am.AfterUpdate(ctx, old, subject); err != nil {
+				return xerrors.Errorf("afterUpdate.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
+func (repo *subCollectionRepository) afterDelete(ctx context.Context, subject *SubCollection, opts ...DeleteOption) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.(SubCollectionRepositoryAfterMiddleware); ok {
+			if err := am.AfterDelete(ctx, subject, opts...); err != nil {
+				return xerrors.Errorf("afterDelete.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
+func (repo *subCollectionRepository) afterDeleteByID(ctx context.Context, ids []string, opts ...DeleteOption) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.(SubCollectionRepositoryAfterMiddleware); ok {
+			if err := am.AfterDeleteByID(ctx, ids, opts...); err != nil {
+				return xerrors.Errorf("afterDeleteByID.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
 // GetCollection - *firestore.CollectionRef getter
 func (repo *subCollectionRepository) GetCollection() *firestore.CollectionRef {
 	if repo.collectionGroup != nil {
@@ -257,6 +328,7 @@ func (repo *subCollectionRepository) GetWithDoc(ctx context.Context, doc *firest
 }
 
 // Insert - insert of `SubCollection`
+// When an after middleware returns an error, the error is returned with the id, and the data stays inserted.
 func (repo *subCollectionRepository) Insert(ctx context.Context, subject *SubCollection) (_ string, err error) {
 	if repo.collectionGroup != nil {
 		return "", ErrNotAvailableCG
@@ -265,10 +337,20 @@ func (repo *subCollectionRepository) Insert(ctx context.Context, subject *SubCol
 		return "", xerrors.Errorf("before insert error: %w", err)
 	}
 
-	return repo.insert(ctx, subject)
+	id, err := repo.insert(ctx, subject)
+	if err != nil {
+		return "", err
+	}
+
+	if err = repo.afterInsert(ctx, subject); err != nil {
+		return id, xerrors.Errorf("after insert error: %w", err)
+	}
+
+	return id, nil
 }
 
 // Update - update of `SubCollection`
+// When an after middleware returns an error, the error is returned, and the data stays updated.
 func (repo *subCollectionRepository) Update(ctx context.Context, subject *SubCollection) (err error) {
 	if repo.collectionGroup != nil {
 		return ErrNotAvailableCG
@@ -287,7 +369,15 @@ func (repo *subCollectionRepository) Update(ctx context.Context, subject *SubCol
 		return xerrors.Errorf("before update error: %w", err)
 	}
 
-	return repo.update(ctx, subject)
+	if err := repo.update(ctx, subject); err != nil {
+		return err
+	}
+
+	if err := repo.afterUpdate(ctx, old, subject); err != nil {
+		return xerrors.Errorf("after update error: %w", err)
+	}
+
+	return nil
 }
 
 // StrictUpdate - strict update of `SubCollection`
@@ -299,6 +389,7 @@ func (repo *subCollectionRepository) StrictUpdate(ctx context.Context, id string
 }
 
 // Delete - delete of `SubCollection`
+// When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *subCollectionRepository) Delete(ctx context.Context, subject *SubCollection, opts ...DeleteOption) (err error) {
 	if repo.collectionGroup != nil {
 		return ErrNotAvailableCG
@@ -307,10 +398,19 @@ func (repo *subCollectionRepository) Delete(ctx context.Context, subject *SubCol
 		return xerrors.Errorf("before delete error: %w", err)
 	}
 
-	return repo.deleteByID(ctx, subject.ID)
+	if err := repo.deleteByID(ctx, subject.ID); err != nil {
+		return err
+	}
+
+	if err := repo.afterDelete(ctx, subject, opts...); err != nil {
+		return xerrors.Errorf("after delete error: %w", err)
+	}
+
+	return nil
 }
 
 // DeleteByID - delete `SubCollection` by `SubCollection.ID`
+// When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *subCollectionRepository) DeleteByID(ctx context.Context, id string, opts ...DeleteOption) (err error) {
 	if repo.collectionGroup != nil {
 		return ErrNotAvailableCG
@@ -324,7 +424,15 @@ func (repo *subCollectionRepository) DeleteByID(ctx context.Context, id string, 
 		return xerrors.Errorf("before delete error: %w", err)
 	}
 
-	return repo.Delete(ctx, subject, opts...)
+	if err := repo.Delete(ctx, subject, opts...); err != nil {
+		return err
+	}
+
+	if err := repo.afterDeleteByID(ctx, []string{id}, opts...); err != nil {
+		return xerrors.Errorf("after delete by id error: %w", err)
+	}
+
+	return nil
 }
 
 // GetMulti - get `SubCollection` in bulk by array of `SubCollection.ID`
@@ -336,6 +444,8 @@ func (repo *subCollectionRepository) GetMulti(ctx context.Context, ids []string,
 }
 
 // InsertMulti - bulk insert of `SubCollection`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned with the ids, and the data stays inserted.
 func (repo *subCollectionRepository) InsertMulti(ctx context.Context, subjects []*SubCollection) (_ []string, er error) {
 	if repo.collectionGroup != nil {
 		return nil, ErrNotAvailableCG
@@ -378,15 +488,24 @@ func (repo *subCollectionRepository) InsertMulti(ctx context.Context, subjects [
 		}
 	}
 
+	for i, subject := range subjects {
+		if err := repo.afterInsert(ctx, subject); err != nil {
+			return ids, xerrors.Errorf("after insert error(%d) [%v]: %w", i, subject.ID, err)
+		}
+	}
+
 	return ids, nil
 }
 
 // UpdateMulti - bulk update of `SubCollection`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays updated.
 func (repo *subCollectionRepository) UpdateMulti(ctx context.Context, subjects []*SubCollection) (er error) {
 	if repo.collectionGroup != nil {
 		return ErrNotAvailableCG
 	}
 
+	olds := make([]*SubCollection, 0, len(subjects))
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -411,6 +530,7 @@ func (repo *subCollectionRepository) UpdateMulti(ctx context.Context, subjects [
 		}
 
 		batch.Set(ref, subject)
+		olds = append(olds, old)
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -425,10 +545,18 @@ func (repo *subCollectionRepository) UpdateMulti(ctx context.Context, subjects [
 		}
 	}
 
+	for i, subject := range subjects {
+		if err := repo.afterUpdate(ctx, olds[i], subject); err != nil {
+			return xerrors.Errorf("after update error(%d) [%v]: %w", i, subject.ID, err)
+		}
+	}
+
 	return nil
 }
 
 // DeleteMulti - bulk delete of `SubCollection`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *subCollectionRepository) DeleteMulti(ctx context.Context, subjects []*SubCollection, opts ...DeleteOption) (er error) {
 	if repo.collectionGroup != nil {
 		return ErrNotAvailableCG
@@ -467,10 +595,18 @@ func (repo *subCollectionRepository) DeleteMulti(ctx context.Context, subjects [
 		}
 	}
 
+	for i, subject := range subjects {
+		if err := repo.afterDelete(ctx, subject, opts...); err != nil {
+			return xerrors.Errorf("after delete error(%d) [%v]: %w", i, subject.ID, err)
+		}
+	}
+
 	return nil
 }
 
 // DeleteMultiByIDs - delete `SubCollection` in bulk by array of `SubCollection.ID`
+// The after middleware are called once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *subCollectionRepository) DeleteMultiByIDs(ctx context.Context, ids []string, opts ...DeleteOption) (er error) {
 	if repo.collectionGroup != nil {
 		return ErrNotAvailableCG
@@ -489,7 +625,15 @@ func (repo *subCollectionRepository) DeleteMultiByIDs(ctx context.Context, ids [
 		subjects[i] = subject
 	}
 
-	return repo.DeleteMulti(ctx, subjects, opts...)
+	if err := repo.DeleteMulti(ctx, subjects, opts...); err != nil {
+		return err
+	}
+
+	if err := repo.afterDeleteByID(ctx, ids, opts...); err != nil {
+		return xerrors.Errorf("after delete by ids error: %w", err)
+	}
+
+	return nil
 }
 
 // SearchWithTx - search documents in transaction
