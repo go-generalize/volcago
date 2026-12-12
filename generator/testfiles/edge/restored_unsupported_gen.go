@@ -89,8 +89,12 @@ type RestoredUnsupportedRepositoryMiddleware interface {
 //   - The after middleware are called in the order they were passed, and they share the subject they get, as the before
 //     middleware do: a change that one makes is seen by the next. The options and the keys are copied for each call.
 //     In the multiple methods the options are the ones the before middleware left for each subject.
-//   - The subjects are passed as they are after the write, without a copy. When a before middleware changes memory that
-//     the subjects share, such as a slice, the after middleware are not guaranteed to see what was stored.
+//   - The subjects are the ones the caller passed, not copies, after the write. The multiple methods choose the
+//     document before the before middleware run, which can change the key of a subject: the key of the document that was
+//     written is put back into the subject before the after middleware get it, so the key is the written one and the
+//     caller sees it too. When a before middleware changes memory that the subjects share, such as a slice, the after
+//     middleware are not guaranteed to see what was stored.
+//   - The after middleware that are called are the ones the middleware of the repository had when the method started.
 type RestoredUnsupportedRepositoryAfterMiddleware interface {
 	AfterInsert(ctx context.Context, subject *RestoredUnsupported) error
 	AfterUpdate(ctx context.Context, old, subject *RestoredUnsupported) error
@@ -186,61 +190,44 @@ func (repo *restoredUnsupportedRepository) beforeDelete(ctx context.Context, sub
 	return nil
 }
 
-// hasAfterMiddleware reports whether a middleware implements RestoredUnsupportedRepositoryAfterMiddleware.
-func (repo *restoredUnsupportedRepository) hasAfterMiddleware() bool {
+// afterMiddlewares returns the middleware that implement RestoredUnsupportedRepositoryAfterMiddleware, in the order they were passed. A method
+// takes the list once when it starts and uses it for everything it does, so that a before middleware that changes the
+// middleware of the repository cannot change which after middleware are called, or whether their old was read.
+func (repo *restoredUnsupportedRepository) afterMiddlewares() []RestoredUnsupportedRepositoryAfterMiddleware {
+	var afters []RestoredUnsupportedRepositoryAfterMiddleware
 	for _, m := range repo.middleware {
-		if _, ok := m.(RestoredUnsupportedRepositoryAfterMiddleware); ok {
-			return true
+		if am, ok := m.(RestoredUnsupportedRepositoryAfterMiddleware); ok {
+			afters = append(afters, am)
 		}
 	}
 
-	return false
+	return afters
 }
 
-// withKey returns subject with the key of the document that was written. The multiple methods choose the document
-// before the before middleware, which can change the key of the subject afterwards. A copy is returned in that
-// case, so that the subject of the caller is left as it is.
-func (repo *restoredUnsupportedRepository) withKey(subject *RestoredUnsupported, key string) *RestoredUnsupported {
-	if subject.ID == key {
-		return subject
-	}
-
-	c := *subject
-	c.ID = key
-
-	return &c
-}
-
-func (repo *restoredUnsupportedRepository) afterInsert(ctx context.Context, subject *RestoredUnsupported) error {
-	for _, m := range repo.middleware {
-		if am, ok := m.(RestoredUnsupportedRepositoryAfterMiddleware); ok {
-			if err := am.AfterInsert(ctx, subject); err != nil {
-				return xerrors.Errorf("afterInsert.middleware error: %w", err)
-			}
+func (repo *restoredUnsupportedRepository) afterInsert(ctx context.Context, afters []RestoredUnsupportedRepositoryAfterMiddleware, subject *RestoredUnsupported) error {
+	for _, am := range afters {
+		if err := am.AfterInsert(ctx, subject); err != nil {
+			return xerrors.Errorf("afterInsert.middleware error: %w", err)
 		}
 	}
 
 	return nil
 }
 
-func (repo *restoredUnsupportedRepository) afterUpdate(ctx context.Context, old, subject *RestoredUnsupported) error {
-	for _, m := range repo.middleware {
-		if am, ok := m.(RestoredUnsupportedRepositoryAfterMiddleware); ok {
-			if err := am.AfterUpdate(ctx, old, subject); err != nil {
-				return xerrors.Errorf("afterUpdate.middleware error: %w", err)
-			}
+func (repo *restoredUnsupportedRepository) afterUpdate(ctx context.Context, afters []RestoredUnsupportedRepositoryAfterMiddleware, old, subject *RestoredUnsupported) error {
+	for _, am := range afters {
+		if err := am.AfterUpdate(ctx, old, subject); err != nil {
+			return xerrors.Errorf("afterUpdate.middleware error: %w", err)
 		}
 	}
 
 	return nil
 }
 
-func (repo *restoredUnsupportedRepository) afterDelete(ctx context.Context, subject *RestoredUnsupported, opts ...DeleteOption) error {
-	for _, m := range repo.middleware {
-		if am, ok := m.(RestoredUnsupportedRepositoryAfterMiddleware); ok {
-			if err := am.AfterDelete(ctx, subject, append([]DeleteOption(nil), opts...)...); err != nil {
-				return xerrors.Errorf("afterDelete.middleware error: %w", err)
-			}
+func (repo *restoredUnsupportedRepository) afterDelete(ctx context.Context, afters []RestoredUnsupportedRepositoryAfterMiddleware, subject *RestoredUnsupported, opts ...DeleteOption) error {
+	for _, am := range afters {
+		if err := am.AfterDelete(ctx, subject, append([]DeleteOption(nil), opts...)...); err != nil {
+			return xerrors.Errorf("afterDelete.middleware error: %w", err)
 		}
 	}
 
@@ -249,17 +236,15 @@ func (repo *restoredUnsupportedRepository) afterDelete(ctx context.Context, subj
 
 // afterDeleteOneByID is afterDeleteByID for a key. The caller does not need the name of the type, which a
 // parameter of the same name, such as a key named String, hides.
-func (repo *restoredUnsupportedRepository) afterDeleteOneByID(ctx context.Context, key string, opts ...DeleteOption) error {
-	return repo.afterDeleteByID(ctx, []string{key}, opts...)
+func (repo *restoredUnsupportedRepository) afterDeleteOneByID(ctx context.Context, afters []RestoredUnsupportedRepositoryAfterMiddleware, key string, opts ...DeleteOption) error {
+	return repo.afterDeleteByID(ctx, afters, []string{key}, opts...)
 }
 
 // afterDeleteByID gives each after middleware a copy of the keys, so that one cannot change what the next gets.
-func (repo *restoredUnsupportedRepository) afterDeleteByID(ctx context.Context, keys []string, opts ...DeleteOption) error {
-	for _, m := range repo.middleware {
-		if am, ok := m.(RestoredUnsupportedRepositoryAfterMiddleware); ok {
-			if err := am.AfterDeleteByID(ctx, append([]string(nil), keys...), append([]DeleteOption(nil), opts...)...); err != nil {
-				return xerrors.Errorf("afterDeleteByID.middleware error: %w", err)
-			}
+func (repo *restoredUnsupportedRepository) afterDeleteByID(ctx context.Context, afters []RestoredUnsupportedRepositoryAfterMiddleware, keys []string, opts ...DeleteOption) error {
+	for _, am := range afters {
+		if err := am.AfterDeleteByID(ctx, append([]string(nil), keys...), append([]DeleteOption(nil), opts...)...); err != nil {
+			return xerrors.Errorf("afterDeleteByID.middleware error: %w", err)
 		}
 	}
 
@@ -327,6 +312,7 @@ func (repo *restoredUnsupportedRepository) GetWithDoc(ctx context.Context, doc *
 // Insert - insert of `RestoredUnsupported`
 // When an after middleware returns an error, the error is returned with the id, and the data stays inserted.
 func (repo *restoredUnsupportedRepository) Insert(ctx context.Context, subject *RestoredUnsupported) (_ string, err error) {
+	afters := repo.afterMiddlewares()
 	if err := repo.beforeInsert(ctx, subject); err != nil {
 		return "", xerrors.Errorf("before insert error: %w", err)
 	}
@@ -336,7 +322,7 @@ func (repo *restoredUnsupportedRepository) Insert(ctx context.Context, subject *
 		return "", err
 	}
 
-	if err = repo.afterInsert(ctx, subject); err != nil {
+	if err = repo.afterInsert(ctx, afters, subject); err != nil {
 		return id, xerrors.Errorf("after insert error: %w", err)
 	}
 
@@ -346,6 +332,7 @@ func (repo *restoredUnsupportedRepository) Insert(ctx context.Context, subject *
 // Update - update of `RestoredUnsupported`
 // When an after middleware returns an error, the error is returned, and the data stays updated.
 func (repo *restoredUnsupportedRepository) Update(ctx context.Context, subject *RestoredUnsupported) (err error) {
+	afters := repo.afterMiddlewares()
 	doc := repo.GetDocRef(subject.ID)
 
 	old, snapShot, err := repo.getWithSnapshot(ctx, doc)
@@ -358,7 +345,7 @@ func (repo *restoredUnsupportedRepository) Update(ctx context.Context, subject *
 
 	// The after middleware get their own old, read again from the snapshot, which the before middleware cannot change.
 	var afterOld *RestoredUnsupported
-	if repo.hasAfterMiddleware() {
+	if len(afters) > 0 {
 		afterOld = new(RestoredUnsupported)
 		if err = snapShot.DataTo(&afterOld); err != nil {
 			return xerrors.Errorf("error in DataTo method: %w", err)
@@ -374,7 +361,7 @@ func (repo *restoredUnsupportedRepository) Update(ctx context.Context, subject *
 		return err
 	}
 
-	if err := repo.afterUpdate(ctx, afterOld, subject); err != nil {
+	if err := repo.afterUpdate(ctx, afters, afterOld, subject); err != nil {
 		return xerrors.Errorf("after update error: %w", err)
 	}
 
@@ -389,11 +376,12 @@ func (repo *restoredUnsupportedRepository) StrictUpdate(ctx context.Context, id 
 // Delete - delete of `RestoredUnsupported`
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *restoredUnsupportedRepository) Delete(ctx context.Context, subject *RestoredUnsupported, opts ...DeleteOption) (err error) {
+	afters := repo.afterMiddlewares()
 	if _, err := repo.deleteSubject(ctx, subject, opts...); err != nil {
 		return err
 	}
 
-	if err := repo.afterDelete(ctx, subject, opts...); err != nil {
+	if err := repo.afterDelete(ctx, afters, subject, opts...); err != nil {
 		return xerrors.Errorf("after delete error: %w", err)
 	}
 
@@ -401,23 +389,23 @@ func (repo *restoredUnsupportedRepository) Delete(ctx context.Context, subject *
 }
 
 // deleteSubjectBy is Delete for DeleteBy: the after middleware of DeleteBy get the key of the document deleted.
-func (repo *restoredUnsupportedRepository) deleteSubjectBy(ctx context.Context, subject *RestoredUnsupported, opts ...DeleteOption) error {
+func (repo *restoredUnsupportedRepository) deleteSubjectBy(ctx context.Context, afters []RestoredUnsupportedRepositoryAfterMiddleware, subject *RestoredUnsupported, opts ...DeleteOption) error {
 	key, err := repo.deleteSubject(ctx, subject, opts...)
 	if err != nil {
 		return err
 	}
 
-	return repo.afterDeleteAndBy(ctx, subject, key, opts...)
+	return repo.afterDeleteAndBy(ctx, afters, subject, key, opts...)
 }
 
 // afterDeleteAndBy calls the after middleware of a delete by key. The key is read before the call: AfterDelete can
 // change the subject.
-func (repo *restoredUnsupportedRepository) afterDeleteAndBy(ctx context.Context, subject *RestoredUnsupported, key string, opts ...DeleteOption) error {
-	if err := repo.afterDelete(ctx, subject, opts...); err != nil {
+func (repo *restoredUnsupportedRepository) afterDeleteAndBy(ctx context.Context, afters []RestoredUnsupportedRepositoryAfterMiddleware, subject *RestoredUnsupported, key string, opts ...DeleteOption) error {
+	if err := repo.afterDelete(ctx, afters, subject, opts...); err != nil {
 		return xerrors.Errorf("after delete error: %w", err)
 	}
 
-	if err := repo.afterDeleteOneByID(ctx, key, opts...); err != nil {
+	if err := repo.afterDeleteOneByID(ctx, afters, key, opts...); err != nil {
 		return xerrors.Errorf("after delete by key error: %w", err)
 	}
 
@@ -447,12 +435,19 @@ func (repo *restoredUnsupportedRepository) DeleteByID(ctx context.Context, id st
 		return xerrors.Errorf("error in Get method: %w", err)
 	}
 
+	return repo.deleteGotBy(ctx, subject, opts...)
+}
+
+// deleteGotBy is the rest of DeleteByID once the subject is read. It takes the after middleware before
+// the before middleware run, and it has no variable named after the key.
+func (repo *restoredUnsupportedRepository) deleteGotBy(ctx context.Context, subject *RestoredUnsupported, opts ...DeleteOption) error {
+	afters := repo.afterMiddlewares()
 	if err := repo.beforeDelete(ctx, subject, opts...); err != nil {
 		return xerrors.Errorf("before delete error: %w", err)
 	}
 
 	// The before middleware runs again here, as it did when this called Delete.
-	return repo.deleteSubjectBy(ctx, subject, opts...)
+	return repo.deleteSubjectBy(ctx, afters, subject, opts...)
 }
 
 // GetMulti - get `RestoredUnsupported` in bulk by array of `RestoredUnsupported.ID`
@@ -469,7 +464,8 @@ func (repo *restoredUnsupportedRepository) InsertMulti(ctx context.Context, subj
 	// could be the name of one of them.
 	ids := make([]string, 0, len(subjects))
 	// The after middleware get the subjects that were written, not what the slice holds after the commit.
-	hasAfter := repo.hasAfterMiddleware()
+	afters := repo.afterMiddlewares()
+	hasAfter := len(afters) > 0
 	var afterSubjects []*RestoredUnsupported
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
@@ -511,8 +507,10 @@ func (repo *restoredUnsupportedRepository) InsertMulti(ctx context.Context, subj
 	}
 
 	for i, subject := range afterSubjects {
-		// The document written is the one chosen before the before middleware, which can change the key.
-		if err := repo.afterInsert(ctx, repo.withKey(subject, ids[i])); err != nil {
+		// The document written is the one chosen before the before middleware, which can change the key of the subject.
+		// The key written is put back, so that the after middleware get the subject of the caller with that key.
+		subject.ID = ids[i]
+		if err := repo.afterInsert(ctx, afters, subject); err != nil {
 			return ids, xerrors.Errorf("after insert error(%d) [%v]: %w", i, ids[i], err)
 		}
 	}
@@ -526,7 +524,8 @@ func (repo *restoredUnsupportedRepository) InsertMulti(ctx context.Context, subj
 func (repo *restoredUnsupportedRepository) UpdateMulti(ctx context.Context, subjects []*RestoredUnsupported) (er error) {
 
 	// The after middleware get the subjects that were written, not what the slice holds after the commit.
-	hasAfter := repo.hasAfterMiddleware()
+	afters := repo.afterMiddlewares()
+	hasAfter := len(afters) > 0
 	var afterSubjects, olds []*RestoredUnsupported
 	var written []string
 	batches := make([]*firestore.WriteBatch, 0)
@@ -583,8 +582,9 @@ func (repo *restoredUnsupportedRepository) UpdateMulti(ctx context.Context, subj
 	}
 
 	for i, subject := range afterSubjects {
-		// The after middleware get the key of the document written, which the before middleware can have changed in subject.
-		if err := repo.afterUpdate(ctx, olds[i], repo.withKey(subject, written[i])); err != nil {
+		// The key of the document written is put back into subject, which the before middleware can have changed.
+		subject.ID = written[i]
+		if err := repo.afterUpdate(ctx, afters, olds[i], subject); err != nil {
 			return xerrors.Errorf("after update error(%d) [%v]: %w", i, written[i], err)
 		}
 	}
@@ -596,9 +596,13 @@ func (repo *restoredUnsupportedRepository) UpdateMulti(ctx context.Context, subj
 // The after middleware are called for each subject once all the batches are committed.
 // When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *restoredUnsupportedRepository) DeleteMulti(ctx context.Context, subjects []*RestoredUnsupported, opts ...DeleteOption) (er error) {
+	return repo.deleteMulti(ctx, repo.afterMiddlewares(), subjects, opts...)
+}
 
+// deleteMulti is DeleteMulti with the after middleware that the caller took when it started.
+func (repo *restoredUnsupportedRepository) deleteMulti(ctx context.Context, afters []RestoredUnsupportedRepositoryAfterMiddleware, subjects []*RestoredUnsupported, opts ...DeleteOption) error {
 	// The after middleware get the subjects that were written, not what the slice holds after the commit.
-	hasAfter := repo.hasAfterMiddleware()
+	hasAfter := len(afters) > 0
 	var afterSubjects []*RestoredUnsupported
 	var afterOpts [][]DeleteOption
 	var written []string
@@ -643,8 +647,9 @@ func (repo *restoredUnsupportedRepository) DeleteMulti(ctx context.Context, subj
 	}
 
 	for i, subject := range afterSubjects {
-		// The document written is the one chosen before the before middleware, which can change the key.
-		if err := repo.afterDelete(ctx, repo.withKey(subject, written[i]), afterOpts[i]...); err != nil {
+		// The key of the document written is put back into subject, which the before middleware can have changed.
+		subject.ID = written[i]
+		if err := repo.afterDelete(ctx, afters, subject, afterOpts[i]...); err != nil {
 			return xerrors.Errorf("after delete error(%d) [%v]: %w", i, written[i], err)
 		}
 	}
@@ -680,11 +685,12 @@ func (repo *restoredUnsupportedRepository) deleteMultiByKeys(ctx context.Context
 	// The before middleware can change opts while the subjects are deleted. The after middleware get the request.
 	writtenOpts := append([]DeleteOption(nil), opts...)
 
-	if err := repo.DeleteMulti(ctx, subjects, opts...); err != nil {
+	afters := repo.afterMiddlewares()
+	if err := repo.deleteMulti(ctx, afters, subjects, opts...); err != nil {
 		return err
 	}
 
-	if err := repo.afterDeleteByID(ctx, written, writtenOpts...); err != nil {
+	if err := repo.afterDeleteByID(ctx, afters, written, writtenOpts...); err != nil {
 		return xerrors.Errorf("after delete by keys error: %w", err)
 	}
 

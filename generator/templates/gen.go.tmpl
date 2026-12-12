@@ -118,8 +118,12 @@ type {{ $middlewareName }} interface {
 //   - The after middleware are called in the order they were passed, and they share the subject they get, as the before
 //     middleware do: a change that one makes is seen by the next. The options and the keys are copied for each call.
 //     In the multiple methods the options are the ones the before middleware left for each subject.
-//   - The subjects are passed as they are after the write, without a copy. When a before middleware changes memory that
-//     the subjects share, such as a slice, the after middleware are not guaranteed to see what was stored.
+//   - The subjects are the ones the caller passed, not copies, after the write. The multiple methods choose the
+//     document before the before middleware run, which can change the key of a subject: the key of the document that was
+//     written is put back into the subject before the after middleware get it, so the key is the written one and the
+//     caller sees it too. When a before middleware changes memory that the subjects share, such as a slice, the after
+//     middleware are not guaranteed to see what was stored.
+//   - The after middleware that are called are the ones the middleware of the repository had when the method started.
 type {{ $afterMiddlewareName }} interface {
 	AfterInsert(ctx context.Context, subject *{{ .StructNameRef }}) error
 	AfterUpdate(ctx context.Context, old, subject *{{ .StructNameRef }}) error
@@ -267,61 +271,44 @@ func (repo *{{ .RepositoryStructName }}) beforeDelete(ctx context.Context, subje
 	return nil
 }
 
-// hasAfterMiddleware reports whether a middleware implements {{ $afterMiddlewareName }}.
-func (repo *{{ .RepositoryStructName }}) hasAfterMiddleware() bool {
+// afterMiddlewares returns the middleware that implement {{ $afterMiddlewareName }}, in the order they were passed. A method
+// takes the list once when it starts and uses it for everything it does, so that a before middleware that changes the
+// middleware of the repository cannot change which after middleware are called, or whether their old was read.
+func (repo *{{ .RepositoryStructName }}) afterMiddlewares() []{{ $afterMiddlewareName }} {
+	var afters []{{ $afterMiddlewareName }}
 	for _, m := range repo.middleware {
-		if _, ok := m.({{ $afterMiddlewareName }}); ok {
-			return true
+		if am, ok := m.({{ $afterMiddlewareName }}); ok {
+			afters = append(afters, am)
 		}
 	}
 
-	return false
+	return afters
 }
 
-// withKey returns subject with the key of the document that was written. The multiple methods choose the document
-// before the before middleware, which can change the key of the subject afterwards. A copy is returned in that
-// case, so that the subject of the caller is left as it is.
-func (repo *{{ .RepositoryStructName }}) withKey(subject *{{ .StructNameRef }}, key string) *{{ .StructNameRef }} {
-	if subject.{{ .KeyFieldName }} == key {
-		return subject
-	}
-
-	c := *subject
-	c.{{ .KeyFieldName }} = key
-
-	return &c
-}
-
-func (repo *{{ .RepositoryStructName }}) afterInsert(ctx context.Context, subject *{{ .StructNameRef }}) error {
-	for _, m := range repo.middleware {
-		if am, ok := m.({{ $afterMiddlewareName }}); ok {
-			if err := am.AfterInsert(ctx, subject); err != nil {
-				return xerrors.Errorf("afterInsert.middleware error: %w", err)
-			}
+func (repo *{{ .RepositoryStructName }}) afterInsert(ctx context.Context, afters []{{ $afterMiddlewareName }}, subject *{{ .StructNameRef }}) error {
+	for _, am := range afters {
+		if err := am.AfterInsert(ctx, subject); err != nil {
+			return xerrors.Errorf("afterInsert.middleware error: %w", err)
 		}
 	}
 
 	return nil
 }
 
-func (repo *{{ .RepositoryStructName }}) afterUpdate(ctx context.Context, old, subject *{{ .StructNameRef }}) error {
-	for _, m := range repo.middleware {
-		if am, ok := m.({{ $afterMiddlewareName }}); ok {
-			if err := am.AfterUpdate(ctx, old, subject); err != nil {
-				return xerrors.Errorf("afterUpdate.middleware error: %w", err)
-			}
+func (repo *{{ .RepositoryStructName }}) afterUpdate(ctx context.Context, afters []{{ $afterMiddlewareName }}, old, subject *{{ .StructNameRef }}) error {
+	for _, am := range afters {
+		if err := am.AfterUpdate(ctx, old, subject); err != nil {
+			return xerrors.Errorf("afterUpdate.middleware error: %w", err)
 		}
 	}
 
 	return nil
 }
 
-func (repo *{{ .RepositoryStructName }}) afterDelete(ctx context.Context, subject *{{ .StructNameRef }}, opts ...DeleteOption) error {
-	for _, m := range repo.middleware {
-		if am, ok := m.({{ $afterMiddlewareName }}); ok {
-			if err := am.AfterDelete(ctx, subject, append([]DeleteOption(nil), opts...)...); err != nil {
-				return xerrors.Errorf("afterDelete.middleware error: %w", err)
-			}
+func (repo *{{ .RepositoryStructName }}) afterDelete(ctx context.Context, afters []{{ $afterMiddlewareName }}, subject *{{ .StructNameRef }}, opts ...DeleteOption) error {
+	for _, am := range afters {
+		if err := am.AfterDelete(ctx, subject, append([]DeleteOption(nil), opts...)...); err != nil {
+			return xerrors.Errorf("afterDelete.middleware error: %w", err)
 		}
 	}
 
@@ -330,17 +317,15 @@ func (repo *{{ .RepositoryStructName }}) afterDelete(ctx context.Context, subjec
 
 // afterDeleteOneBy{{ .KeyFieldName }} is afterDeleteBy{{ .KeyFieldName }} for a key. The caller does not need the name of the type, which a
 // parameter of the same name, such as a key named String, hides.
-func (repo *{{ .RepositoryStructName }}) afterDeleteOneBy{{ .KeyFieldName }}(ctx context.Context, key {{ .KeyFieldType }}, opts ...DeleteOption) error {
-	return repo.afterDeleteBy{{ .KeyFieldName }}(ctx, []{{ .KeyFieldType }}{key}, opts...)
+func (repo *{{ .RepositoryStructName }}) afterDeleteOneBy{{ .KeyFieldName }}(ctx context.Context, afters []{{ $afterMiddlewareName }}, key {{ .KeyFieldType }}, opts ...DeleteOption) error {
+	return repo.afterDeleteBy{{ .KeyFieldName }}(ctx, afters, []{{ .KeyFieldType }}{key}, opts...)
 }
 
 // afterDeleteBy{{ .KeyFieldName }} gives each after middleware a copy of the keys, so that one cannot change what the next gets.
-func (repo *{{ .RepositoryStructName }}) afterDeleteBy{{ .KeyFieldName }}(ctx context.Context, keys []{{ .KeyFieldType }}, opts ...DeleteOption) error {
-	for _, m := range repo.middleware {
-		if am, ok := m.({{ $afterMiddlewareName }}); ok {
-			if err := am.AfterDeleteBy{{ .KeyFieldName }}(ctx, append([]{{ .KeyFieldType }}(nil), keys...), append([]DeleteOption(nil), opts...)...); err != nil {
-				return xerrors.Errorf("afterDeleteBy{{ .KeyFieldName }}.middleware error: %w", err)
-			}
+func (repo *{{ .RepositoryStructName }}) afterDeleteBy{{ .KeyFieldName }}(ctx context.Context, afters []{{ $afterMiddlewareName }}, keys []{{ .KeyFieldType }}, opts ...DeleteOption) error {
+	for _, am := range afters {
+		if err := am.AfterDeleteBy{{ .KeyFieldName }}(ctx, append([]{{ .KeyFieldType }}(nil), keys...), append([]DeleteOption(nil), opts...)...); err != nil {
+			return xerrors.Errorf("afterDeleteBy{{ .KeyFieldName }}.middleware error: %w", err)
 		}
 	}
 
