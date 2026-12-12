@@ -1,6 +1,6 @@
 package edge
 
-//go:generate volcago RestoredGeneric
+//go:generate volcago -json-colliding-fields RestoredGeneric
 
 // RestoredGeneric embeds two instances of Box, whose fields have the same positions. R, which shares
 // its JSON name with S, is restored between the two instances. X, which shares its JSON name with Y,

@@ -1,6 +1,6 @@
 package edge
 
-//go:generate volcago RestoredOrder
+//go:generate volcago -json-colliding-fields RestoredOrder
 
 // RestoredOrder embeds RestoredOrderBox twice. R, which shares its JSON name with S, is restored
 // between them, before the Value that is generated, which is the one of the second embedding.

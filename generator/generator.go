@@ -107,6 +107,10 @@ type GenerateOption struct {
 	MockOutputPath             string
 	DisableMetaFieldsDetection bool
 	Subcollection              bool
+	// IncludeJSONCollidingFields keeps the fields whose JSON name another field of the struct also
+	// has, such as two fields tagged json:"-", in the update parameters and the labels. Without
+	// it, all of them but one are left out.
+	IncludeJSONCollidingFields bool
 }
 
 // NewDefaultGenerateOption returns a default GenerateOption
@@ -157,7 +161,11 @@ func (g *Generator) prepare(structName string, opt GenerateOption) (*renderer, e
 	if n := g.goTypes[typ.Name]; n != nil {
 		goStruct, _ = n.Underlying().(*gotypes.Struct)
 	}
-	parsed := parseStruct(typ, g.parseByFieldName(typ.Name, structName), goStruct)
+	var byFieldName *types.Object
+	if opt.IncludeJSONCollidingFields {
+		byFieldName = g.parseByFieldName(typ.Name, structName)
+	}
+	parsed := parseStruct(typ, byFieldName, goStruct)
 
 	gen, err := newModelBuilder(parsed, g.dir, structName, g.AppVersion, opt)
 

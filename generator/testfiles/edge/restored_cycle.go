@@ -1,6 +1,6 @@
 package edge
 
-//go:generate volcago RestoredCycle
+//go:generate volcago -json-colliding-fields RestoredCycle
 
 // RestoredCycle embeds RestoredCycleWrap, which refers back to it. R, which shares its JSON name
 // with Winner, has the Go name of the R of RestoredCycleWrap, so it is not restored, whichever of

@@ -13,6 +13,7 @@ type Flags struct {
 	ShowVersion    *bool
 	SubCollection  *bool
 	DisableMeta    *bool
+	JSONColliding  *bool
 	OutputDir      *string
 	PackageName    *string
 	CollectionName *string
@@ -26,6 +27,7 @@ func Register(fs *flag.FlagSet) *Flags {
 		ShowVersion:    fs.Bool("v", false, "print version"),
 		SubCollection:  fs.Bool("sub-collection", false, "is SubCollection"),
 		DisableMeta:    fs.Bool("disable-meta", false, "Disable meta fields detection"),
+		JSONColliding:  fs.Bool("json-colliding-fields", false, "Generate the fields whose JSON name another field also has, such as fields tagged json:\"-\""),
 		OutputDir:      fs.String("o", "./", "Specify directory to generate code in"),
 		PackageName:    fs.String("p", "", "Specify the package name, default is the same as the original package"),
 		CollectionName: fs.String("c", "", "Specify the collection name, default is the same as the struct name"),
@@ -44,5 +46,6 @@ func (f *Flags) GenerateOption() generator.GenerateOption {
 		MockOutputPath:             *f.MockOutputPath,
 		DisableMetaFieldsDetection: *f.DisableMeta,
 		Subcollection:              *f.SubCollection,
+		IncludeJSONCollidingFields: *f.JSONColliding,
 	}
 }

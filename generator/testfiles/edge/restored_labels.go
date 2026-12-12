@@ -1,6 +1,6 @@
 package edge
 
-//go:generate volcago RestoredLabels
+//go:generate volcago -json-colliding-fields RestoredLabels
 
 // RestoredLabels has A, which shares its JSON name with A12B and is restored. Labeled after the
 // others, A would get a label of A12B, made from another initial.

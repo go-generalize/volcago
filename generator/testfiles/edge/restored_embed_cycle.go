@@ -1,6 +1,6 @@
 package edge
 
-//go:generate volcago RestoredEmbedCycle
+//go:generate volcago -json-colliding-fields RestoredEmbedCycle
 
 // RestoredEmbedCycle embeds RestoredEmbedCycleE, which refers back to it. The fields promoted to it
 // depend on the order in which go-easyparser meets the types, so First, which shares its JSON name

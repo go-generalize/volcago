@@ -1,6 +1,6 @@
 package model
 
-//go:generate volcago JSONIgnored
+//go:generate volcago -json-colliding-fields JSONIgnored
 
 // JSONIgnored has two fields tagged json:"-", which share the JSON name "-".
 type JSONIgnored struct {

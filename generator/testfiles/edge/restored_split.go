@@ -1,6 +1,6 @@
 package edge
 
-//go:generate volcago RestoredSplit
+//go:generate volcago -json-colliding-fields RestoredSplit
 
 // RestoredSplit has two Details of different types, promoted from two embedded structs, whose fields
 // are generated together. Divider, which shares its JSON name with Winner, would come between them

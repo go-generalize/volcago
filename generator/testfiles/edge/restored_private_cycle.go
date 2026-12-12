@@ -1,6 +1,6 @@
 package edge
 
-//go:generate volcago RestoredPrivateCycle
+//go:generate volcago -json-colliding-fields RestoredPrivateCycle
 
 // RestoredPrivateCycle embeds RestoredPrivateCycleState, which refers back to it only through an
 // unexported field, which go-easyparser does not follow. First, which shares its JSON name with

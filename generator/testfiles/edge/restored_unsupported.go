@@ -1,6 +1,6 @@
 package edge
 
-//go:generate volcago RestoredUnsupported
+//go:generate volcago -json-colliding-fields RestoredUnsupported
 
 // RestoredUnsupported has Callback and R, which share their JSON name with S. R is restored and
 // Callback, of a type the generator does not support, is not. The Value of the
