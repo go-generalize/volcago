@@ -2692,6 +2692,8 @@ func TestAfterMiddlewareSoftDeleteAndStrictUpdate(t *testing.T) {
 // middleware record the keys they get.
 type rekeyAccount struct {
 	inserted, updated, updatedOld, deleted []string
+	// The subjects that the after middleware got. They set Handle, which the caller can see if they are its subjects.
+	insertedSubjects, updatedSubjects, deletedSubjects []*model.Account
 }
 
 func (m *rekeyAccount) BeforeInsert(_ context.Context, subject *model.Account) (bool, error) {
@@ -2715,17 +2717,23 @@ func (m *rekeyAccount) BeforeDeleteByID(context.Context, []string, ...model.Dele
 
 func (m *rekeyAccount) AfterInsert(_ context.Context, subject *model.Account) error {
 	m.inserted = append(m.inserted, subject.ID)
+	m.insertedSubjects = append(m.insertedSubjects, subject)
+	subject.Handle = "touched by after"
 	return nil
 }
 
 func (m *rekeyAccount) AfterUpdate(_ context.Context, old, subject *model.Account) error {
 	m.updated = append(m.updated, subject.ID)
 	m.updatedOld = append(m.updatedOld, old.ID)
+	m.updatedSubjects = append(m.updatedSubjects, subject)
+	subject.Handle = "touched by after"
 	return nil
 }
 
 func (m *rekeyAccount) AfterDelete(_ context.Context, subject *model.Account, _ ...model.DeleteOption) error {
 	m.deleted = append(m.deleted, subject.ID)
+	m.deletedSubjects = append(m.deletedSubjects, subject)
+	subject.Handle = "touched by after"
 	return nil
 }
 
@@ -2764,6 +2772,22 @@ func TestAfterMiddlewareGetsTheKeyOfTheWrittenDocument(t *testing.T) {
 			t.Fatalf("want the data inserted: %+v", err)
 		}
 	}
+	// The after middleware get the subjects of the caller, with the key written put back, and what they change is seen.
+	sameSubjects := func(name string, got, want []*model.Account, keys []string) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Fatalf("%s: want %d subjects, got %d", name, len(want), len(got))
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("%s: the subject %d is not the one of the caller", name, i)
+			}
+			if want[i].ID != keys[i] || want[i].Handle != "touched by after" {
+				t.Fatalf("%s: want the key %q and the change of the middleware in the subject of the caller, got %+v", name, keys[i], want[i])
+			}
+		}
+	}
+	sameSubjects("InsertMulti", m.insertedSubjects, accounts, ids)
 
 	m.inserted = nil
 	id, err := repo.Insert(ctx, &model.Account{Email: "rekey single " + suffix})
@@ -2777,11 +2801,13 @@ func TestAfterMiddlewareGetsTheKeyOfTheWrittenDocument(t *testing.T) {
 
 	for i, a := range accounts {
 		a.ID = ids[i]
+		a.Handle = ""
 		a.Email = fmt.Sprintf("rekey %d updated %s", i+1, suffix)
 	}
 	if err = repo.UpdateMulti(ctx, accounts); err != nil {
 		t.Fatalf("failed to update: %+v", err)
 	}
+	sameSubjects("UpdateMulti", m.updatedSubjects, accounts, ids)
 	if !reflect.DeepEqual(m.updated, ids) || !reflect.DeepEqual(m.updatedOld, ids) {
 		t.Fatalf("UpdateMulti: want the keys %q, got %q and %q", ids, m.updated, m.updatedOld)
 	}
@@ -2793,10 +2819,12 @@ func TestAfterMiddlewareGetsTheKeyOfTheWrittenDocument(t *testing.T) {
 
 	for i, a := range accounts {
 		a.ID = ids[i]
+		a.Handle = ""
 	}
 	if err = repo.DeleteMulti(ctx, accounts); err != nil {
 		t.Fatalf("failed to delete: %+v", err)
 	}
+	sameSubjects("DeleteMulti", m.deletedSubjects, accounts, ids)
 	if !reflect.DeepEqual(m.deleted, ids) {
 		t.Fatalf("DeleteMulti: want the keys %q, got %q", ids, m.deleted)
 	}
@@ -3447,5 +3475,59 @@ func TestAfterDeleteGetsTheModeUsedForTheSubject(t *testing.T) {
 	}
 	if want = []string{ids[0] + "," + ids[1] + " soft"}; !reflect.DeepEqual(m.deletedBy, want) {
 		t.Fatalf("want the request %q, got %q", want, m.deletedBy)
+	}
+}
+
+// swapAccount is a middleware of Account without after middleware whose BeforeUpdate replaces itself in the slice of
+// middleware that the repository was made from.
+type swapAccount struct {
+	middleware  []model.AccountRepositoryMiddleware
+	replacement model.AccountRepositoryMiddleware
+}
+
+func (m *swapAccount) BeforeInsert(context.Context, *model.Account) (bool, error) {
+	return true, nil
+}
+
+func (m *swapAccount) BeforeUpdate(context.Context, *model.Account, *model.Account) (bool, error) {
+	m.middleware[0] = m.replacement
+	return true, nil
+}
+
+func (m *swapAccount) BeforeDelete(context.Context, *model.Account, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *swapAccount) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func TestAfterMiddlewareIsTakenWhenTheMethodStarts(t *testing.T) {
+	// A before middleware changes the middleware of the repository while Update runs. The after middleware that are
+	// called are the ones the method started with, so a middleware that is added then is not called without the old
+	// that was not read for it.
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	plain := model.NewAccountRepository(client)
+	id, err := plain.Insert(ctx, &model.Account{Email: "swap " + suffix})
+	if err != nil {
+		t.Fatalf("failed to insert: %+v", err)
+	}
+	t.Cleanup(func() { _ = plain.DeleteByID(context.Background(), id) })
+
+	recorder := &redirectUpdateAccount{}
+	swap := &swapAccount{replacement: recorder}
+	swap.middleware = []model.AccountRepositoryMiddleware{swap}
+	repo := model.NewAccountRepository(client, swap.middleware...)
+
+	if err = repo.Update(ctx, &model.Account{ID: id, Email: "swap updated " + suffix}); err != nil {
+		t.Fatalf("failed to update: %+v", err)
+	}
+	if len(recorder.calls) != 0 {
+		t.Fatalf("want the after middleware that was added later not called, got %q", recorder.calls)
 	}
 }
