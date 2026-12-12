@@ -343,6 +343,14 @@ func nestedObject(t types.Type) *types.Object {
 	return nil
 }
 
+// maxRestoreDepth is the depth of nested structs from which nothing is restored in a model. The first
+// walk of parseFields goes past the errors of visit, so a struct that refers to itself, which visit
+// would stop at with an error, would make it descend for ever.
+const maxRestoreDepth = 64
+
+// errTooDeep stops the first walk of parseFields at maxRestoreDepth.
+var errTooDeep = xerrors.New("nested structs too deep to restore fields in")
+
 // parseFields walks the struct and the structs nested in it, and calls visit with each field that is
 // not a nested struct, in order. It stops at the first error of visit and returns it, wrapped with
 // the names of the fields that hold the nested structs around the field.
@@ -352,16 +360,25 @@ func nestedObject(t types.Type) *types.Object {
 // share their fields in the generated params, which declare the path again when a field of another
 // path comes between them.
 func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
+	if ps.byFieldName == nil {
+		return ps.walk("", "", ps.typ, nil, nil, []string{}, visit)
+	}
+
 	// The first walk only collects the paths. It goes on past the fields that visit would stop at, up
 	// to one that cannot be walked, which the second walk then stops before or panics at as well.
 	kept := map[string]bool{}
 	restored := map[string]int{}
 	var order []parsedEntry
+	tooDeep := false
 	func() {
 		defer func() { _ = recover() }()
 		_ = ps.walk("", "", ps.typ, ps.byFieldName, ps.goStruct, []string{}, func(e parsedEntry) error {
 			if e.kind != leafEntry {
 				return nil
+			}
+			if strings.Count(e.rawKey, ".") >= maxRestoreDepth {
+				tooDeep = true
+				return errTooDeep
 			}
 			if e.restored {
 				restored[e.rawKey]++
@@ -372,6 +389,9 @@ func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
 			return nil
 		})
 	}()
+	if tooDeep {
+		return ps.walk("", "", ps.typ, nil, nil, []string{}, visit)
+	}
 
 	// first and last hold the positions in order of the first and the last kept field below each
 	// path, between which a restored field of another path would split the fields of the path.

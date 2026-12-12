@@ -13,6 +13,8 @@ func TestErrors(t *testing.T) {
 	const (
 		key       = "ID string `firestore:\"-\" firestore_key:\"\"`"
 		uniqueErr = "The only field type that uses the `unique` tag is a string"
+		intKey    = "ID int `firestore:\"-\" firestore_key:\"\"`"
+		keyErr    = "supported key types are string"
 	)
 
 	tests := []struct {
@@ -27,6 +29,8 @@ func TestErrors(t *testing.T) {
 		atParse bool
 		// want is a part of the error; empty when only the failure is pinned.
 		want string
+		// colliding sets IncludeJSONCollidingFields.
+		colliding bool
 	}{
 		{
 			name:    "unsupported type",
@@ -90,8 +94,19 @@ func TestErrors(t *testing.T) {
 		},
 		{
 			name:   "key field that is not a string",
-			fields: "ID int `firestore:\"-\" firestore_key:\"\"`",
-			want:   "supported key types are string",
+			fields: intKey,
+			want:   keyErr,
+		},
+		{
+			name:   "key field that is not a string, before a field of the struct itself",
+			fields: intKey + "\n\tNext *Model",
+			want:   keyErr,
+		},
+		{
+			name:      "key field that is not a string, before a field of the struct itself, restoring",
+			fields:    intKey + "\n\tNext *Model",
+			want:      keyErr,
+			colliding: true,
 		},
 		{
 			name:   "invalid firestore tag of Indexes",
@@ -128,7 +143,9 @@ func TestErrors(t *testing.T) {
 			if structName == "" {
 				structName = "Model"
 			}
-			_, err = gen.Render(structName, NewDefaultGenerateOption())
+			opt := NewDefaultGenerateOption()
+			opt.IncludeJSONCollidingFields = tt.colliding
+			_, err = gen.Render(structName, opt)
 			checkError(t, err, tt.want)
 		})
 	}
