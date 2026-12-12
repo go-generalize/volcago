@@ -81,8 +81,10 @@ type RestoredLabelsSpillRepositoryMiddleware interface {
 //     batches that were already committed are not passed to the middleware.
 //   - AfterDelete is called for each deleted subject, also by DeleteByID and DeleteMultiByIDs.
 //     Those two then call AfterDeleteByID once with the keys.
-//   - The old of AfterUpdate is the state of the document that was written, as it was before the write. It is nil
-//     when the document did not exist, which happens when a before middleware changes the key of the subject in Update.
+//   - The old of AfterUpdate is the document that Update and UpdateMulti read with the key given to them, before the
+//     before middleware ran. When a before middleware changes the key of the subject, old is still the document of the
+//     original key, not the one written. It is read outside a transaction before the write, so it can be stale when the
+//     document is written at the same time. It is a copy that the before middleware cannot change.
 //   - The subjects are passed as they are after the write, without a copy. When a before middleware changes memory that
 //     the subjects share, such as a slice, the after middleware are not guaranteed to see what was stored.
 type RestoredLabelsSpillRepositoryAfterMiddleware interface {
@@ -368,12 +370,22 @@ func (repo *restoredLabelsSpillRepository) Insert(ctx context.Context, subject *
 func (repo *restoredLabelsSpillRepository) Update(ctx context.Context, subject *RestoredLabelsSpill) (err error) {
 	doc := repo.GetDocRef(subject.ID)
 
-	old, err := repo.get(ctx, doc)
+	old, snapShot, err := repo.getWithSnapshot(ctx, doc)
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
 			return ErrNotFound
 		}
 		return xerrors.Errorf("error in Get method: %w", err)
+	}
+
+	// The after middleware get their own old, read again from the snapshot, which the before middleware cannot change.
+	var afterOld *RestoredLabelsSpill
+	if repo.hasAfterMiddleware() {
+		afterOld = new(RestoredLabelsSpill)
+		if err = snapShot.DataTo(&afterOld); err != nil {
+			return xerrors.Errorf("error in DataTo method: %w", err)
+		}
+		afterOld.ID = snapShot.Ref.ID
 	}
 
 	if err := repo.beforeUpdate(ctx, old, subject); err != nil {
@@ -382,20 +394,6 @@ func (repo *restoredLabelsSpillRepository) Update(ctx context.Context, subject *
 
 	if err := repo.saveIndexes(subject); err != nil {
 		return xerrors.Errorf("failed to saveIndexes: %w", err)
-	}
-
-	// The before middleware can change the key of the subject, and the data is written to that document. Then the old
-	// of the after middleware is the state of that document, or nil when it does not exist. It is read only when an
-	// after middleware needs it.
-	afterOld := old
-	if subject.ID != doc.ID && repo.hasAfterMiddleware() {
-		afterOld, err = repo.get(ctx, repo.GetDocRef(subject.ID), GetOption{IncludeSoftDeleted: true})
-		if xerrors.Is(err, ErrNotFound) {
-			afterOld, err = nil, nil
-		}
-		if err != nil {
-			return xerrors.Errorf("error in Get method: %w", err)
-		}
 	}
 
 	if err := repo.update(ctx, subject); err != nil {
@@ -428,6 +426,30 @@ func (repo *restoredLabelsSpillRepository) Delete(ctx context.Context, subject *
 	return nil
 }
 
+// deleteSubjectBy is Delete for DeleteBy: the after middleware of DeleteBy get the key of the document deleted.
+func (repo *restoredLabelsSpillRepository) deleteSubjectBy(ctx context.Context, subject *RestoredLabelsSpill, opts ...DeleteOption) error {
+	key, err := repo.deleteSubject(ctx, subject, opts...)
+	if err != nil {
+		return err
+	}
+
+	return repo.afterDeleteAndBy(ctx, subject, key, opts...)
+}
+
+// afterDeleteAndBy calls the after middleware of a delete by key. The key is read before the call: AfterDelete can
+// change the subject.
+func (repo *restoredLabelsSpillRepository) afterDeleteAndBy(ctx context.Context, subject *RestoredLabelsSpill, key string, opts ...DeleteOption) error {
+	if err := repo.afterDelete(ctx, subject, opts...); err != nil {
+		return xerrors.Errorf("after delete error: %w", err)
+	}
+
+	if err := repo.afterDeleteOneByID(ctx, key, opts...); err != nil {
+		return xerrors.Errorf("after delete by key error: %w", err)
+	}
+
+	return nil
+}
+
 // deleteSubject runs the before middleware and deletes the document of the key that the subject has then. It
 // returns that key, which the after middleware can not change.
 func (repo *restoredLabelsSpillRepository) deleteSubject(ctx context.Context, subject *RestoredLabelsSpill, opts ...DeleteOption) (string, error) {
@@ -435,12 +457,12 @@ func (repo *restoredLabelsSpillRepository) deleteSubject(ctx context.Context, su
 		return "", xerrors.Errorf("before delete error: %w", err)
 	}
 
-	deleted := subject.ID
-	if err := repo.deleteByID(ctx, deleted); err != nil {
+	key := subject.ID
+	if err := repo.deleteByID(ctx, key); err != nil {
 		return "", err
 	}
 
-	return deleted, nil
+	return key, nil
 }
 
 // DeleteByID - delete `RestoredLabelsSpill` by `RestoredLabelsSpill.ID`
@@ -455,22 +477,8 @@ func (repo *restoredLabelsSpillRepository) DeleteByID(ctx context.Context, id st
 		return xerrors.Errorf("before delete error: %w", err)
 	}
 
-	// The before middleware runs again here, as it did when this called Delete. The key it leaves in the subject is
-	// the document deleted, and the after middleware can not change it.
-	deleted, err := repo.deleteSubject(ctx, subject, opts...)
-	if err != nil {
-		return err
-	}
-
-	if err := repo.afterDelete(ctx, subject, opts...); err != nil {
-		return xerrors.Errorf("after delete error: %w", err)
-	}
-
-	if err := repo.afterDeleteOneByID(ctx, deleted, opts...); err != nil {
-		return xerrors.Errorf("after delete by id error: %w", err)
-	}
-
-	return nil
+	// The before middleware runs again here, as it did when this called Delete.
+	return repo.deleteSubjectBy(ctx, subject, opts...)
 }
 
 // GetMulti - get `RestoredLabelsSpill` in bulk by array of `RestoredLabelsSpill.ID`
@@ -568,6 +576,16 @@ func (repo *restoredLabelsSpillRepository) UpdateMulti(ctx context.Context, subj
 			return xerrors.Errorf("error in DataTo method: %w", err)
 		}
 
+		// The after middleware get their own old, read again from the snapshot, which the before middleware cannot change.
+		var afterOld *RestoredLabelsSpill
+		if hasAfter {
+			afterOld = new(RestoredLabelsSpill)
+			if err = snapShot.DataTo(&afterOld); err != nil {
+				return xerrors.Errorf("error in DataTo method: %w", err)
+			}
+			afterOld.ID = ref.ID
+		}
+
 		if err := repo.beforeUpdate(ctx, old, subject); err != nil {
 			return xerrors.Errorf("before update error(%d) [%v]: %w", i, subject.ID, err)
 		}
@@ -579,7 +597,7 @@ func (repo *restoredLabelsSpillRepository) UpdateMulti(ctx context.Context, subj
 		batch.Set(ref, subject)
 		if hasAfter {
 			afterSubjects = append(afterSubjects, subject)
-			olds = append(olds, old)
+			olds = append(olds, afterOld)
 			written = append(written, ref.ID)
 		}
 		i++
@@ -597,9 +615,8 @@ func (repo *restoredLabelsSpillRepository) UpdateMulti(ctx context.Context, subj
 	}
 
 	for i, subject := range afterSubjects {
-		// old is read without its key, as the before middleware get it. The after middleware get the key of the
-		// document written, which the before middleware can have changed in subject.
-		if err := repo.afterUpdate(ctx, repo.withKey(olds[i], written[i]), repo.withKey(subject, written[i])); err != nil {
+		// The after middleware get the key of the document written, which the before middleware can have changed in subject.
+		if err := repo.afterUpdate(ctx, olds[i], repo.withKey(subject, written[i])); err != nil {
 			return xerrors.Errorf("after update error(%d) [%v]: %w", i, written[i], err)
 		}
 	}
@@ -897,6 +914,13 @@ func (repo *restoredLabelsSpillRepository) DeleteMultiByIDsWithTx(ctx context.Co
 }
 
 func (repo *restoredLabelsSpillRepository) get(v interface{}, doc *firestore.DocumentRef, _ ...GetOption) (*RestoredLabelsSpill, error) {
+	subject, _, err := repo.getWithSnapshot(v, doc)
+
+	return subject, err
+}
+
+// getWithSnapshot is get that returns the snapshot too, from which the data can be read again.
+func (repo *restoredLabelsSpillRepository) getWithSnapshot(v interface{}, doc *firestore.DocumentRef, _ ...GetOption) (*RestoredLabelsSpill, *firestore.DocumentSnapshot, error) {
 	var (
 		snapShot *firestore.DocumentSnapshot
 		err      error
@@ -908,24 +932,24 @@ func (repo *restoredLabelsSpillRepository) get(v interface{}, doc *firestore.Doc
 	case context.Context:
 		snapShot, err = doc.Get(x)
 	default:
-		return nil, xerrors.Errorf("invalid type: %v", x)
+		return nil, nil, xerrors.Errorf("invalid type: %v", x)
 	}
 
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
-			return nil, ErrNotFound
+			return nil, nil, ErrNotFound
 		}
-		return nil, xerrors.Errorf("error in Get method: %w", err)
+		return nil, nil, xerrors.Errorf("error in Get method: %w", err)
 	}
 
 	subject := new(RestoredLabelsSpill)
 	if err := snapShot.DataTo(&subject); err != nil {
-		return nil, xerrors.Errorf("error in DataTo method: %w", err)
+		return nil, nil, xerrors.Errorf("error in DataTo method: %w", err)
 	}
 
 	subject.ID = snapShot.Ref.ID
 
-	return subject, nil
+	return subject, snapShot, nil
 }
 
 func (repo *restoredLabelsSpillRepository) getMulti(v interface{}, ids []string, _ ...GetOption) ([]*RestoredLabelsSpill, error) {

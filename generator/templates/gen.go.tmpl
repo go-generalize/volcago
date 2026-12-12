@@ -109,8 +109,10 @@ type {{ $middlewareName }} interface {
 //     batches that were already committed are not passed to the middleware.
 //   - AfterDelete is called for each deleted subject, also by DeleteBy{{ .KeyFieldName }} and DeleteMultiBy{{ PluralForm .KeyFieldName }}.
 //     Those two then call AfterDeleteBy{{ .KeyFieldName }} once with the keys.
-//   - The old of AfterUpdate is the state of the document that was written, as it was before the write. It is nil
-//     when the document did not exist, which happens when a before middleware changes the key of the subject in Update.
+//   - The old of AfterUpdate is the document that Update and UpdateMulti read with the key given to them, before the
+//     before middleware ran. When a before middleware changes the key of the subject, old is still the document of the
+//     original key, not the one written. It is read outside a transaction before the write, so it can be stale when the
+//     document is written at the same time. It is a copy that the before middleware cannot change.
 //   - The subjects are passed as they are after the write, without a copy. When a before middleware changes memory that
 //     the subjects share, such as a slice, the after middleware are not guaranteed to see what was stored.
 type {{ $afterMiddlewareName }} interface {
