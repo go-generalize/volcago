@@ -2213,3 +2213,415 @@ func TestJSONIgnoredFields(t *testing.T) {
 		t.Fatalf("unexpected fields: First=%q Second=%q (expected: first2, second2)", got.First, got.Second)
 	}
 }
+
+// afterAccount is a middleware of Account that records the calls of its after middleware, with the state of the
+// account in the database that the call sees.
+type afterAccount struct {
+	repo  model.AccountRepository
+	err   error
+	calls []string
+}
+
+func newAfterAccount(client *firestore.Client) *afterAccount {
+	m := &afterAccount{}
+	m.repo = model.NewAccountRepository(client, m)
+	return m
+}
+
+func (m *afterAccount) state(ctx context.Context, id string) string {
+	_, err := m.repo.Get(ctx, id)
+	switch {
+	case err == nil:
+		return "stored"
+	case xerrors.Is(err, model.ErrNotFound):
+		return "gone"
+	default:
+		return err.Error()
+	}
+}
+
+func (m *afterAccount) BeforeInsert(context.Context, *model.Account) (bool, error) {
+	return true, nil
+}
+
+func (m *afterAccount) BeforeUpdate(context.Context, *model.Account, *model.Account) (bool, error) {
+	return true, nil
+}
+
+func (m *afterAccount) BeforeDelete(context.Context, *model.Account, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *afterAccount) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *afterAccount) AfterInsert(ctx context.Context, subject *model.Account) error {
+	m.calls = append(m.calls, fmt.Sprintf("AfterInsert %s %s", subject.ID, m.state(ctx, subject.ID)))
+	return m.err
+}
+
+func (m *afterAccount) AfterUpdate(ctx context.Context, old, subject *model.Account) error {
+	m.calls = append(m.calls, fmt.Sprintf("AfterUpdate %s old=%q new=%q %s", subject.ID, old.Email, subject.Email, m.state(ctx, subject.ID)))
+	return m.err
+}
+
+func (m *afterAccount) AfterDelete(ctx context.Context, subject *model.Account, _ ...model.DeleteOption) error {
+	m.calls = append(m.calls, fmt.Sprintf("AfterDelete %s %s", subject.ID, m.state(ctx, subject.ID)))
+	return m.err
+}
+
+func (m *afterAccount) AfterDeleteByID(ctx context.Context, ids []string, _ ...model.DeleteOption) error {
+	states := make([]string, len(ids))
+	for i, id := range ids {
+		states[i] = m.state(ctx, id)
+	}
+	m.calls = append(m.calls, fmt.Sprintf("AfterDeleteByID %s %s", strings.Join(ids, ","), strings.Join(states, ",")))
+	return m.err
+}
+
+func TestAfterMiddleware(t *testing.T) {
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	plain := model.NewAccountRepository(client)
+
+	// The documents are deleted at the end in case a subtest stops halfway.
+	var created []string
+	t.Cleanup(func() {
+		for _, id := range created {
+			_ = plain.DeleteByID(context.Background(), id)
+		}
+	})
+	insert := func(t *testing.T, repo model.AccountRepository, names ...string) []*model.Account {
+		t.Helper()
+		accounts := make([]*model.Account, len(names))
+		for i, name := range names {
+			accounts[i] = &model.Account{Email: fmt.Sprintf("after %s %s", name, suffix)}
+		}
+		ids, err := repo.InsertMulti(ctx, accounts)
+		if err != nil {
+			t.Fatalf("failed to insert: %+v", err)
+		}
+		created = append(created, ids...)
+		return accounts
+	}
+	check := func(t *testing.T, m *afterAccount, want ...string) {
+		t.Helper()
+		if !reflect.DeepEqual(m.calls, want) {
+			t.Fatalf("unexpected calls:\n got: %q\nwant: %q", m.calls, want)
+		}
+		m.calls = nil
+	}
+
+	t.Run("Single", func(t *testing.T) {
+		m := newAfterAccount(client)
+
+		a := &model.Account{Email: "after single " + suffix}
+		id, err := m.repo.Insert(ctx, a)
+		if err != nil {
+			t.Fatalf("failed to insert: %+v", err)
+		}
+		created = append(created, id)
+		// The data is stored when the middleware is called.
+		check(t, m, fmt.Sprintf("AfterInsert %s stored", id))
+
+		a.Email = "after single updated " + suffix
+		if err = m.repo.Update(ctx, a); err != nil {
+			t.Fatalf("failed to update: %+v", err)
+		}
+		check(t, m, fmt.Sprintf("AfterUpdate %s old=%q new=%q stored", id, "after single "+suffix, a.Email))
+
+		if err = m.repo.Delete(ctx, a); err != nil {
+			t.Fatalf("failed to delete: %+v", err)
+		}
+		check(t, m, fmt.Sprintf("AfterDelete %s gone", id))
+	})
+
+	t.Run("DeleteByID", func(t *testing.T) {
+		m := newAfterAccount(client)
+		a := insert(t, plain, "delete by id")[0]
+
+		if err := m.repo.DeleteByID(ctx, a.ID); err != nil {
+			t.Fatalf("failed to delete: %+v", err)
+		}
+		// AfterDelete is called once, even though DeleteByID calls Delete.
+		check(t, m, fmt.Sprintf("AfterDelete %s gone", a.ID), fmt.Sprintf("AfterDeleteByID %s gone", a.ID))
+	})
+
+	t.Run("Multi", func(t *testing.T) {
+		m := newAfterAccount(client)
+
+		accounts := []*model.Account{{Email: "after multi 1 " + suffix}, {Email: "after multi 2 " + suffix}}
+		ids, err := m.repo.InsertMulti(ctx, accounts)
+		if err != nil {
+			t.Fatalf("failed to insert: %+v", err)
+		}
+		created = append(created, ids...)
+		// Every document is stored when the first call is made.
+		check(t, m, "AfterInsert "+ids[0]+" stored", "AfterInsert "+ids[1]+" stored")
+
+		accounts[0].Email = "after multi 1 updated " + suffix
+		accounts[1].Email = "after multi 2 updated " + suffix
+		if err = m.repo.UpdateMulti(ctx, accounts); err != nil {
+			t.Fatalf("failed to update: %+v", err)
+		}
+		check(t, m,
+			fmt.Sprintf("AfterUpdate %s old=%q new=%q stored", ids[0], "after multi 1 "+suffix, accounts[0].Email),
+			fmt.Sprintf("AfterUpdate %s old=%q new=%q stored", ids[1], "after multi 2 "+suffix, accounts[1].Email),
+		)
+
+		if err = m.repo.DeleteMulti(ctx, accounts); err != nil {
+			t.Fatalf("failed to delete: %+v", err)
+		}
+		check(t, m, "AfterDelete "+ids[0]+" gone", "AfterDelete "+ids[1]+" gone")
+
+		again := insert(t, plain, "multi 3", "multi 4")
+		if err = m.repo.DeleteMultiByIDs(ctx, []string{again[0].ID, again[1].ID}); err != nil {
+			t.Fatalf("failed to delete: %+v", err)
+		}
+		check(t, m,
+			"AfterDelete "+again[0].ID+" gone", "AfterDelete "+again[1].ID+" gone",
+			fmt.Sprintf("AfterDeleteByID %s,%s gone,gone", again[0].ID, again[1].ID),
+		)
+	})
+
+	t.Run("Error", func(t *testing.T) {
+		m := newAfterAccount(client)
+		errAfter := xerrors.New("after middleware failed")
+		m.err = errAfter
+
+		// The write is not undone, and the error is returned.
+		a := &model.Account{Email: "after error " + suffix}
+		id, err := m.repo.Insert(ctx, a)
+		if !xerrors.Is(err, errAfter) {
+			t.Fatalf("want the error of the middleware, got %+v", err)
+		}
+		if id == "" {
+			t.Fatal("want the id of the inserted data")
+		}
+		created = append(created, id)
+		if _, err = plain.Get(ctx, id); err != nil {
+			t.Fatalf("want the data inserted: %+v", err)
+		}
+
+		a.Email = "after error updated " + suffix
+		if err = m.repo.Update(ctx, a); !xerrors.Is(err, errAfter) {
+			t.Fatalf("want the error of the middleware, got %+v", err)
+		}
+		if got, err := plain.Get(ctx, id); err != nil || got.Email != a.Email {
+			t.Fatalf("want the data updated: %+v, %+v", got, err)
+		}
+
+		if err = m.repo.Delete(ctx, a); !xerrors.Is(err, errAfter) {
+			t.Fatalf("want the error of the middleware, got %+v", err)
+		}
+		if _, err = plain.Get(ctx, id); !xerrors.Is(err, model.ErrNotFound) {
+			t.Fatalf("want the data deleted: %+v", err)
+		}
+
+		// The first error stops the calls.
+		m.calls = nil
+		accounts := []*model.Account{{Email: "after error 1 " + suffix}, {Email: "after error 2 " + suffix}}
+		ids, err := m.repo.InsertMulti(ctx, accounts)
+		if !xerrors.Is(err, errAfter) {
+			t.Fatalf("want the error of the middleware, got %+v", err)
+		}
+		created = append(created, ids...)
+		if len(ids) != 2 || len(m.calls) != 1 {
+			t.Fatalf("want 2 ids and 1 call, got %v and %q", ids, m.calls)
+		}
+		for _, id := range ids {
+			if _, err = plain.Get(ctx, id); err != nil {
+				t.Fatalf("want the data inserted: %+v", err)
+			}
+		}
+
+		if err = m.repo.DeleteMultiByIDs(ctx, ids); !xerrors.Is(err, errAfter) {
+			t.Fatalf("want the error of the middleware, got %+v", err)
+		}
+		for _, id := range ids {
+			if _, err = plain.Get(ctx, id); !xerrors.Is(err, model.ErrNotFound) {
+				t.Fatalf("want the data deleted: %+v", err)
+			}
+		}
+	})
+
+	t.Run("WriteFailed", func(t *testing.T) {
+		m := newAfterAccount(client)
+
+		// Nothing is written, so the middleware is not called.
+		if err := m.repo.Update(ctx, &model.Account{ID: "after-not-found-" + suffix, Email: "after not found " + suffix}); !xerrors.Is(err, model.ErrNotFound) {
+			t.Fatalf("want ErrNotFound, got %+v", err)
+		}
+		if err := m.repo.Delete(ctx, &model.Account{ID: "after-not-found-" + suffix}); err == nil {
+			t.Fatal("want an error")
+		}
+		if err := m.repo.DeleteByID(ctx, "after-not-found-"+suffix); err == nil {
+			t.Fatal("want an error")
+		}
+		a := &model.Account{Email: "after unique " + suffix}
+		id, err := m.repo.Insert(ctx, a)
+		if err != nil {
+			t.Fatalf("failed to insert: %+v", err)
+		}
+		created = append(created, id)
+		if _, err = m.repo.Insert(ctx, &model.Account{Email: a.Email}); !xerrors.Is(err, model.ErrUniqueConstraint) {
+			t.Fatalf("want ErrUniqueConstraint, got %+v", err)
+		}
+		check(t, m, fmt.Sprintf("AfterInsert %s stored", id))
+	})
+
+	t.Run("WithTx", func(t *testing.T) {
+		m := newAfterAccount(client)
+		inTx := func(f func(context.Context, *firestore.Transaction) error) {
+			t.Helper()
+			if err := client.RunTransaction(ctx, f); err != nil {
+				t.Fatalf("unexpected error: %+v", err)
+			}
+		}
+
+		// The methods succeed, and the middleware is not called by any of them.
+		a := &model.Account{Email: "after tx " + suffix}
+		inTx(func(cx context.Context, tx *firestore.Transaction) error {
+			id, err := m.repo.InsertWithTx(cx, tx, a)
+			created = append(created, id)
+			return err
+		})
+		a.Email = "after tx updated " + suffix
+		inTx(func(cx context.Context, tx *firestore.Transaction) error { return m.repo.UpdateWithTx(cx, tx, a) })
+		inTx(func(cx context.Context, tx *firestore.Transaction) error { return m.repo.DeleteWithTx(cx, tx, a) })
+		if _, err := plain.Get(ctx, a.ID); !xerrors.Is(err, model.ErrNotFound) {
+			t.Fatalf("want the data deleted: %+v", err)
+		}
+
+		b := insert(t, plain, "tx by id")[0]
+		inTx(func(cx context.Context, tx *firestore.Transaction) error {
+			return m.repo.DeleteByIDWithTx(cx, tx, b.ID)
+		})
+
+		var ids []string
+		accounts := []*model.Account{{Email: "after tx 1 " + suffix}, {Email: "after tx 2 " + suffix}}
+		inTx(func(cx context.Context, tx *firestore.Transaction) error {
+			var err error
+			ids, err = m.repo.InsertMultiWithTx(cx, tx, accounts)
+			created = append(created, ids...)
+			return err
+		})
+		accounts[0].Email = "after tx 1 updated " + suffix
+		accounts[1].Email = "after tx 2 updated " + suffix
+		inTx(func(cx context.Context, tx *firestore.Transaction) error {
+			return m.repo.UpdateMultiWithTx(cx, tx, accounts)
+		})
+		inTx(func(cx context.Context, tx *firestore.Transaction) error {
+			return m.repo.DeleteMultiWithTx(cx, tx, accounts)
+		})
+
+		c := insert(t, plain, "tx multi by ids 1", "tx multi by ids 2")
+		inTx(func(cx context.Context, tx *firestore.Transaction) error {
+			return m.repo.DeleteMultiByIDsWithTx(cx, tx, []string{c[0].ID, c[1].ID})
+		})
+		for _, id := range append(ids, b.ID, c[0].ID, c[1].ID) {
+			if _, err := plain.Get(ctx, id); !xerrors.Is(err, model.ErrNotFound) {
+				t.Fatalf("want the data deleted: %+v", err)
+			}
+		}
+
+		check(t, m)
+	})
+}
+
+// afterLock is a middleware of Lock that records the calls of its after middleware.
+type afterLock struct {
+	calls []string
+}
+
+func (m *afterLock) BeforeInsert(context.Context, *model.Lock) (bool, error) {
+	return true, nil
+}
+
+func (m *afterLock) BeforeUpdate(context.Context, *model.Lock, *model.Lock) (bool, error) {
+	return true, nil
+}
+
+func (m *afterLock) BeforeDelete(context.Context, *model.Lock, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *afterLock) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *afterLock) AfterInsert(_ context.Context, subject *model.Lock) error {
+	m.calls = append(m.calls, "AfterInsert "+subject.ID)
+	return nil
+}
+
+func (m *afterLock) AfterUpdate(_ context.Context, _, subject *model.Lock) error {
+	m.calls = append(m.calls, "AfterUpdate "+subject.ID)
+	return nil
+}
+
+func (m *afterLock) AfterDelete(_ context.Context, subject *model.Lock, opts ...model.DeleteOption) error {
+	m.calls = append(m.calls, fmt.Sprintf("AfterDelete %s soft=%v deleted=%v", subject.ID, len(opts) > 0 && opts[0].Mode == model.DeleteModeSoft, subject.DeletedAt != nil))
+	return nil
+}
+
+func (m *afterLock) AfterDeleteByID(_ context.Context, ids []string, opts ...model.DeleteOption) error {
+	m.calls = append(m.calls, fmt.Sprintf("AfterDeleteByID %s soft=%v", strings.Join(ids, ","), len(opts) > 0 && opts[0].Mode == model.DeleteModeSoft))
+	return nil
+}
+
+func TestAfterMiddlewareSoftDeleteAndStrictUpdate(t *testing.T) {
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	m := &afterLock{}
+	repo := model.NewLockRepository(client, m)
+	soft := model.DeleteOption{Mode: model.DeleteModeSoft}
+	suffix := fmt.Sprint(time.Now().UnixNano())
+
+	l := &model.Lock{Text2: "after soft " + suffix}
+	id, err := repo.Insert(ctx, l)
+	if err != nil {
+		t.Fatalf("failed to insert: %+v", err)
+	}
+	defer func() { _ = repo.DeleteByID(context.Background(), id) }()
+
+	// StrictUpdate does not call the middleware: it has neither the old nor the new subject.
+	if err = repo.StrictUpdate(ctx, id, &model.LockUpdateParam{Text: "after strict " + suffix}); err != nil {
+		t.Fatalf("failed to update: %+v", err)
+	}
+	if got, err := repo.Get(ctx, id); err != nil || got.Text != "after strict "+suffix {
+		t.Fatalf("want the data updated: %+v, %+v", got, err)
+	}
+
+	if err = repo.Delete(ctx, l, soft); err != nil {
+		t.Fatalf("failed to delete: %+v", err)
+	}
+	l2 := &model.Lock{Text2: "after soft 2 " + suffix}
+	id2, err := repo.Insert(ctx, l2)
+	if err != nil {
+		t.Fatalf("failed to insert: %+v", err)
+	}
+	defer func() { _ = repo.DeleteByID(context.Background(), id2) }()
+	if err = repo.DeleteByID(ctx, id2, soft); err != nil {
+		t.Fatalf("failed to delete: %+v", err)
+	}
+
+	want := []string{
+		"AfterInsert " + id,
+		fmt.Sprintf("AfterDelete %s soft=true deleted=true", id),
+		"AfterInsert " + id2,
+		fmt.Sprintf("AfterDelete %s soft=true deleted=true", id2),
+		fmt.Sprintf("AfterDeleteByID %s soft=true", id2),
+	}
+	if !reflect.DeepEqual(m.calls, want) {
+		t.Fatalf("unexpected calls:\n got: %q\nwant: %q", m.calls, want)
+	}
+}
