@@ -112,7 +112,9 @@ type {{ $middlewareName }} interface {
 //     not what a before middleware left in the options for each key, and not the key a before middleware gave to the
 //     subject. The key and the mode that were used for each document are the ones that its AfterDelete gets: the mode
 //     is the one that was done, so a model without the meta fields, which always deletes physically, gets
-//     DeleteModeHard even when the options say DeleteModeSoft.
+//     DeleteModeHard even when the options say DeleteModeSoft. The options of AfterDelete always have at least one
+//     element, and opts[0].Mode is the mode that was done, also when the caller gave no options. AfterDeleteBy{{ .KeyFieldName }}
+//     gets the options of the caller as they are, which are empty when the caller gave none.
 //   - The old of AfterUpdate is the document that Update and UpdateMulti read with the key given to them, before the
 //     before middleware ran. When a before middleware changes the key of the subject, old is still the document of the
 //     original key, not the one written. It is read outside a transaction before the write, so it can be stale when the
@@ -289,6 +291,18 @@ func (repo *{{ .RepositoryStructName }}) afterMiddlewares() []{{ $afterMiddlewar
 	}
 
 	return afters
+}
+
+// appliedDeleteOptions returns the options that AfterDelete gets: a copy of opts whose first element has the mode that
+// was done. It has one element when opts is empty, so the mode is always in the first element.
+func (repo *{{ .RepositoryStructName }}) appliedDeleteOptions(opts []DeleteOption, mode DeleteMode) []DeleteOption {
+	if len(opts) == 0 {
+		return append([]DeleteOption(nil), DeleteOption{Mode: mode})
+	}
+	applied := append([]DeleteOption(nil), opts...)
+	applied[0].Mode = mode
+
+	return applied
 }
 
 func (repo *{{ .RepositoryStructName }}) afterInsert(ctx context.Context, afters []{{ $afterMiddlewareName }}, subject *{{ .StructNameRef }}) error {

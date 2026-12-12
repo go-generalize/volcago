@@ -84,7 +84,9 @@ type LockMeta2RepositoryMiddleware interface {
 //     not what a before middleware left in the options for each key, and not the key a before middleware gave to the
 //     subject. The key and the mode that were used for each document are the ones that its AfterDelete gets: the mode
 //     is the one that was done, so a model without the meta fields, which always deletes physically, gets
-//     DeleteModeHard even when the options say DeleteModeSoft.
+//     DeleteModeHard even when the options say DeleteModeSoft. The options of AfterDelete always have at least one
+//     element, and opts[0].Mode is the mode that was done, also when the caller gave no options. AfterDeleteByID
+//     gets the options of the caller as they are, which are empty when the caller gave none.
 //   - The old of AfterUpdate is the document that Update and UpdateMulti read with the key given to them, before the
 //     before middleware ran. When a before middleware changes the key of the subject, old is still the document of the
 //     original key, not the one written. It is read outside a transaction before the write, so it can be stale when the
@@ -242,6 +244,18 @@ func (repo *lockMeta2Repository) afterMiddlewares() []LockMeta2RepositoryAfterMi
 	}
 
 	return afters
+}
+
+// appliedDeleteOptions returns the options that AfterDelete gets: a copy of opts whose first element has the mode that
+// was done. It has one element when opts is empty, so the mode is always in the first element.
+func (repo *lockMeta2Repository) appliedDeleteOptions(opts []DeleteOption, mode DeleteMode) []DeleteOption {
+	if len(opts) == 0 {
+		return append([]DeleteOption(nil), DeleteOption{Mode: mode})
+	}
+	applied := append([]DeleteOption(nil), opts...)
+	applied[0].Mode = mode
+
+	return applied
 }
 
 func (repo *lockMeta2Repository) afterInsert(ctx context.Context, afters []LockMeta2RepositoryAfterMiddleware, subject *LockMeta2) error {
@@ -469,15 +483,20 @@ func (repo *lockMeta2Repository) afterDeleteAndBy(ctx context.Context, afters []
 }
 
 // deleteSubject runs the before middleware and deletes the document of the key that the subject has then. It returns
-// a copy of the options as they were when the mode was decided, with the mode that was done: the before middleware can
-// keep opts, and the after middleware would see what they change later.
+// a copy of the options as they were when the mode was decided, with the mode that was done in the first element: the
+// before middleware can keep opts, and the after middleware would see what they change later.
 func (repo *lockMeta2Repository) deleteSubject(ctx context.Context, subject *LockMeta2, opts ...DeleteOption) ([]DeleteOption, error) {
 	if err := repo.beforeDelete(ctx, subject, opts...); err != nil {
 		return nil, xerrors.Errorf("before delete error: %w", err)
 	}
-	applied := append([]DeleteOption(nil), opts...)
+	// The mode is decided as soon as the before middleware is done, and the options of AfterDelete are copied then.
+	mode := DeleteModeHard
+	if len(opts) > 0 && opts[0].Mode == DeleteModeSoft {
+		mode = DeleteModeSoft
+	}
+	applied := repo.appliedDeleteOptions(opts, mode)
 
-	if len(applied) > 0 && applied[0].Mode == DeleteModeSoft {
+	if mode == DeleteModeSoft {
 		t := time.Now()
 		subject.DeletedAt = &t
 		if err := repo.update(ctx, subject); err != nil {
@@ -486,10 +505,6 @@ func (repo *lockMeta2Repository) deleteSubject(ctx context.Context, subject *Loc
 		return applied, nil
 	}
 
-	// The document is deleted physically, whatever the mode of the options is.
-	if len(applied) > 0 {
-		applied[0].Mode = DeleteModeHard
-	}
 	if err := repo.deleteByID(ctx, subject.ID); err != nil {
 		return nil, err
 	}
@@ -518,10 +533,9 @@ func (repo *lockMeta2Repository) deleteWithAfters(ctx context.Context, afters []
 		return xerrors.Errorf("before delete error: %w", err)
 	}
 
-	// The options are copied as soon as the before middleware is done: the mode is decided from the copy, and the
-	// after middleware get it, as the before middleware can keep opts and change them later.
-	applied := append([]DeleteOption(nil), opts...)
-	if len(applied) > 0 && applied[0].Mode == DeleteModeSoft {
+	// The mode is decided as soon as the before middleware is done, and the options of AfterDelete are copied then.
+	if len(opts) > 0 && opts[0].Mode == DeleteModeSoft {
+		applied := repo.appliedDeleteOptions(opts, DeleteModeSoft)
 		t := time.Now()
 		subject.DeletedAt = &t
 		if err := repo.update(ctx, subject); err != nil {
@@ -716,16 +730,16 @@ func (repo *lockMeta2Repository) deleteMulti(ctx context.Context, afters []LockM
 
 		// The before middleware can change opts for each subject. The options are copied as soon as it is done: the mode
 		// is decided from the copy, and the after middleware get the copy of the subject.
-		applied := append([]DeleteOption(nil), opts...)
-		if len(applied) > 0 && applied[0].Mode == DeleteModeSoft {
+		mode := DeleteModeHard
+		if len(opts) > 0 && opts[0].Mode == DeleteModeSoft {
+			mode = DeleteModeSoft
+		}
+		applied := repo.appliedDeleteOptions(opts, mode)
+		if mode == DeleteModeSoft {
 			t := time.Now()
 			subject.DeletedAt = &t
 			batch.Set(ref, subject)
 		} else {
-			// The document is deleted physically, whatever the mode of the options is.
-			if len(applied) > 0 {
-				applied[0].Mode = DeleteModeHard
-			}
 			batch.Delete(ref)
 		}
 		if hasAfter {
