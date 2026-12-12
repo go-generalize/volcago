@@ -23,6 +23,8 @@ func TestErrors(t *testing.T) {
 	)
 
 	// metaFields declares the meta fields, with the types of CreatedAt and UpdatedAt, and of DeletedAt.
+	const createdAtErr = "meta field CreatedAt is not a field that the generated code can assign to"
+
 	metaFields := func(at, deletedAt string) string {
 		return "\n\tCreatedAt " + at + "\n\tCreatedBy string\n\tUpdatedAt " + at + "\n\tUpdatedBy string" +
 			"\n\tDeletedAt " + deletedAt + "\n\tDeletedBy string\n\tVersion int"
@@ -106,7 +108,23 @@ func TestErrors(t *testing.T) {
 			fields: key + "\n\tStampA\n\tStampB\n\tCreatedBy string\n\tUpdatedAt time.Time\n\tUpdatedBy string" +
 				"\n\tDeletedAt *time.Time\n\tDeletedBy string\n\tVersion int",
 			decls:   "type StampA struct {\n\tCreatedAt time.Time\n}\n\ntype StampB struct {\n\tCreatedAt time.Time\n}",
-			want:    "meta field CreatedAt is not a field that the generated code can assign to",
+			want:    createdAtErr,
+			useTime: true,
+		},
+		{
+			name: "meta Version declared by two embedded structs",
+			fields: key + "\n\tVersionA\n\tVersionB\n\tCreatedAt time.Time\n\tCreatedBy string\n\tUpdatedAt time.Time" +
+				"\n\tUpdatedBy string\n\tDeletedAt *time.Time\n\tDeletedBy string",
+			decls:   "type VersionA struct {\n\tVersion int\n}\n\ntype VersionB struct {\n\tVersion int\n}",
+			want:    "meta field Version is not a field that the generated code can assign to",
+			useTime: true,
+		},
+		{
+			// The method of the model hides the field promoted from Stamp.
+			name:    "meta field hidden by a method of the model",
+			fields:  key + "\n\tStamp\n\tCreatedBy string\n\tUpdatedAt time.Time\n\tUpdatedBy string\n\tDeletedAt *time.Time\n\tDeletedBy string\n\tVersion int",
+			decls:   "type Stamp struct {\n\tCreatedAt time.Time\n}\n\nfunc (m *Model) CreatedAt() {}",
+			want:    createdAtErr,
 			useTime: true,
 		},
 		{

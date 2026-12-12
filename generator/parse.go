@@ -40,6 +40,8 @@ type parsedStruct struct {
 	goStruct *gotypes.Struct
 	// goPkg is the package of goStruct, nil when it is not known.
 	goPkg *gotypes.Package
+	// goNamed is the named type of goStruct, nil when it is not known.
+	goNamed *gotypes.Named
 }
 
 type entryKind int
