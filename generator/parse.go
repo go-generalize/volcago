@@ -562,12 +562,16 @@ func (ps *parsedStruct) walk(rawKey, fsKey string, obj, byFieldName *types.Objec
 	}
 
 	for _, e := range entries {
-		// go-easyparser gives no position to an embedded field that it does not promote: a struct
-		// with a JSON name, a pointer to a struct or a type that is not a struct. The Firestore SDK
-		// ignores the json tag and flattens an embedded struct, so the field cannot be generated as
-		// the named field that go-easyparser reports.
+		// go-easyparser gives no position to an embedded field that it does not promote: one with a
+		// name in its json tag, "-" included, a pointer, or a type that it does not parse as a struct,
+		// such as time.Time. It reports the field as a named one, while the Firestore SDK ignores the
+		// json tag, flattens an embedded struct or pointer to one, and stores another type under its
+		// type name. Unless the field is left out of Firestore, it is not supported.
 		if e.Position == nil {
-			return xerrors.Errorf("embedded field %s is not supported: only a struct embedded without a JSON name can be generated", e.RawName)
+			if tags, err := structtag.Parse(e.RawTag); err == nil && isIgnoredField(tags) {
+				continue
+			}
+			return xerrors.Errorf("embedded field %s is not supported: only a struct embedded by value, with no name in its json tag (not even \"-\"), can be generated", e.RawName)
 		}
 
 		typeName := getGoTypeFromEPTypes(e.Type)
