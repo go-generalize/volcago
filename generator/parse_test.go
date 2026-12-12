@@ -30,3 +30,24 @@ func TestRestorableKeptName(t *testing.T) {
 		t.Errorf("restorable() = %v, want none", got)
 	}
 }
+
+func TestParentPaths(t *testing.T) {
+	tests := map[string][]string{
+		"A":       nil,
+		"X.Y":     {"X"},
+		"A.B.C":   {"A", "A.B"},
+		"Ab.Cd.E": {"Ab", "Ab.Cd"},
+	}
+	for key, want := range tests {
+		got := parentPaths(key)
+		if len(got) != len(want) {
+			t.Errorf("parentPaths(%q) = %v, want %v", key, got, want)
+			continue
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Errorf("parentPaths(%q) = %v, want %v", key, got, want)
+			}
+		}
+	}
+}

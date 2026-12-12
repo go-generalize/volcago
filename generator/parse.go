@@ -437,7 +437,7 @@ func nestedObject(t types.Type) *types.Object {
 // not a nested struct, in order. It stops at the first error of visit and returns it, wrapped with
 // the names of the fields that hold the nested structs around the field.
 //
-// A restored field is left out when another field, restored or not, has its Go path, or a field
+// A restored field is left out when another field, restored or not, has its Go path, or one above or
 // below it: two nested structs of different types with the same path share their fields in the
 // generated params.
 func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
@@ -447,40 +447,68 @@ func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
 	restored := map[string]int{}
 	func() {
 		defer func() { _ = recover() }()
-		_ = ps.walk("", "", ps.typ, ps.byFieldName, ps.goStruct, []string{}, collect(kept, restored))
+		_ = ps.walk("", "", ps.typ, ps.byFieldName, ps.goStruct, []string{}, func(e parsedEntry) error {
+			if e.kind != leafEntry {
+				return nil
+			}
+			if e.restored {
+				restored[e.rawKey]++
+			} else {
+				kept[e.rawKey] = true
+			}
+			return nil
+		})
 	}()
+
+	// above holds the paths of the nested structs around the fields.
+	above := map[string]bool{}
+	for _, keys := range []map[string]bool{kept, keysOf(restored)} {
+		for k := range keys {
+			for _, p := range parentPaths(k) {
+				above[p] = true
+			}
+		}
+	}
 
 	ps.leftOut = map[string]bool{}
 	for k, n := range restored {
-		if n > 1 || kept[k] {
+		if n > 1 || kept[k] || above[k] {
 			ps.leftOut[k] = true
+			continue
+		}
+		for _, p := range parentPaths(k) {
+			if kept[p] || restored[p] > 0 {
+				ps.leftOut[k] = true
+			}
 		}
 	}
 
 	return ps.walk("", "", ps.typ, ps.byFieldName, ps.goStruct, []string{}, visit)
 }
 
-// collect returns a visit that adds the Go path of each restored field to restored, and the Go
-// paths of each other field and of the nested structs around it to kept.
-func collect(kept map[string]bool, restored map[string]int) func(parsedEntry) error {
-	return func(e parsedEntry) error {
-		if e.kind != leafEntry {
-			return nil
+// parentPaths returns the paths above the Go path key, such as A and A.B for A.B.C.
+func parentPaths(key string) []string {
+	var paths []string
+	for i := strings.Index(key, "."); i >= 0; {
+		paths = append(paths, key[:i])
+		j := strings.Index(key[i+1:], ".")
+		if j < 0 {
+			break
 		}
-		if e.restored {
-			restored[e.rawKey]++
-			return nil
-		}
-		for k := e.rawKey; k != ""; {
-			kept[k] = true
-			i := strings.LastIndex(k, ".")
-			if i < 0 {
-				break
-			}
-			k = k[:i]
-		}
-		return nil
+		i += j + 1
 	}
+
+	return paths
+}
+
+// keysOf returns the keys of m.
+func keysOf(m map[string]int) map[string]bool {
+	keys := make(map[string]bool, len(m))
+	for k := range m {
+		keys[k] = true
+	}
+
+	return keys
 }
 
 // byFieldName is obj keyed by Go field name and goStruct is its struct in go/types, each nil when it
