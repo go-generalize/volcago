@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/fatih/structtag"
@@ -220,8 +221,16 @@ func (g *modelBuilder) hasMetaFields() (bool, error) {
 		},
 	}
 
+	// The fields are checked by name, so that an error names the same field every time.
+	keys := make([]string, 0, len(g.parsed.topLevel))
+	for k := range g.parsed.topLevel {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
 	deleted := false
-	for _, v := range g.parsed.topLevel {
+	for _, k := range keys {
+		v := g.parsed.topLevel[k]
 		matched, ok := expectedFields[v.RawName]
 
 		if !ok {
