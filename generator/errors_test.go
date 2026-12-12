@@ -1,6 +1,8 @@
 package generator
 
 import (
+	"go/token"
+	gotypes "go/types"
 	"os"
 	"path/filepath"
 	"strings"
@@ -255,6 +257,53 @@ func TestMetaFieldsDisabled(t *testing.T) {
 	}
 }
 
+// TestMetaFieldsOtherPackage checks the meta fields of types that another package declares, which the
+// model does not import time for.
+func TestMetaFieldsOtherPackage(t *testing.T) {
+	tests := []struct {
+		name string
+		// deletedAt is the type of DeletedAt.
+		deletedAt string
+		// want is a part of the error, empty when there is none.
+		want string
+	}{
+		{name: "alias of time.Time", deletedAt: "*stamp.Alias"},
+		{name: "defined type of time.Time", deletedAt: "*stamp.Stamp", want: "meta field DeletedAt must be *time.Time, but its type is *stamp.Stamp"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			src := "package model\n\nimport \"example.com/model/stamp\"\n\ntype Model struct {\n" +
+				"\tID string `firestore:\"-\" firestore_key:\"\"`\n\tCreatedAt stamp.Alias\n\tCreatedBy string\n" +
+				"\tUpdatedAt stamp.Alias\n\tUpdatedBy string\n\tDeletedAt " + tt.deletedAt + "\n\tDeletedBy string\n\tVersion int\n}\n"
+			dir := writeModule(t, src)
+
+			sub := filepath.Join(dir, "stamp")
+			if err := os.Mkdir(sub, 0o700); err != nil {
+				t.Fatalf("failed to create %s: %+v", sub, err)
+			}
+			decls := "package stamp\n\nimport \"time\"\n\ntype Alias = time.Time\n\ntype Stamp time.Time\n"
+			if err := os.WriteFile(filepath.Join(sub, "stamp.go"), []byte(decls), 0o600); err != nil {
+				t.Fatalf("failed to write stamp.go: %+v", err)
+			}
+
+			gen, err := NewGenerator(dir)
+			if err != nil {
+				t.Fatalf("NewGenerator failed: %+v", err)
+			}
+
+			_, err = gen.prepare("Model", NewDefaultGenerateOption())
+			if tt.want == "" {
+				if err != nil {
+					t.Errorf("prepare failed: %+v", err)
+				}
+				return
+			}
+			checkError(t, err, tt.want)
+		})
+	}
+}
+
 // writeModule writes a module example.com/model with src as its only file, and returns its
 // directory. A Go workspace, flags such as -modfile, a go/packages driver or cgo from the
 // environment would load something else, so the environment is set as for TestGolden.
@@ -288,5 +337,54 @@ func checkError(t *testing.T, err error, want string) {
 	}
 	if !strings.Contains(err.Error(), want) {
 		t.Errorf("error %q does not contain %q", err, want)
+	}
+}
+
+// TestMetaTimeAssignableWithoutTime checks the types that are accepted when the declaration of
+// time.Time is not loaded, as it may not be for a package that is read from export data.
+func TestMetaTimeAssignableWithoutTime(t *testing.T) {
+	const (
+		val = "time.Time"
+		ptr = "*time.Time"
+	)
+
+	timePkg := gotypes.NewPackage("time", "time")
+	timeType := gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, timePkg, "Time", nil), gotypes.NewStruct(nil, nil), nil)
+
+	other := gotypes.NewPackage("example.com/stamp", "stamp")
+	defined := func(name string, underlying gotypes.Type) gotypes.Type {
+		return gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, other, name, nil), underlying, nil)
+	}
+	stamp := defined("Stamp", timeType.Underlying())
+	anyType := gotypes.NewInterfaceType(nil, nil)
+	anyType.Complete()
+
+	tests := []struct {
+		name  string
+		want  string
+		field gotypes.Type
+		ok    bool
+	}{
+		{val, val, timeType, true},
+		{"time.Time alias", val, gotypes.NewAlias(gotypes.NewTypeName(token.NoPos, other, "Alias", nil), timeType), true},
+		{"time.Time defined type", val, stamp, false},
+		{"interface", val, anyType, true},
+		{"named interface", val, defined("Any", anyType), true},
+		{"string", val, gotypes.Typ[gotypes.String], false},
+		{ptr, ptr, gotypes.NewPointer(timeType), true},
+		{"pointer to an alias of time.Time", ptr, gotypes.NewPointer(gotypes.NewAlias(gotypes.NewTypeName(token.NoPos, other, "Alias", nil), timeType)), true},
+		{"pointer to a defined type of time.Time", ptr, gotypes.NewPointer(stamp), false},
+		{"defined type of *time.Time", ptr, defined("Deleted", gotypes.NewPointer(timeType)), true},
+		{"defined type of a pointer to a defined type", ptr, defined("Deleted", gotypes.NewPointer(stamp)), false},
+		{"interface for a pointer", ptr, anyType, true},
+		{"time.Time for a pointer", ptr, timeType, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := metaTimeAssignable(tt.want, tt.field, nil); got != tt.ok {
+				t.Errorf("metaTimeAssignable(%s, %s) = %v, want %v", tt.want, tt.field, got, tt.ok)
+			}
+		})
 	}
 }

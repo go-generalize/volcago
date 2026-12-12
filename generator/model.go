@@ -269,8 +269,7 @@ func (g *modelBuilder) hasMetaFields() (bool, error) {
 // type of time.Time, or of a pointer to it, as a time, as it does not tell it from time.Time or an
 // alias of it, but the generated code does not compile with it. A field of a type that the value is
 // assignable to, such as any, is accepted, also when it hides a promoted field that the parser sees.
-// It checks nothing for a type other than time, or when the struct or the time package is not known
-// in go/types.
+// It checks nothing for a type other than time, or when the struct is not known in go/types.
 func (g *modelBuilder) checkMetaFieldType(name, want string) error {
 	if g.parsed.goStruct == nil || !strings.HasSuffix(want, "time.Time") {
 		return nil
@@ -282,26 +281,52 @@ func (g *modelBuilder) checkMetaFieldType(name, want string) error {
 		return nil
 	}
 
-	timePkg := findPackage(g.parsed.goPkg, "time", map[*gotypes.Package]bool{})
-	if timePkg == nil {
-		return nil
-	}
-	timeName := timePkg.Scope().Lookup("Time")
-	if timeName == nil {
-		return nil
-	}
-
-	value := timeName.Type()
-	if strings.HasPrefix(want, "*") {
-		value = gotypes.NewPointer(value)
+	// The time package may not be reachable, or may not have its declarations loaded.
+	var timeType gotypes.Type
+	if timePkg := findPackage(g.parsed.goPkg, "time", map[*gotypes.Package]bool{}); timePkg != nil {
+		if timeName := timePkg.Scope().Lookup("Time"); timeName != nil {
+			timeType = timeName.Type()
+		}
 	}
 
-	if gotypes.AssignableTo(value, field.Type()) {
+	if metaTimeAssignable(want, field.Type(), timeType) {
 		return nil
 	}
 
 	return xerrors.Errorf("meta field %s must be %s, but its type is %s",
 		name, want, gotypes.TypeString(field.Type(), func(p *gotypes.Package) string { return p.Name() }))
+}
+
+// metaTimeAssignable tells whether a meta field of the type field accepts the time want, time.Time
+// or *time.Time. With timeType, the type of time.Time, it is whether a value of it can be assigned.
+// Without it, which is nil when the declaration is not loaded, it is whether the type is time.Time
+// or an alias of it, a pointer to that for *time.Time, or an interface, which may accept a time.Time.
+func metaTimeAssignable(want string, field, timeType gotypes.Type) bool {
+	if timeType != nil {
+		value := timeType
+		if strings.HasPrefix(want, "*") {
+			value = gotypes.NewPointer(value)
+		}
+
+		return gotypes.AssignableTo(value, field)
+	}
+
+	t := gotypes.Unalias(field)
+	if _, ok := t.Underlying().(*gotypes.Interface); ok {
+		return true
+	}
+
+	if strings.HasPrefix(want, "*") {
+		p, ok := t.Underlying().(*gotypes.Pointer)
+		if !ok {
+			return false
+		}
+		t = gotypes.Unalias(p.Elem())
+	}
+
+	n, ok := t.(*gotypes.Named)
+
+	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "time" && n.Obj().Name() == "Time"
 }
 
 // findPackage returns the package with the path, among pkg and the packages that it imports, directly
