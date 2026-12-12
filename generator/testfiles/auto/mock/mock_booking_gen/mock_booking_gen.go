@@ -724,9 +724,9 @@ func (mr *MockBookingRepositoryAfterMiddlewareMockRecorder) AfterDelete(ctx, sub
 }
 
 // AfterDeleteByReservation mocks base method.
-func (m *MockBookingRepositoryAfterMiddleware) AfterDeleteByReservation(ctx context.Context, reservations []string, opts ...model.DeleteOption) error {
+func (m *MockBookingRepositoryAfterMiddleware) AfterDeleteByReservation(ctx context.Context, keys []string, opts ...model.DeleteOption) error {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, reservations}
+	varargs := []any{ctx, keys}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -736,9 +736,9 @@ func (m *MockBookingRepositoryAfterMiddleware) AfterDeleteByReservation(ctx cont
 }
 
 // AfterDeleteByReservation indicates an expected call of AfterDeleteByReservation.
-func (mr *MockBookingRepositoryAfterMiddlewareMockRecorder) AfterDeleteByReservation(ctx, reservations any, opts ...any) *gomock.Call {
+func (mr *MockBookingRepositoryAfterMiddlewareMockRecorder) AfterDeleteByReservation(ctx, keys any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, reservations}, opts...)
+	varargs := append([]any{ctx, keys}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterDeleteByReservation", reflect.TypeOf((*MockBookingRepositoryAfterMiddleware)(nil).AfterDeleteByReservation), varargs...)
 }
 

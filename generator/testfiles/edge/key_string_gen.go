@@ -83,14 +83,16 @@ type KeyStringRepositoryMiddleware interface {
 //   - The old of AfterUpdate is the document that Update and UpdateMulti read with the key given to them, before the
 //     before middleware ran. When a before middleware changes the key of the subject, old is still the document of the
 //     original key, not the one written. It is read outside a transaction before the write, so it can be stale when the
-//     document is written at the same time. It is a copy that the before middleware cannot change.
+//     document is written at the same time. It is decoded separately from the old of the before middleware, but a
+//     value such as a []byte can share its contents with that old, so a before middleware that changes those in
+//     place changes them here too.
 //   - The subjects are passed as they are after the write, without a copy. When a before middleware changes memory that
 //     the subjects share, such as a slice, the after middleware are not guaranteed to see what was stored.
 type KeyStringRepositoryAfterMiddleware interface {
 	AfterInsert(ctx context.Context, subject *KeyString) error
 	AfterUpdate(ctx context.Context, old, subject *KeyString) error
 	AfterDelete(ctx context.Context, subject *KeyString, opts ...DeleteOption) error
-	AfterDeleteByString(ctx context.Context, strings []string, opts ...DeleteOption) error
+	AfterDeleteByString(ctx context.Context, keys []string, opts ...DeleteOption) error
 }
 
 type keyStringRepository struct {
@@ -248,10 +250,11 @@ func (repo *keyStringRepository) afterDeleteOneByString(ctx context.Context, key
 	return repo.afterDeleteByString(ctx, []string{key}, opts...)
 }
 
-func (repo *keyStringRepository) afterDeleteByString(ctx context.Context, strings []string, opts ...DeleteOption) error {
+// afterDeleteByString gives each after middleware a copy of the keys, so that one cannot change what the next gets.
+func (repo *keyStringRepository) afterDeleteByString(ctx context.Context, keys []string, opts ...DeleteOption) error {
 	for _, m := range repo.middleware {
 		if am, ok := m.(KeyStringRepositoryAfterMiddleware); ok {
-			if err := am.AfterDeleteByString(ctx, strings, opts...); err != nil {
+			if err := am.AfterDeleteByString(ctx, append([]string(nil), keys...), opts...); err != nil {
 				return xerrors.Errorf("afterDeleteByString.middleware error: %w", err)
 			}
 		}
@@ -457,7 +460,9 @@ func (repo *keyStringRepository) GetMulti(ctx context.Context, strings []string,
 // When one of them returns an error, the error is returned with the ids, and the data stays inserted.
 func (repo *keyStringRepository) InsertMulti(ctx context.Context, subjects []*KeyString) (_ []string, er error) {
 
-	strings := make([]string, 0, len(subjects))
+	// The locals of the generated code have fixed names: a name made from the key, such as a key named AfterSubject,
+	// could be the name of one of them.
+	ids := make([]string, 0, len(subjects))
 	// The after middleware get the subjects that were written, not what the slice holds after the commit.
 	hasAfter := repo.hasAfterMiddleware()
 	var afterSubjects []*KeyString
@@ -482,7 +487,7 @@ func (repo *keyStringRepository) InsertMulti(ctx context.Context, subjects []*Ke
 		}
 
 		batch.Set(ref, subject)
-		strings = append(strings, ref.ID)
+		ids = append(ids, ref.ID)
 		if hasAfter {
 			afterSubjects = append(afterSubjects, subject)
 		}
@@ -502,12 +507,12 @@ func (repo *keyStringRepository) InsertMulti(ctx context.Context, subjects []*Ke
 
 	for i, subject := range afterSubjects {
 		// The document written is the one chosen before the before middleware, which can change the key.
-		if err := repo.afterInsert(ctx, repo.withKey(subject, strings[i])); err != nil {
-			return strings, xerrors.Errorf("after insert error(%d) [%v]: %w", i, strings[i], err)
+		if err := repo.afterInsert(ctx, repo.withKey(subject, ids[i])); err != nil {
+			return ids, xerrors.Errorf("after insert error(%d) [%v]: %w", i, ids[i], err)
 		}
 	}
 
-	return strings, nil
+	return ids, nil
 }
 
 // UpdateMulti - bulk update of `KeyString`
@@ -656,12 +661,20 @@ func (repo *keyStringRepository) DeleteMultiByStrings(ctx context.Context, strin
 		subjects[i] = subject
 	}
 
+	return repo.deleteMultiByKeys(ctx, subjects, strings, opts...)
+}
+
+// deleteMultiByKeys is DeleteMulti for DeleteMultiByStrings: the after middleware of DeleteMultiByStrings
+// get a copy of the keys that were used, taken before the delete.
+func (repo *keyStringRepository) deleteMultiByKeys(ctx context.Context, subjects []*KeyString, keys []string, opts ...DeleteOption) error {
+	written := append([]string(nil), keys...)
+
 	if err := repo.DeleteMulti(ctx, subjects, opts...); err != nil {
 		return err
 	}
 
-	if err := repo.afterDeleteByString(ctx, strings, opts...); err != nil {
-		return xerrors.Errorf("after delete by strings error: %w", err)
+	if err := repo.afterDeleteByString(ctx, written, opts...); err != nil {
+		return xerrors.Errorf("after delete by keys error: %w", err)
 	}
 
 	return nil

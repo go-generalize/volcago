@@ -724,9 +724,9 @@ func (mr *MockKeyStringRepositoryAfterMiddlewareMockRecorder) AfterDelete(ctx, s
 }
 
 // AfterDeleteByString mocks base method.
-func (m *MockKeyStringRepositoryAfterMiddleware) AfterDeleteByString(ctx context.Context, strings []string, opts ...edge.DeleteOption) error {
+func (m *MockKeyStringRepositoryAfterMiddleware) AfterDeleteByString(ctx context.Context, keys []string, opts ...edge.DeleteOption) error {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, strings}
+	varargs := []any{ctx, keys}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -736,9 +736,9 @@ func (m *MockKeyStringRepositoryAfterMiddleware) AfterDeleteByString(ctx context
 }
 
 // AfterDeleteByString indicates an expected call of AfterDeleteByString.
-func (mr *MockKeyStringRepositoryAfterMiddlewareMockRecorder) AfterDeleteByString(ctx, strings any, opts ...any) *gomock.Call {
+func (mr *MockKeyStringRepositoryAfterMiddlewareMockRecorder) AfterDeleteByString(ctx, keys any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, strings}, opts...)
+	varargs := append([]any{ctx, keys}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterDeleteByString", reflect.TypeOf((*MockKeyStringRepositoryAfterMiddleware)(nil).AfterDeleteByString), varargs...)
 }
 

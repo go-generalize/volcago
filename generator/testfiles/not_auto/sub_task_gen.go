@@ -86,14 +86,16 @@ type SubTaskRepositoryMiddleware interface {
 //   - The old of AfterUpdate is the document that Update and UpdateMulti read with the key given to them, before the
 //     before middleware ran. When a before middleware changes the key of the subject, old is still the document of the
 //     original key, not the one written. It is read outside a transaction before the write, so it can be stale when the
-//     document is written at the same time. It is a copy that the before middleware cannot change.
+//     document is written at the same time. It is decoded separately from the old of the before middleware, but a
+//     value such as a []byte can share its contents with that old, so a before middleware that changes those in
+//     place changes them here too.
 //   - The subjects are passed as they are after the write, without a copy. When a before middleware changes memory that
 //     the subjects share, such as a slice, the after middleware are not guaranteed to see what was stored.
 type SubTaskRepositoryAfterMiddleware interface {
 	AfterInsert(ctx context.Context, subject *SubTask) error
 	AfterUpdate(ctx context.Context, old, subject *SubTask) error
 	AfterDelete(ctx context.Context, subject *SubTask, opts ...DeleteOption) error
-	AfterDeleteByID(ctx context.Context, ids []string, opts ...DeleteOption) error
+	AfterDeleteByID(ctx context.Context, keys []string, opts ...DeleteOption) error
 }
 
 type subTaskRepository struct {
@@ -262,10 +264,11 @@ func (repo *subTaskRepository) afterDeleteOneByID(ctx context.Context, key strin
 	return repo.afterDeleteByID(ctx, []string{key}, opts...)
 }
 
-func (repo *subTaskRepository) afterDeleteByID(ctx context.Context, ids []string, opts ...DeleteOption) error {
+// afterDeleteByID gives each after middleware a copy of the keys, so that one cannot change what the next gets.
+func (repo *subTaskRepository) afterDeleteByID(ctx context.Context, keys []string, opts ...DeleteOption) error {
 	for _, m := range repo.middleware {
 		if am, ok := m.(SubTaskRepositoryAfterMiddleware); ok {
-			if err := am.AfterDeleteByID(ctx, ids, opts...); err != nil {
+			if err := am.AfterDeleteByID(ctx, append([]string(nil), keys...), opts...); err != nil {
 				return xerrors.Errorf("afterDeleteByID.middleware error: %w", err)
 			}
 		}
@@ -526,6 +529,8 @@ func (repo *subTaskRepository) InsertMulti(ctx context.Context, subjects []*SubT
 		return nil, ErrNotAvailableCG
 	}
 
+	// The locals of the generated code have fixed names: a name made from the key, such as a key named AfterSubject,
+	// could be the name of one of them.
 	ids := make([]string, 0, len(subjects))
 	// The after middleware get the subjects that were written, not what the slice holds after the commit.
 	hasAfter := repo.hasAfterMiddleware()
@@ -734,12 +739,20 @@ func (repo *subTaskRepository) DeleteMultiByIDs(ctx context.Context, ids []strin
 		subjects[i] = subject
 	}
 
+	return repo.deleteMultiByKeys(ctx, subjects, ids, opts...)
+}
+
+// deleteMultiByKeys is DeleteMulti for DeleteMultiByIDs: the after middleware of DeleteMultiByIDs
+// get a copy of the keys that were used, taken before the delete.
+func (repo *subTaskRepository) deleteMultiByKeys(ctx context.Context, subjects []*SubTask, keys []string, opts ...DeleteOption) error {
+	written := append([]string(nil), keys...)
+
 	if err := repo.DeleteMulti(ctx, subjects, opts...); err != nil {
 		return err
 	}
 
-	if err := repo.afterDeleteByID(ctx, ids, opts...); err != nil {
-		return xerrors.Errorf("after delete by ids error: %w", err)
+	if err := repo.afterDeleteByID(ctx, written, opts...); err != nil {
+		return xerrors.Errorf("after delete by keys error: %w", err)
 	}
 
 	return nil

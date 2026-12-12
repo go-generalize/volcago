@@ -236,7 +236,9 @@ func (repo *{{ .RepositoryStructName }}) {{ template "InsertMultiFunc" . }} {
 	}
 {{- end }}
 
-	{{ PluralForm .KeyValueName }} := make([]{{ .KeyFieldType }}, 0, len(subjects))
+	// The locals of the generated code have fixed names: a name made from the key, such as a key named AfterSubject,
+	// could be the name of one of them.
+	ids := make([]{{ .KeyFieldType }}, 0, len(subjects))
 	// The after middleware get the subjects that were written, not what the slice holds after the commit.
 	hasAfter := repo.hasAfterMiddleware()
 	var afterSubjects []*{{ .StructNameRef }}
@@ -265,7 +267,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "InsertMultiFunc" . }} {
 		}
 {{ end }}
 		batch.Set(ref, subject)
-		{{ PluralForm .KeyValueName }} = append({{ PluralForm .KeyValueName }}, ref.ID)
+		ids = append(ids, ref.ID)
 		if hasAfter {
 			afterSubjects = append(afterSubjects, subject)
 		}
@@ -285,12 +287,12 @@ func (repo *{{ .RepositoryStructName }}) {{ template "InsertMultiFunc" . }} {
 
 	for i, subject := range afterSubjects {
 		// The document written is the one chosen before the before middleware, which can change the key.
-		if err := repo.afterInsert(ctx, repo.withKey(subject, {{ PluralForm .KeyValueName }}[i])); err != nil {
-			return {{ PluralForm .KeyValueName }}, xerrors.Errorf("after insert error(%d) [%v]: %w", i, {{ PluralForm .KeyValueName }}[i], err)
+		if err := repo.afterInsert(ctx, repo.withKey(subject, ids[i])); err != nil {
+			return ids, xerrors.Errorf("after insert error(%d) [%v]: %w", i, ids[i], err)
 		}
 	}
 
-	return {{ PluralForm .KeyValueName }}, nil
+	return ids, nil
 }
 
 // UpdateMulti - bulk update of `{{ .StructName }}`
@@ -466,12 +468,20 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiByFunc" . }} {
 		subjects[i] = subject
 	}
 
+	return repo.deleteMultiByKeys(ctx, subjects, {{ PluralForm .KeyValueName }}, opts...)
+}
+
+// deleteMultiByKeys is DeleteMulti for DeleteMultiBy{{ PluralForm .KeyFieldName }}: the after middleware of DeleteMultiBy{{ PluralForm .KeyFieldName }}
+// get a copy of the keys that were used, taken before the delete.
+func (repo *{{ .RepositoryStructName }}) deleteMultiByKeys(ctx context.Context, subjects []*{{ .StructNameRef }}, keys []{{ .KeyFieldType }}, opts ...DeleteOption) error {
+	written := append([]{{ .KeyFieldType }}(nil), keys...)
+
 	if err := repo.DeleteMulti(ctx, subjects, opts...); err != nil {
 		return err
 	}
 
-	if err := repo.afterDeleteBy{{ .KeyFieldName }}(ctx, {{ PluralForm .KeyValueName }}, opts...); err != nil {
-		return xerrors.Errorf("after delete by {{ PluralForm .KeyValueName }} error: %w", err)
+	if err := repo.afterDeleteBy{{ .KeyFieldName }}(ctx, written, opts...); err != nil {
+		return xerrors.Errorf("after delete by keys error: %w", err)
 	}
 
 	return nil

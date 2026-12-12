@@ -784,9 +784,9 @@ func (mr *MockAccountRepositoryAfterMiddlewareMockRecorder) AfterDelete(ctx, sub
 }
 
 // AfterDeleteByID mocks base method.
-func (m *MockAccountRepositoryAfterMiddleware) AfterDeleteByID(ctx context.Context, ids []string, opts ...model.DeleteOption) error {
+func (m *MockAccountRepositoryAfterMiddleware) AfterDeleteByID(ctx context.Context, keys []string, opts ...model.DeleteOption) error {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, ids}
+	varargs := []any{ctx, keys}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -796,9 +796,9 @@ func (m *MockAccountRepositoryAfterMiddleware) AfterDeleteByID(ctx context.Conte
 }
 
 // AfterDeleteByID indicates an expected call of AfterDeleteByID.
-func (mr *MockAccountRepositoryAfterMiddlewareMockRecorder) AfterDeleteByID(ctx, ids any, opts ...any) *gomock.Call {
+func (mr *MockAccountRepositoryAfterMiddlewareMockRecorder) AfterDeleteByID(ctx, keys any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, ids}, opts...)
+	varargs := append([]any{ctx, keys}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterDeleteByID", reflect.TypeOf((*MockAccountRepositoryAfterMiddleware)(nil).AfterDeleteByID), varargs...)
 }
 
