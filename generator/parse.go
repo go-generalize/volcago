@@ -28,6 +28,8 @@ type parsedStruct struct {
 	useLo bool
 	// leftOut holds the Go paths of the restored fields that parseFields leaves out.
 	leftOut map[string]bool
+	// walks counts the walks of the structs at each Go path.
+	walks map[string]int
 
 	typ *types.Object
 	// byFieldName is typ keyed by Go field name, nil when it is not known.
@@ -438,13 +440,15 @@ func nestedObject(t types.Type) *types.Object {
 // the names of the fields that hold the nested structs around the field.
 //
 // A restored field is left out when another field, restored or not, has its Go path, or one above or
-// below it: two nested structs of different types with the same path share their fields in the
-// generated params.
+// below it, and when it is in a struct at a Go path that another struct has: two nested structs of
+// different types with the same path share their fields in the generated params, which declare the
+// path again when a field of another path comes between them.
 func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
 	// The first walk only collects the paths. It goes on past the fields that visit would stop at, up
 	// to one that cannot be walked, which the second walk then stops before or panics at as well.
 	kept := map[string]bool{}
 	restored := map[string]int{}
+	ps.walks = map[string]int{}
 	func() {
 		defer func() { _ = recover() }()
 		_ = ps.walk("", "", ps.typ, ps.byFieldName, ps.goStruct, []string{}, func(e parsedEntry) error {
@@ -477,7 +481,7 @@ func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
 			continue
 		}
 		for _, p := range parentPaths(k) {
-			if kept[p] || restored[p] > 0 {
+			if kept[p] || restored[p] > 0 || ps.walks[p] > 1 {
 				ps.leftOut[k] = true
 			}
 		}
@@ -514,6 +518,10 @@ func keysOf(m map[string]int) map[string]bool {
 // byFieldName is obj keyed by Go field name and goStruct is its struct in go/types, each nil when it
 // is not known. The fields restored from byFieldName are put among the others.
 func (ps *parsedStruct) walk(rawKey, fsKey string, obj, byFieldName *types.Object, goStruct *gotypes.Struct, nullableFields []string, visit func(parsedEntry) error) error {
+	if ps.walks != nil {
+		ps.walks[rawKey]++
+	}
+
 	entries := make([]types.ObjectEntry, 0, len(obj.Entries))
 	for _, e := range obj.Entries {
 		entries = append(entries, e)
