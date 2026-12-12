@@ -2936,8 +2936,8 @@ func (m *redirectDeleteAccount) AfterDeleteByID(_ context.Context, ids []string,
 }
 
 func TestAfterDeleteByIDGetsTheKeyDeleted(t *testing.T) {
-	// A before middleware changes the key of the subject, so that another document is deleted. AfterDelete and
-	// AfterDeleteByID get the key of the document that was deleted.
+	// A before middleware changes the key of the subject, so that another document is deleted. AfterDelete gets the key
+	// of the document that was deleted, and AfterDeleteByID the key that the caller gave.
 	client := initFirestoreClient(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -2967,8 +2967,12 @@ func TestAfterDeleteByIDGetsTheKeyDeleted(t *testing.T) {
 		if _, err := plain.Get(ctx, ids[1]); !xerrors.Is(err, model.ErrNotFound) {
 			t.Fatalf("want the document of the changed key deleted: %+v", err)
 		}
-		if !reflect.DeepEqual(m.deleted, []string{ids[1]}) || !reflect.DeepEqual(m.deletedBy, [][]string{{ids[1]}}) {
-			t.Fatalf("want the deleted key %q, got %q and %q", ids[1], m.deleted, m.deletedBy)
+		// AfterDelete gets the key of the document that was deleted, and AfterDeleteByID the key that the caller gave.
+		if !reflect.DeepEqual(m.deleted, []string{ids[1]}) {
+			t.Fatalf("AfterDelete: want the deleted key %q, got %q", ids[1], m.deleted)
+		}
+		if !reflect.DeepEqual(m.deletedBy, [][]string{{ids[0]}}) {
+			t.Fatalf("AfterDeleteByID: want the key of the caller %q, got %q", ids[0], m.deletedBy)
 		}
 	})
 
@@ -3039,7 +3043,7 @@ func (m *redirectDeleteLock) AfterDeleteByID(_ context.Context, ids []string, _ 
 
 func TestAfterDeleteByIDGetsTheKeyDeletedSoft(t *testing.T) {
 	// The same as TestAfterDeleteByIDGetsTheKeyDeleted, for a soft delete: the subject is written to the document of
-	// the changed key.
+	// the changed key, and AfterDeleteByID still gets the key of the caller.
 	client := initFirestoreClient(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -3057,13 +3061,16 @@ func TestAfterDeleteByIDGetsTheKeyDeletedSoft(t *testing.T) {
 	if err = repo.DeleteByID(ctx, ids[0], model.DeleteOption{Mode: model.DeleteModeSoft}); err != nil {
 		t.Fatalf("failed to delete: %+v", err)
 	}
-	if !reflect.DeepEqual(m.deleted, []string{ids[1]}) || !reflect.DeepEqual(m.deletedBy, [][]string{{ids[1]}}) {
-		t.Fatalf("want the deleted key %q, got %q and %q", ids[1], m.deleted, m.deletedBy)
+	if !reflect.DeepEqual(m.deleted, []string{ids[1]}) {
+		t.Fatalf("AfterDelete: want the deleted key %q, got %q", ids[1], m.deleted)
+	}
+	if !reflect.DeepEqual(m.deletedBy, [][]string{{ids[0]}}) {
+		t.Fatalf("AfterDeleteByID: want the key of the caller %q, got %q", ids[0], m.deletedBy)
 	}
 }
 
 func TestAfterDeleteByIDGetsTheKeyAfterDeleteChangesIt(t *testing.T) {
-	// AfterDeleteBy gets the key of the document deleted, also when AfterDelete changes the key of the subject.
+	// AfterDeleteBy gets the key of the caller, also when AfterDelete changes the key of the subject.
 	client := initFirestoreClient(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -3715,4 +3722,147 @@ func (m *recordModeLock) AfterDelete(_ context.Context, subject *model.Lock, opt
 func (m *recordModeLock) AfterDeleteByID(_ context.Context, ids []string, opts ...model.DeleteOption) error {
 	m.deletedBy = append(m.deletedBy, strings.Join(ids, ",")+" "+modeName(opts))
 	return nil
+}
+
+func TestAfterDeleteByIDGetsTheOptionsOfTheCaller(t *testing.T) {
+	// A before middleware changes the mode of the options. AfterDelete gets the mode that was used, and AfterDeleteByID
+	// the mode that the caller gave.
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	plain := model.NewLockRepository(client)
+	// modeLock changes the mode to soft, and to hard for a subject with "hard" in Text2.
+	ids, err := plain.InsertMulti(ctx, []*model.Lock{{Text2: "options soft " + suffix}, {Text2: "options hard " + suffix}})
+	if err != nil {
+		t.Fatalf("failed to insert: %+v", err)
+	}
+	t.Cleanup(func() {
+		for _, id := range ids {
+			_ = plain.DeleteByID(context.Background(), id, model.DeleteOption{Mode: model.DeleteModeHard})
+		}
+	})
+
+	// The soft delete path: the caller asks for hard.
+	m := &modeLock{}
+	repo := model.NewLockRepository(client, m)
+	if err = repo.DeleteByID(ctx, ids[0], model.DeleteOption{Mode: model.DeleteModeHard}); err != nil {
+		t.Fatalf("failed to delete: %+v", err)
+	}
+	if want := []string{ids[0] + " soft"}; !reflect.DeepEqual(m.deleted, want) {
+		t.Fatalf("soft: AfterDelete: want %q, got %q", want, m.deleted)
+	}
+	if want := []string{ids[0] + " hard"}; !reflect.DeepEqual(m.deletedBy, want) {
+		t.Fatalf("soft: AfterDeleteByID: want %q, got %q", want, m.deletedBy)
+	}
+
+	// The hard delete path: the caller asks for soft.
+	m.deleted, m.deletedBy = nil, nil
+	if err = repo.DeleteByID(ctx, ids[1], model.DeleteOption{Mode: model.DeleteModeSoft}); err != nil {
+		t.Fatalf("failed to delete: %+v", err)
+	}
+	if want := []string{ids[1] + " hard"}; !reflect.DeepEqual(m.deleted, want) {
+		t.Fatalf("hard: AfterDelete: want %q, got %q", want, m.deleted)
+	}
+	if want := []string{ids[1] + " soft"}; !reflect.DeepEqual(m.deletedBy, want) {
+		t.Fatalf("hard: AfterDeleteByID: want %q, got %q", want, m.deletedBy)
+	}
+}
+
+// modeAccount is a middleware of Account, a model without the meta fields, whose after middleware record the mode they
+// get.
+type modeAccount struct {
+	deleted   []string
+	deletedBy []string
+}
+
+func (m *modeAccount) BeforeInsert(context.Context, *model.Account) (bool, error) { return true, nil }
+
+func (m *modeAccount) BeforeUpdate(context.Context, *model.Account, *model.Account) (bool, error) {
+	return true, nil
+}
+
+func (m *modeAccount) BeforeDelete(context.Context, *model.Account, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *modeAccount) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *modeAccount) AfterInsert(context.Context, *model.Account) error { return nil }
+
+func (m *modeAccount) AfterUpdate(context.Context, *model.Account, *model.Account) error { return nil }
+
+func (m *modeAccount) AfterDelete(_ context.Context, subject *model.Account, opts ...model.DeleteOption) error {
+	m.deleted = append(m.deleted, subject.Email+" "+modeName(opts))
+	return nil
+}
+
+func (m *modeAccount) AfterDeleteByID(_ context.Context, ids []string, opts ...model.DeleteOption) error {
+	m.deletedBy = append(m.deletedBy, strings.Join(ids, ",")+" "+modeName(opts))
+	return nil
+}
+
+func TestAfterDeleteGetsHardWhenTheModelHasNoMetaFields(t *testing.T) {
+	// A model without the meta fields always deletes physically, also when the caller asks for soft. AfterDelete gets
+	// the mode that was done, and AfterDeleteByID the options of the caller.
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	plain := model.NewAccountRepository(client)
+	m := &modeAccount{}
+	repo := model.NewAccountRepository(client, m)
+	soft := model.DeleteOption{Mode: model.DeleteModeSoft}
+
+	insert := func(name string) *model.Account {
+		t.Helper()
+		a := &model.Account{Email: name + " " + suffix}
+		id, err := plain.Insert(ctx, a)
+		if err != nil {
+			t.Fatalf("failed to insert: %+v", err)
+		}
+		t.Cleanup(func() { _ = plain.DeleteByID(context.Background(), id) })
+		a.ID = id
+		return a
+	}
+	check := func(name string, deleted, deletedBy []string) {
+		t.Helper()
+		if !reflect.DeepEqual(m.deleted, deleted) {
+			t.Fatalf("%s: AfterDelete: want %q, got %q", name, deleted, m.deleted)
+		}
+		if !reflect.DeepEqual(m.deletedBy, deletedBy) {
+			t.Fatalf("%s: AfterDeleteByID: want %q, got %q", name, deletedBy, m.deletedBy)
+		}
+		m.deleted, m.deletedBy = nil, nil
+	}
+
+	a := insert("no meta delete")
+	if err := repo.Delete(ctx, a, soft); err != nil {
+		t.Fatalf("failed to delete: %+v", err)
+	}
+	check("Delete", []string{a.Email + " hard"}, nil)
+
+	a = insert("no meta delete by id")
+	if err := repo.DeleteByID(ctx, a.ID, soft); err != nil {
+		t.Fatalf("failed to delete: %+v", err)
+	}
+	check("DeleteByID", []string{a.Email + " hard"}, []string{a.ID + " soft"})
+
+	a, b := insert("no meta multi 1"), insert("no meta multi 2")
+	if err := repo.DeleteMulti(ctx, []*model.Account{a, b}, soft); err != nil {
+		t.Fatalf("failed to delete: %+v", err)
+	}
+	check("DeleteMulti", []string{a.Email + " hard", b.Email + " hard"}, nil)
+
+	a, b = insert("no meta multi by ids 1"), insert("no meta multi by ids 2")
+	if err := repo.DeleteMultiByIDs(ctx, []string{a.ID, b.ID}, soft); err != nil {
+		t.Fatalf("failed to delete: %+v", err)
+	}
+	check("DeleteMultiByIDs", []string{a.Email + " hard", b.Email + " hard"}, []string{a.ID + "," + b.ID + " soft"})
 }
