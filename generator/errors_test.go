@@ -15,7 +15,14 @@ func TestErrors(t *testing.T) {
 		uniqueErr = "The only field type that uses the `unique` tag is a string"
 		intKey    = "ID int `firestore:\"-\" firestore_key:\"\"`"
 		keyErr    = "supported key types are string"
+		defTime   = "type DefTime time.Time"
 	)
+
+	// metaFields declares the meta fields, with the types of CreatedAt and UpdatedAt, and of DeletedAt.
+	metaFields := func(at, deletedAt string) string {
+		return "\n\tCreatedAt " + at + "\n\tCreatedBy string\n\tUpdatedAt " + at + "\n\tUpdatedBy string" +
+			"\n\tDeletedAt " + deletedAt + "\n\tDeletedBy string\n\tVersion int"
+	}
 
 	tests := []struct {
 		name string
@@ -31,6 +38,8 @@ func TestErrors(t *testing.T) {
 		want string
 		// colliding sets IncludeJSONCollidingFields.
 		colliding bool
+		// useTime imports time.
+		useTime bool
 	}{
 		{
 			name:    "unsupported type",
@@ -62,6 +71,22 @@ func TestErrors(t *testing.T) {
 			name:   "incomplete meta fields",
 			fields: key + "\n\tCreatedBy string\n\tVersion int",
 			want:   "meta fields are incomplete",
+		},
+		{
+			// time.Time is a struct, so the parser reads a defined type of it as a time too, and the
+			// generated code would assign a time.Time to it.
+			name:    "meta field of a defined type of time.Time",
+			fields:  key + metaFields("DefTime", "*time.Time"),
+			decls:   defTime,
+			want:    "meta field CreatedAt must be time.Time, but its type is model.DefTime",
+			useTime: true,
+		},
+		{
+			name:    "meta field of a pointer to a defined type of time.Time",
+			fields:  key + metaFields("time.Time", "*DefTime"),
+			decls:   defTime,
+			want:    "meta field DeletedAt must be *time.Time, but its type is *model.DefTime",
+			useTime: true,
 		},
 		{
 			name:   "unique on a field that is not a string",
@@ -131,7 +156,11 @@ func TestErrors(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			src := "package model\n\ntype Model struct {\n\t" + tt.fields + "\n}\n"
+			src := "package model\n\n"
+			if tt.useTime {
+				src += "import \"time\"\n\n"
+			}
+			src += "type Model struct {\n\t" + tt.fields + "\n}\n"
 			if tt.decls != "" {
 				src += "\n" + tt.decls + "\n"
 			}
@@ -155,6 +184,24 @@ func TestErrors(t *testing.T) {
 			_, err = gen.Render(structName, opt)
 			checkError(t, err, tt.want)
 		})
+	}
+}
+
+// TestMetaFieldsDisabled checks that the types of the meta fields are not checked when the meta
+// fields are not detected.
+func TestMetaFieldsDisabled(t *testing.T) {
+	src := "package model\n\nimport \"time\"\n\ntype DefTime time.Time\n\ntype Model struct {\n" +
+		"\tID string `firestore:\"-\" firestore_key:\"\"`\n\tCreatedAt DefTime\n}\n"
+
+	gen, err := NewGenerator(writeModule(t, src))
+	if err != nil {
+		t.Fatalf("NewGenerator failed: %+v", err)
+	}
+
+	opt := NewDefaultGenerateOption()
+	opt.DisableMetaFieldsDetection = true
+	if _, err := gen.prepare("Model", opt); err != nil {
+		t.Errorf("prepare failed: %+v", err)
 	}
 }
 

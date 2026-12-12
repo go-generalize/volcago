@@ -2,6 +2,7 @@ package generator
 
 import (
 	"fmt"
+	gotypes "go/types"
 	"log"
 	"os"
 	"path/filepath"
@@ -235,6 +236,10 @@ func (g *modelBuilder) hasMetaFields() (bool, error) {
 			continue
 		}
 
+		if err := g.checkMetaFieldType(v.RawName, matched.Type); err != nil {
+			return false, err
+		}
+
 		delete(expectedFields, v.RawName)
 		deleted = true
 	}
@@ -248,6 +253,38 @@ func (g *modelBuilder) hasMetaFields() (bool, error) {
 	}
 
 	return false, nil
+}
+
+// checkMetaFieldType returns an error when the field name of the struct, whose type want is time.Time
+// or *time.Time, is of a defined type of it. It checks no other type. The parser reads such a type as a
+// time, as it does not tell it from time.Time or an alias of it, but a time.Time cannot be assigned
+// to it in the generated code. It checks nothing when the struct is not known in go/types.
+func (g *modelBuilder) checkMetaFieldType(name, want string) error {
+	if g.parsed.goStruct == nil || !strings.HasSuffix(want, "time.Time") {
+		return nil
+	}
+
+	obj, _, _ := gotypes.LookupFieldOrMethod(g.parsed.goStruct, true, nil, name)
+	field, ok := obj.(*gotypes.Var)
+	if !ok {
+		return nil
+	}
+
+	t := gotypes.Unalias(field.Type())
+	if strings.HasPrefix(want, "*") {
+		p, ok := t.(*gotypes.Pointer)
+		if !ok {
+			return nil
+		}
+		t = gotypes.Unalias(p.Elem())
+	}
+
+	if n, ok := t.(*gotypes.Named); ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "time" && n.Obj().Name() == "Time" {
+		return nil
+	}
+
+	return xerrors.Errorf("meta field %s must be %s, but its type is %s",
+		name, want, gotypes.TypeString(field.Type(), func(p *gotypes.Package) string { return p.Name() }))
 }
 
 func (g *modelBuilder) parseIndexesField(tags *structtag.Tags) error {
