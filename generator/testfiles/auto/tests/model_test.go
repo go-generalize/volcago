@@ -3866,3 +3866,205 @@ func TestAfterDeleteGetsHardWhenTheModelHasNoMetaFields(t *testing.T) {
 	}
 	check("DeleteMultiByIDs", []string{a.Email + " hard", b.Email + " hard"}, []string{a.ID + "," + b.ID + " soft"})
 }
+
+// optsName describes the options that an after middleware got: their number, and the mode of the first one.
+func optsName(opts []model.DeleteOption) string {
+	if len(opts) == 0 {
+		return "empty"
+	}
+	return fmt.Sprintf("%d:%s", len(opts), modeName(opts))
+}
+
+// optsAccount is a middleware of Account whose after middleware record the options they get.
+type optsAccount struct {
+	deleted   []string
+	deletedBy []string
+}
+
+func (m *optsAccount) BeforeInsert(context.Context, *model.Account) (bool, error) { return true, nil }
+
+func (m *optsAccount) BeforeUpdate(context.Context, *model.Account, *model.Account) (bool, error) {
+	return true, nil
+}
+
+func (m *optsAccount) BeforeDelete(context.Context, *model.Account, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *optsAccount) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *optsAccount) AfterInsert(context.Context, *model.Account) error { return nil }
+
+func (m *optsAccount) AfterUpdate(context.Context, *model.Account, *model.Account) error { return nil }
+
+func (m *optsAccount) AfterDelete(_ context.Context, _ *model.Account, opts ...model.DeleteOption) error {
+	m.deleted = append(m.deleted, optsName(opts))
+	return nil
+}
+
+func (m *optsAccount) AfterDeleteByID(_ context.Context, _ []string, opts ...model.DeleteOption) error {
+	m.deletedBy = append(m.deletedBy, optsName(opts))
+	return nil
+}
+
+// optsLock is optsAccount for Lock, a model with the meta fields.
+type optsLock struct {
+	deleted   []string
+	deletedBy []string
+}
+
+func (m *optsLock) BeforeInsert(context.Context, *model.Lock) (bool, error) { return true, nil }
+
+func (m *optsLock) BeforeUpdate(context.Context, *model.Lock, *model.Lock) (bool, error) {
+	return true, nil
+}
+
+func (m *optsLock) BeforeDelete(context.Context, *model.Lock, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *optsLock) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *optsLock) AfterInsert(context.Context, *model.Lock) error { return nil }
+
+func (m *optsLock) AfterUpdate(context.Context, *model.Lock, *model.Lock) error { return nil }
+
+func (m *optsLock) AfterDelete(_ context.Context, _ *model.Lock, opts ...model.DeleteOption) error {
+	m.deleted = append(m.deleted, optsName(opts))
+	return nil
+}
+
+func (m *optsLock) AfterDeleteByID(_ context.Context, _ []string, opts ...model.DeleteOption) error {
+	m.deletedBy = append(m.deletedBy, optsName(opts))
+	return nil
+}
+
+func TestAfterDeleteGetsTheModeDoneWithoutOptions(t *testing.T) {
+	// The options of AfterDelete always hold the mode that was done in the first element, also when the caller gave no
+	// options. AfterDeleteByID gets the options of the caller, which are empty then.
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+
+	t.Run("Account", func(t *testing.T) {
+		// A model without the meta fields always deletes physically.
+		plain := model.NewAccountRepository(client)
+		m := &optsAccount{}
+		repo := model.NewAccountRepository(client, m)
+		n := 0
+		insert := func() *model.Account {
+			t.Helper()
+			n++
+			a := &model.Account{Email: fmt.Sprintf("no opts %d %s", n, suffix)}
+			id, err := plain.Insert(ctx, a)
+			if err != nil {
+				t.Fatalf("failed to insert: %+v", err)
+			}
+			t.Cleanup(func() { _ = plain.DeleteByID(context.Background(), id) })
+			a.ID = id
+			return a
+		}
+		check := func(name string, deleted, deletedBy []string) {
+			t.Helper()
+			if !reflect.DeepEqual(m.deleted, deleted) {
+				t.Fatalf("%s: AfterDelete: want %q, got %q", name, deleted, m.deleted)
+			}
+			if !reflect.DeepEqual(m.deletedBy, deletedBy) {
+				t.Fatalf("%s: AfterDeleteByID: want %q, got %q", name, deletedBy, m.deletedBy)
+			}
+			m.deleted, m.deletedBy = nil, nil
+		}
+
+		if err := repo.Delete(ctx, insert()); err != nil {
+			t.Fatalf("failed to delete: %+v", err)
+		}
+		check("Delete", []string{"1:hard"}, nil)
+
+		if err := repo.DeleteByID(ctx, insert().ID); err != nil {
+			t.Fatalf("failed to delete: %+v", err)
+		}
+		check("DeleteByID", []string{"1:hard"}, []string{"empty"})
+
+		if err := repo.DeleteMulti(ctx, []*model.Account{insert(), insert()}); err != nil {
+			t.Fatalf("failed to delete: %+v", err)
+		}
+		check("DeleteMulti", []string{"1:hard", "1:hard"}, nil)
+
+		if err := repo.DeleteMultiByIDs(ctx, []string{insert().ID, insert().ID}); err != nil {
+			t.Fatalf("failed to delete: %+v", err)
+		}
+		check("DeleteMultiByIDs", []string{"1:hard", "1:hard"}, []string{"empty"})
+	})
+
+	t.Run("Lock", func(t *testing.T) {
+		// A model with the meta fields deletes physically without options, and softly when the options say so.
+		plain := model.NewLockRepository(client)
+		m := &optsLock{}
+		repo := model.NewLockRepository(client, m)
+		n := 0
+		insert := func() *model.Lock {
+			t.Helper()
+			n++
+			l := &model.Lock{Text2: fmt.Sprintf("no opts %d %s", n, suffix)}
+			id, err := plain.Insert(ctx, l)
+			if err != nil {
+				t.Fatalf("failed to insert: %+v", err)
+			}
+			t.Cleanup(func() { _ = plain.DeleteByID(context.Background(), id, model.DeleteOption{Mode: model.DeleteModeHard}) })
+			l.ID = id
+			return l
+		}
+		check := func(name string, deleted, deletedBy []string) {
+			t.Helper()
+			if !reflect.DeepEqual(m.deleted, deleted) {
+				t.Fatalf("%s: AfterDelete: want %q, got %q", name, deleted, m.deleted)
+			}
+			if !reflect.DeepEqual(m.deletedBy, deletedBy) {
+				t.Fatalf("%s: AfterDeleteByID: want %q, got %q", name, deletedBy, m.deletedBy)
+			}
+			m.deleted, m.deletedBy = nil, nil
+		}
+		soft := model.DeleteOption{Mode: model.DeleteModeSoft}
+
+		if err := repo.Delete(ctx, insert()); err != nil {
+			t.Fatalf("failed to delete: %+v", err)
+		}
+		check("Delete", []string{"1:hard"}, nil)
+		if err := repo.DeleteByID(ctx, insert().ID); err != nil {
+			t.Fatalf("failed to delete: %+v", err)
+		}
+		check("DeleteByID", []string{"1:hard"}, []string{"empty"})
+		if err := repo.DeleteMulti(ctx, []*model.Lock{insert(), insert()}); err != nil {
+			t.Fatalf("failed to delete: %+v", err)
+		}
+		check("DeleteMulti", []string{"1:hard", "1:hard"}, nil)
+		if err := repo.DeleteMultiByIDs(ctx, []string{insert().ID, insert().ID}); err != nil {
+			t.Fatalf("failed to delete: %+v", err)
+		}
+		check("DeleteMultiByIDs", []string{"1:hard", "1:hard"}, []string{"empty"})
+
+		if err := repo.Delete(ctx, insert(), soft); err != nil {
+			t.Fatalf("failed to delete: %+v", err)
+		}
+		check("Delete soft", []string{"1:soft"}, nil)
+		if err := repo.DeleteByID(ctx, insert().ID, soft); err != nil {
+			t.Fatalf("failed to delete: %+v", err)
+		}
+		check("DeleteByID soft", []string{"1:soft"}, []string{"1:soft"})
+		if err := repo.DeleteMulti(ctx, []*model.Lock{insert(), insert()}, soft); err != nil {
+			t.Fatalf("failed to delete: %+v", err)
+		}
+		check("DeleteMulti soft", []string{"1:soft", "1:soft"}, nil)
+		if err := repo.DeleteMultiByIDs(ctx, []string{insert().ID, insert().ID}, soft); err != nil {
+			t.Fatalf("failed to delete: %+v", err)
+		}
+		check("DeleteMultiByIDs soft", []string{"1:soft", "1:soft"}, []string{"1:soft"})
+	})
+}
