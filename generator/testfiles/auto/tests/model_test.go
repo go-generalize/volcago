@@ -3714,3 +3714,193 @@ func (m *recordModeLock) AfterDeleteByID(_ context.Context, ids []string, opts .
 	m.deletedBy = append(m.deletedBy, strings.Join(ids, ",")+" "+modeName(opts))
 	return nil
 }
+
+func TestMultiRejectsTheSameSubjectForTwoDocuments(t *testing.T) {
+	// The same subject is passed twice, and the before middleware change its key after the first one chose the document:
+	// the two are written to different documents, and the subject can hold one key for the after middleware. The
+	// methods return an error before they commit anything.
+	const wantError = "the same subject is queued for two documents"
+
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	plain := model.NewAccountRepository(client)
+
+	// stored returns the number of documents of the email.
+	stored := func(email string) int {
+		t.Helper()
+		docs, err := plain.GetCollection().Where("email", "==", email).Documents(ctx).GetAll()
+		if err != nil {
+			t.Fatalf("%+v", err)
+		}
+		return len(docs)
+	}
+	// create stores a document, with a field that the model does not have to see whether it is written again.
+	create := func(id, email string) {
+		t.Helper()
+		doc := plain.GetCollection().Doc(id)
+		if _, err := doc.Set(ctx, map[string]interface{}{"email": email, "handle": "", "marker": "original"}); err != nil {
+			t.Fatalf("%+v", err)
+		}
+		t.Cleanup(func() { _, _ = doc.Delete(context.Background()) })
+	}
+	marker := func(id string) interface{} {
+		t.Helper()
+		snap, err := plain.GetCollection().Doc(id).Get(ctx)
+		if err != nil {
+			t.Fatalf("want the document %q stored, got %+v", id, err)
+		}
+		v, err := snap.DataAt("marker")
+		if err != nil {
+			return nil
+		}
+		return v
+	}
+
+	t.Run("InsertMulti", func(t *testing.T) {
+		m := &rekeyUniqueAccount{}
+		repo := model.NewAccountRepository(client, m)
+		email := "same insert " + suffix
+		a := &model.Account{Email: email}
+		ids, err := repo.InsertMulti(ctx, []*model.Account{a, a})
+		t.Cleanup(func() {
+			for _, id := range ids {
+				_ = plain.DeleteByID(context.Background(), id)
+			}
+		})
+		if err == nil || !strings.Contains(err.Error(), wantError) {
+			t.Fatalf("want the error of the subject, got %+v and ids %q", err, ids)
+		}
+		if len(ids) != 0 || len(m.inserted) != 0 {
+			t.Fatalf("want no ids and no call, got %q and %q", ids, m.inserted)
+		}
+		for _, e := range []string{email, email + "+", email + "++"} {
+			if n := stored(e); n != 0 {
+				t.Fatalf("want nothing written, got %d documents of %q", n, e)
+			}
+		}
+	})
+
+	t.Run("UpdateMulti", func(t *testing.T) {
+		m := &rekeyAccount{}
+		repo := model.NewAccountRepository(client, m)
+		email := "same update " + suffix
+		idA, idB := "same-update-a-"+suffix, "rekey-update-"+email
+		create(idA, email)
+		create(idB, email)
+		a := &model.Account{ID: idA, Email: email}
+		err := repo.UpdateMulti(ctx, []*model.Account{a, a})
+		if err == nil || !strings.Contains(err.Error(), wantError) {
+			t.Fatalf("want the error of the subject, got %+v", err)
+		}
+		if len(m.updated) != 0 {
+			t.Fatalf("want no call, got %q", m.updated)
+		}
+		for _, id := range []string{idA, idB} {
+			if got := marker(id); got != "original" {
+				t.Fatalf("want %q not written, its marker is %v", id, got)
+			}
+		}
+	})
+
+	t.Run("DeleteMulti", func(t *testing.T) {
+		m := &rekeyAccount{}
+		repo := model.NewAccountRepository(client, m)
+		email := "same delete " + suffix
+		idA, idB := "same-delete-a-"+suffix, "rekey-delete-"+email
+		create(idA, email)
+		create(idB, email)
+		a := &model.Account{ID: idA, Email: email}
+		err := repo.DeleteMulti(ctx, []*model.Account{a, a})
+		if err == nil || !strings.Contains(err.Error(), wantError) {
+			t.Fatalf("want the error of the subject, got %+v", err)
+		}
+		if len(m.deleted) != 0 {
+			t.Fatalf("want no call, got %q", m.deleted)
+		}
+		for _, id := range []string{idA, idB} {
+			if got := marker(id); got != "original" {
+				t.Fatalf("want %q stored, its marker is %v", id, got)
+			}
+		}
+	})
+
+	t.Run("WithoutAfterMiddleware", func(t *testing.T) {
+		// Nothing is checked when no after middleware is registered: the methods behave as they did before, and write
+		// the subject to the two documents.
+		repo := model.NewAccountRepository(client, &rekeyBeforeOnlyAccount{})
+		a := &model.Account{Email: "same without after " + suffix}
+		ids, err := repo.InsertMulti(ctx, []*model.Account{a, a})
+		t.Cleanup(func() {
+			for _, id := range ids {
+				_ = plain.DeleteByID(context.Background(), id)
+			}
+		})
+		if err != nil {
+			t.Fatalf("%+v", err)
+		}
+		if len(ids) != 2 || ids[0] == ids[1] {
+			t.Fatalf("want 2 different ids, got %q", ids)
+		}
+		for _, id := range ids {
+			if _, err := plain.Get(ctx, id); err != nil {
+				t.Fatalf("want the document %q stored, got %+v", id, err)
+			}
+		}
+	})
+
+	t.Run("TheSameDocument", func(t *testing.T) {
+		// The same subject for the same document is not rejected, as it was not before.
+		am := newAfterAccount(client)
+		email := "same document " + suffix
+		id := "same-document-" + suffix
+		create(id, email)
+		a := &model.Account{ID: id, Email: email}
+		if err := am.repo.DeleteMulti(ctx, []*model.Account{a, a}); err != nil {
+			t.Fatalf("%+v", err)
+		}
+		if len(am.calls) != 2 {
+			t.Fatalf("want 2 calls, got %q", am.calls)
+		}
+		if _, err := plain.Get(ctx, id); !xerrors.Is(err, model.ErrNotFound) {
+			t.Fatalf("want the document deleted, got %+v", err)
+		}
+	})
+}
+
+// rekeyUniqueAccount is rekeyAccount whose BeforeInsert also changes the email, so that the same subject passes the
+// check of the unique middleware again.
+type rekeyUniqueAccount struct {
+	rekeyAccount
+}
+
+func (m *rekeyUniqueAccount) BeforeInsert(ctx context.Context, subject *model.Account) (bool, error) {
+	ok, err := m.rekeyAccount.BeforeInsert(ctx, subject)
+	subject.Email += "+"
+	return ok, err
+}
+
+// rekeyBeforeOnlyAccount is a middleware of Account that changes the key and the email of the subject in BeforeInsert,
+// and has no after middleware.
+type rekeyBeforeOnlyAccount struct{}
+
+func (m *rekeyBeforeOnlyAccount) BeforeInsert(_ context.Context, subject *model.Account) (bool, error) {
+	subject.ID = "rekey-before-only-" + subject.Email
+	subject.Email += "+"
+	return true, nil
+}
+
+func (m *rekeyBeforeOnlyAccount) BeforeUpdate(context.Context, *model.Account, *model.Account) (bool, error) {
+	return true, nil
+}
+
+func (m *rekeyBeforeOnlyAccount) BeforeDelete(context.Context, *model.Account, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *rekeyBeforeOnlyAccount) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
