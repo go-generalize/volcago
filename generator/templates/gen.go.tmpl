@@ -115,6 +115,9 @@ type {{ $middlewareName }} interface {
 //     document is written at the same time. It is decoded separately from the old of the before middleware, but a
 //     value such as a []byte can share its contents with that old, so a before middleware that changes those in
 //     place changes them here too.
+//   - The after middleware are called in the order they were passed, and they share the subject they get, as the before
+//     middleware do: a change that one makes is seen by the next. The options and the keys are copied for each call.
+//     In the multiple methods the options are the ones the before middleware left for each subject.
 //   - The subjects are passed as they are after the write, without a copy. When a before middleware changes memory that
 //     the subjects share, such as a slice, the after middleware are not guaranteed to see what was stored.
 type {{ $afterMiddlewareName }} interface {
@@ -316,7 +319,7 @@ func (repo *{{ .RepositoryStructName }}) afterUpdate(ctx context.Context, old, s
 func (repo *{{ .RepositoryStructName }}) afterDelete(ctx context.Context, subject *{{ .StructNameRef }}, opts ...DeleteOption) error {
 	for _, m := range repo.middleware {
 		if am, ok := m.({{ $afterMiddlewareName }}); ok {
-			if err := am.AfterDelete(ctx, subject, opts...); err != nil {
+			if err := am.AfterDelete(ctx, subject, append([]DeleteOption(nil), opts...)...); err != nil {
 				return xerrors.Errorf("afterDelete.middleware error: %w", err)
 			}
 		}
@@ -335,7 +338,7 @@ func (repo *{{ .RepositoryStructName }}) afterDeleteOneBy{{ .KeyFieldName }}(ctx
 func (repo *{{ .RepositoryStructName }}) afterDeleteBy{{ .KeyFieldName }}(ctx context.Context, keys []{{ .KeyFieldType }}, opts ...DeleteOption) error {
 	for _, m := range repo.middleware {
 		if am, ok := m.({{ $afterMiddlewareName }}); ok {
-			if err := am.AfterDeleteBy{{ .KeyFieldName }}(ctx, append([]{{ .KeyFieldType }}(nil), keys...), opts...); err != nil {
+			if err := am.AfterDeleteBy{{ .KeyFieldName }}(ctx, append([]{{ .KeyFieldType }}(nil), keys...), append([]DeleteOption(nil), opts...)...); err != nil {
 				return xerrors.Errorf("afterDeleteBy{{ .KeyFieldName }}.middleware error: %w", err)
 			}
 		}

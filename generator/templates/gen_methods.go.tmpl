@@ -389,6 +389,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiFunc" . }} {
 	// The after middleware get the subjects that were written, not what the slice holds after the commit.
 	hasAfter := repo.hasAfterMiddleware()
 	var afterSubjects []*{{ .StructNameRef }}
+	var afterOpts [][]DeleteOption
 	var written []string
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
@@ -419,6 +420,9 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiFunc" . }} {
 {{ end }}
 		if hasAfter {
 			afterSubjects = append(afterSubjects, subject)
+			// The before middleware can change opts for each subject, and the mode is read from it just above. The
+			// after middleware get the values that were used for the subject.
+			afterOpts = append(afterOpts, append([]DeleteOption(nil), opts...))
 			written = append(written, ref.ID)
 		}
 		i++
@@ -437,7 +441,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiFunc" . }} {
 
 	for i, subject := range afterSubjects {
 		// The document written is the one chosen before the before middleware, which can change the key.
-		if err := repo.afterDelete(ctx, repo.withKey(subject, written[i]), opts...); err != nil {
+		if err := repo.afterDelete(ctx, repo.withKey(subject, written[i]), afterOpts[i]...); err != nil {
 			return xerrors.Errorf("after delete error(%d) [%v]: %w", i, written[i], err)
 		}
 	}
@@ -475,12 +479,14 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiByFunc" . }} {
 // get a copy of the keys that were used, taken before the delete.
 func (repo *{{ .RepositoryStructName }}) deleteMultiByKeys(ctx context.Context, subjects []*{{ .StructNameRef }}, keys []{{ .KeyFieldType }}, opts ...DeleteOption) error {
 	written := append([]{{ .KeyFieldType }}(nil), keys...)
+	// The before middleware can change opts while the subjects are deleted. The after middleware get the request.
+	writtenOpts := append([]DeleteOption(nil), opts...)
 
 	if err := repo.DeleteMulti(ctx, subjects, opts...); err != nil {
 		return err
 	}
 
-	if err := repo.afterDeleteBy{{ .KeyFieldName }}(ctx, written, opts...); err != nil {
+	if err := repo.afterDeleteBy{{ .KeyFieldName }}(ctx, written, writtenOpts...); err != nil {
 		return xerrors.Errorf("after delete by keys error: %w", err)
 	}
 

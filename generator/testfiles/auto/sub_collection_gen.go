@@ -89,6 +89,9 @@ type SubCollectionRepositoryMiddleware interface {
 //     document is written at the same time. It is decoded separately from the old of the before middleware, but a
 //     value such as a []byte can share its contents with that old, so a before middleware that changes those in
 //     place changes them here too.
+//   - The after middleware are called in the order they were passed, and they share the subject they get, as the before
+//     middleware do: a change that one makes is seen by the next. The options and the keys are copied for each call.
+//     In the multiple methods the options are the ones the before middleware left for each subject.
 //   - The subjects are passed as they are after the write, without a copy. When a before middleware changes memory that
 //     the subjects share, such as a slice, the after middleware are not guaranteed to see what was stored.
 type SubCollectionRepositoryAfterMiddleware interface {
@@ -249,7 +252,7 @@ func (repo *subCollectionRepository) afterUpdate(ctx context.Context, old, subje
 func (repo *subCollectionRepository) afterDelete(ctx context.Context, subject *SubCollection, opts ...DeleteOption) error {
 	for _, m := range repo.middleware {
 		if am, ok := m.(SubCollectionRepositoryAfterMiddleware); ok {
-			if err := am.AfterDelete(ctx, subject, opts...); err != nil {
+			if err := am.AfterDelete(ctx, subject, append([]DeleteOption(nil), opts...)...); err != nil {
 				return xerrors.Errorf("afterDelete.middleware error: %w", err)
 			}
 		}
@@ -268,7 +271,7 @@ func (repo *subCollectionRepository) afterDeleteOneByID(ctx context.Context, key
 func (repo *subCollectionRepository) afterDeleteByID(ctx context.Context, keys []string, opts ...DeleteOption) error {
 	for _, m := range repo.middleware {
 		if am, ok := m.(SubCollectionRepositoryAfterMiddleware); ok {
-			if err := am.AfterDeleteByID(ctx, append([]string(nil), keys...), opts...); err != nil {
+			if err := am.AfterDeleteByID(ctx, append([]string(nil), keys...), append([]DeleteOption(nil), opts...)...); err != nil {
 				return xerrors.Errorf("afterDeleteByID.middleware error: %w", err)
 			}
 		}
@@ -670,6 +673,7 @@ func (repo *subCollectionRepository) DeleteMulti(ctx context.Context, subjects [
 	// The after middleware get the subjects that were written, not what the slice holds after the commit.
 	hasAfter := repo.hasAfterMiddleware()
 	var afterSubjects []*SubCollection
+	var afterOpts [][]DeleteOption
 	var written []string
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
@@ -692,6 +696,9 @@ func (repo *subCollectionRepository) DeleteMulti(ctx context.Context, subjects [
 
 		if hasAfter {
 			afterSubjects = append(afterSubjects, subject)
+			// The before middleware can change opts for each subject, and the mode is read from it just above. The
+			// after middleware get the values that were used for the subject.
+			afterOpts = append(afterOpts, append([]DeleteOption(nil), opts...))
 			written = append(written, ref.ID)
 		}
 		i++
@@ -710,7 +717,7 @@ func (repo *subCollectionRepository) DeleteMulti(ctx context.Context, subjects [
 
 	for i, subject := range afterSubjects {
 		// The document written is the one chosen before the before middleware, which can change the key.
-		if err := repo.afterDelete(ctx, repo.withKey(subject, written[i]), opts...); err != nil {
+		if err := repo.afterDelete(ctx, repo.withKey(subject, written[i]), afterOpts[i]...); err != nil {
 			return xerrors.Errorf("after delete error(%d) [%v]: %w", i, written[i], err)
 		}
 	}
@@ -746,12 +753,14 @@ func (repo *subCollectionRepository) DeleteMultiByIDs(ctx context.Context, ids [
 // get a copy of the keys that were used, taken before the delete.
 func (repo *subCollectionRepository) deleteMultiByKeys(ctx context.Context, subjects []*SubCollection, keys []string, opts ...DeleteOption) error {
 	written := append([]string(nil), keys...)
+	// The before middleware can change opts while the subjects are deleted. The after middleware get the request.
+	writtenOpts := append([]DeleteOption(nil), opts...)
 
 	if err := repo.DeleteMulti(ctx, subjects, opts...); err != nil {
 		return err
 	}
 
-	if err := repo.afterDeleteByID(ctx, written, opts...); err != nil {
+	if err := repo.afterDeleteByID(ctx, written, writtenOpts...); err != nil {
 		return xerrors.Errorf("after delete by keys error: %w", err)
 	}
 
