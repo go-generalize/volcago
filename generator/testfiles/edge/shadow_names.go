@@ -24,7 +24,6 @@ type (
 	keys          struct{}
 	old           struct{}
 	olds          struct{}
-	queuedIDs     struct{}
 	snapShot      struct{}
 	written       struct{}
 	writtenOpts   struct{}

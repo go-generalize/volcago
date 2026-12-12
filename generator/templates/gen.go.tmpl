@@ -108,7 +108,9 @@ type {{ $middlewareName }} interface {
 //   - The multiple methods call them once all the batches of 500 documents are committed. When a batch fails, the
 //     batches that were already committed are not passed to the middleware.
 //   - AfterDelete is called for each deleted subject, also by DeleteBy{{ .KeyFieldName }} and DeleteMultiBy{{ PluralForm .KeyFieldName }}.
-//     Those two then call AfterDeleteBy{{ .KeyFieldName }} once with the keys.
+//     Those two then call AfterDeleteBy{{ .KeyFieldName }} once with the keys and the options that the caller gave,
+//     not what a before middleware left in the options for each key. The mode that was used for each document is the
+//     one that its AfterDelete gets.
 //   - The old of AfterUpdate is the document that Update and UpdateMulti read with the key given to them, before the
 //     before middleware ran. When a before middleware changes the key of the subject, old is still the document of the
 //     original key, not the one written. It is read outside a transaction before the write, so it can be stale when the
@@ -122,9 +124,9 @@ type {{ $middlewareName }} interface {
 //     document before the before middleware run, which can change the key of a subject: the key of the document that was
 //     written is put back into the subject before the after middleware get it, so the key is the written one and the
 //     caller sees it too. When a before middleware changes memory that the subjects share, such as a slice, the after
-//     middleware are not guaranteed to see what was stored. When a multiple method gets the same subject twice and a
-//     before middleware changes its key so that the two are written to different documents, it returns an error
-//     before any batch is committed, as one subject cannot hold both keys.
+//     middleware are not guaranteed to see what was stored. Passing the same subject pointer twice to a multiple method
+//     while a before middleware changes its key is not supported: the pointer holds one key, so the after middleware
+//     see the last key put back into it, for every time it was passed.
 //   - The after middleware that are called are the ones the middleware of the repository had when the method started.
 type {{ $afterMiddlewareName }} interface {
 	AfterInsert(ctx context.Context, subject *{{ .StructNameRef }}) error
@@ -285,20 +287,6 @@ func (repo *{{ .RepositoryStructName }}) afterMiddlewares() []{{ $afterMiddlewar
 	}
 
 	return afters
-}
-
-// checkQueuedOnce records the document that the subject is queued for, and returns an error when the same subject was
-// queued for another document. first is nil when there is no after middleware, and nothing is checked then.
-func (repo *{{ .RepositoryStructName }}) checkQueuedOnce(first map[*{{ .StructNameRef }}]string, i int, subject *{{ .StructNameRef }}, id string) error {
-	if first == nil {
-		return nil
-	}
-	if queued, ok := first[subject]; ok && queued != id {
-		return xerrors.Errorf("the same subject is queued for two documents(%d) [%v] and [%v]", i, queued, id)
-	}
-	first[subject] = id
-
-	return nil
 }
 
 func (repo *{{ .RepositoryStructName }}) afterInsert(ctx context.Context, afters []{{ $afterMiddlewareName }}, subject *{{ .StructNameRef }}) error {

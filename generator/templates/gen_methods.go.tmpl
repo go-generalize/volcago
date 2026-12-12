@@ -259,11 +259,6 @@ func (repo *{{ .RepositoryStructName }}) {{ template "InsertMultiFunc" . }} {
 	afters := repo.afterMiddlewares()
 	hasAfter := len(afters) > 0
 	var afterSubjects []*{{ .StructNameRef }}
-	// The document that each subject is queued for: the keys are put back after the commit, and one subject holds one.
-	var queuedIDs map[*{{ .StructNameRef }}]string
-	if hasAfter {
-		queuedIDs = make(map[*{{ .StructNameRef }}]string, len(subjects))
-	}
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -272,15 +267,9 @@ func (repo *{{ .RepositoryStructName }}) {{ template "InsertMultiFunc" . }} {
 		var ref *firestore.DocumentRef
 		if subject.{{ .KeyFieldName }} == "" {
 			ref = collect.NewDoc()
-			if err := repo.checkQueuedOnce(queuedIDs, i, subject, ref.ID); err != nil {
-				return nil, err
-			}
 			subject.{{ .KeyFieldName }} = ref.ID
 		} else {
 			ref = collect.Doc(subject.{{ .KeyFieldName }})
-			if err := repo.checkQueuedOnce(queuedIDs, i, subject, ref.ID); err != nil {
-				return nil, err
-			}
 			if s, err := ref.Get(ctx); err == nil {
 				return nil, xerrors.Errorf("already exists [%v]: %#v", subject.{{ .KeyFieldName }}, s)
 			}
@@ -344,20 +333,12 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiFunc" . }} {
 	hasAfter := len(afters) > 0
 	var afterSubjects, olds []*{{ .StructNameRef }}
 	var written []string
-	// The document that each subject is queued for: the keys are put back after the commit, and one subject holds one.
-	var queuedIDs map[*{{ .StructNameRef }}]string
-	if hasAfter {
-		queuedIDs = make(map[*{{ .StructNameRef }}]string, len(subjects))
-	}
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
 
 	for i, subject := range subjects {
 		ref := collect.Doc(subject.{{ .KeyFieldName }})
-		if err := repo.checkQueuedOnce(queuedIDs, i, subject, ref.ID); err != nil {
-			return err
-		}
 		snapShot, err := ref.Get(ctx)
 		if err != nil {
 			if status.Code(err) == codes.NotFound {
@@ -442,20 +423,12 @@ func (repo *{{ .RepositoryStructName }}) deleteMulti(ctx context.Context, afters
 	var afterSubjects []*{{ .StructNameRef }}
 	var afterOpts [][]DeleteOption
 	var written []string
-	// The document that each subject is queued for: the keys are put back after the commit, and one subject holds one.
-	var queuedIDs map[*{{ .StructNameRef }}]string
-	if hasAfter {
-		queuedIDs = make(map[*{{ .StructNameRef }}]string, len(subjects))
-	}
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
 
 	for i, subject := range subjects {
 		ref := collect.Doc(subject.{{ .KeyFieldName }})
-		if err := repo.checkQueuedOnce(queuedIDs, i, subject, ref.ID); err != nil {
-			return err
-		}
 		if _, err := ref.Get(ctx); err != nil {
 			if status.Code(err) == codes.NotFound {
 				return xerrors.Errorf("not found [%v]: %w", subject.{{ .KeyFieldName }}, err)
