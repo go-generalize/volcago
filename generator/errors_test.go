@@ -109,6 +109,13 @@ func TestErrors(t *testing.T) {
 			colliding: true,
 		},
 		{
+			name:      "key field that is not a string, before a struct that refers to itself, restoring",
+			fields:    intKey + "\n\tLoop *Loop",
+			decls:     "type Loop struct {\n\tNext *Loop\n}",
+			want:      keyErr,
+			colliding: true,
+		},
+		{
 			name:   "invalid firestore tag of Indexes",
 			fields: key + "\n\tIndexes map[string]bool `firestore:\"1indexes\"`",
 			want:   "failed to parse indexes field",

@@ -1,6 +1,7 @@
 package generator
 
 import (
+	"errors"
 	gotypes "go/types"
 	"path/filepath"
 	"sort"
@@ -28,6 +29,9 @@ type parsedStruct struct {
 	useLo bool
 	// leftOut holds the Go paths of the restored fields that parseFields leaves out.
 	leftOut map[string]bool
+	// preflight tells walk that it runs as the first walk of parseFields, which stops at
+	// maxRestoreDepth.
+	preflight bool
 
 	typ *types.Object
 	// byFieldName is typ keyed by Go field name, nil when it is not known.
@@ -348,7 +352,7 @@ func nestedObject(t types.Type) *types.Object {
 // would stop at with an error, would make it descend for ever.
 const maxRestoreDepth = 64
 
-// errTooDeep stops the first walk of parseFields at maxRestoreDepth.
+// errTooDeep stops the first walk of parseFields before a nested struct at maxRestoreDepth.
 var errTooDeep = xerrors.New("nested structs too deep to restore fields in")
 
 // parseFields walks the struct and the structs nested in it, and calls visit with each field that is
@@ -371,14 +375,14 @@ func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
 	var order []parsedEntry
 	tooDeep := false
 	func() {
-		defer func() { _ = recover() }()
-		_ = ps.walk("", "", ps.typ, ps.byFieldName, ps.goStruct, []string{}, func(e parsedEntry) error {
+		ps.preflight = true
+		defer func() {
+			ps.preflight = false
+			_ = recover()
+		}()
+		err := ps.walk("", "", ps.typ, ps.byFieldName, ps.goStruct, []string{}, func(e parsedEntry) error {
 			if e.kind != leafEntry {
 				return nil
-			}
-			if strings.Count(e.rawKey, ".") >= maxRestoreDepth {
-				tooDeep = true
-				return errTooDeep
 			}
 			if e.restored {
 				restored[e.rawKey]++
@@ -388,6 +392,7 @@ func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
 			order = append(order, e)
 			return nil
 		})
+		tooDeep = errors.Is(err, errTooDeep)
 	}()
 	if tooDeep {
 		return ps.walk("", "", ps.typ, nil, nil, []string{}, visit)
@@ -580,6 +585,9 @@ func (ps *parsedStruct) walk(rawKey, fsKey string, obj, byFieldName *types.Objec
 				nullableFields = append(nullableFields, fieldRawKey)
 			}
 
+			if ps.preflight && strings.Count(fieldRawKey, ".") >= maxRestoreDepth {
+				return errTooDeep
+			}
 			if err := ps.walk(fieldRawKey, fieldFsKey, o, nil, nil, nullableFields, visit); err != nil {
 				return xerrors.Errorf("failed to parse %s: %w", e.RawName, err)
 			}
