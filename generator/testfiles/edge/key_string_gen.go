@@ -375,11 +375,12 @@ func (repo *keyStringRepository) StrictUpdate(ctx context.Context, id string, pa
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *keyStringRepository) Delete(ctx context.Context, subject *KeyString, opts ...DeleteOption) (err error) {
 	afters := repo.afterMiddlewares()
-	if _, err := repo.deleteSubject(ctx, subject, opts...); err != nil {
+	_, applied, err := repo.deleteSubject(ctx, subject, opts...)
+	if err != nil {
 		return err
 	}
 
-	if err := repo.afterDelete(ctx, afters, subject, opts...); err != nil {
+	if err := repo.afterDelete(ctx, afters, subject, applied...); err != nil {
 		return xerrors.Errorf("after delete error: %w", err)
 	}
 
@@ -388,12 +389,12 @@ func (repo *keyStringRepository) Delete(ctx context.Context, subject *KeyString,
 
 // deleteSubjectBy is Delete for DeleteBy: the after middleware of DeleteBy get the key of the document deleted.
 func (repo *keyStringRepository) deleteSubjectBy(ctx context.Context, afters []KeyStringRepositoryAfterMiddleware, subject *KeyString, opts ...DeleteOption) error {
-	key, err := repo.deleteSubject(ctx, subject, opts...)
+	key, applied, err := repo.deleteSubject(ctx, subject, opts...)
 	if err != nil {
 		return err
 	}
 
-	return repo.afterDeleteAndBy(ctx, afters, subject, key, opts...)
+	return repo.afterDeleteAndBy(ctx, afters, subject, key, applied...)
 }
 
 // afterDeleteAndBy calls the after middleware of a delete by key. The key is read before the call: AfterDelete can
@@ -411,35 +412,36 @@ func (repo *keyStringRepository) afterDeleteAndBy(ctx context.Context, afters []
 }
 
 // deleteSubject runs the before middleware and deletes the document of the key that the subject has then. It
-// returns that key, which the after middleware can not change.
-func (repo *keyStringRepository) deleteSubject(ctx context.Context, subject *KeyString, opts ...DeleteOption) (string, error) {
+// returns that key, and a copy of the options as they were when the mode was decided: the before middleware can keep
+// opts, and the after middleware would see what they change later.
+func (repo *keyStringRepository) deleteSubject(ctx context.Context, subject *KeyString, opts ...DeleteOption) (string, []DeleteOption, error) {
 	if err := repo.beforeDelete(ctx, subject, opts...); err != nil {
-		return "", xerrors.Errorf("before delete error: %w", err)
+		return "", nil, xerrors.Errorf("before delete error: %w", err)
 	}
+	applied := append([]DeleteOption(nil), opts...)
 
 	key := subject.String
 	if err := repo.deleteByString(ctx, key); err != nil {
-		return "", err
+		return "", nil, err
 	}
 
-	return key, nil
+	return key, applied, nil
 }
 
 // DeleteByString - delete `KeyString` by `KeyString.String`
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *keyStringRepository) DeleteByString(ctx context.Context, string string, opts ...DeleteOption) (err error) {
-	subject, err := repo.Get(ctx, string)
+	// The after middleware are taken before anything is read, and the body has no variable named after the key.
+	return repo.deleteWithAfters(ctx, repo.afterMiddlewares(), string, opts...)
+}
+
+// deleteWithAfters is DeleteByString with the after middleware that the caller took when it started.
+func (repo *keyStringRepository) deleteWithAfters(ctx context.Context, afters []KeyStringRepositoryAfterMiddleware, key string, opts ...DeleteOption) error {
+	subject, err := repo.Get(ctx, key)
 	if err != nil {
 		return xerrors.Errorf("error in Get method: %w", err)
 	}
 
-	return repo.deleteGotBy(ctx, subject, opts...)
-}
-
-// deleteGotBy is the rest of DeleteByString once the subject is read. It takes the after middleware before
-// the before middleware run, and it has no variable named after the key.
-func (repo *keyStringRepository) deleteGotBy(ctx context.Context, subject *KeyString, opts ...DeleteOption) error {
-	afters := repo.afterMiddlewares()
 	if err := repo.beforeDelete(ctx, subject, opts...); err != nil {
 		return xerrors.Errorf("before delete error: %w", err)
 	}
@@ -504,10 +506,14 @@ func (repo *keyStringRepository) InsertMulti(ctx context.Context, subjects []*Ke
 		}
 	}
 
+	// The document written is the one chosen before the before middleware, which can change the key of the subject.
+	// The keys written are put back into all the subjects before the first call: the after middleware get the subjects of
+	// the caller with those keys, and a call that fails does not leave the rest with the keys of the before middleware.
 	for i, subject := range afterSubjects {
-		// The document written is the one chosen before the before middleware, which can change the key of the subject.
-		// The key written is put back, so that the after middleware get the subject of the caller with that key.
 		subject.String = ids[i]
+	}
+
+	for i, subject := range afterSubjects {
 		if err := repo.afterInsert(ctx, afters, subject); err != nil {
 			return ids, xerrors.Errorf("after insert error(%d) [%v]: %w", i, ids[i], err)
 		}
@@ -579,9 +585,12 @@ func (repo *keyStringRepository) UpdateMulti(ctx context.Context, subjects []*Ke
 		}
 	}
 
+	// The keys of the documents written are put back into all the subjects before the first call, as InsertMulti does.
 	for i, subject := range afterSubjects {
-		// The key of the document written is put back into subject, which the before middleware can have changed.
 		subject.String = written[i]
+	}
+
+	for i, subject := range afterSubjects {
 		if err := repo.afterUpdate(ctx, afters, olds[i], subject); err != nil {
 			return xerrors.Errorf("after update error(%d) [%v]: %w", i, written[i], err)
 		}
@@ -644,9 +653,12 @@ func (repo *keyStringRepository) deleteMulti(ctx context.Context, afters []KeySt
 		}
 	}
 
+	// The keys of the documents written are put back into all the subjects before the first call, as InsertMulti does.
 	for i, subject := range afterSubjects {
-		// The key of the document written is put back into subject, which the before middleware can have changed.
 		subject.String = written[i]
+	}
+
+	for i, subject := range afterSubjects {
 		if err := repo.afterDelete(ctx, afters, subject, afterOpts[i]...); err != nil {
 			return xerrors.Errorf("after delete error(%d) [%v]: %w", i, written[i], err)
 		}
@@ -659,31 +671,31 @@ func (repo *keyStringRepository) deleteMulti(ctx context.Context, afters []KeySt
 // The after middleware are called once all the batches are committed.
 // When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *keyStringRepository) DeleteMultiByStrings(ctx context.Context, strings []string, opts ...DeleteOption) (er error) {
-	subjects := make([]*KeyString, len(strings))
+	// The after middleware are taken before anything is read, and the body has no variable named after the key.
+	return repo.deleteMultiByKeys(ctx, repo.afterMiddlewares(), strings, opts...)
+}
+
+// deleteMultiByKeys is DeleteMultiByStrings with the after middleware that the caller took when it started.
+// The after middleware of DeleteMultiByStrings get a copy of the keys that were used, taken before the delete.
+func (repo *keyStringRepository) deleteMultiByKeys(ctx context.Context, afters []KeyStringRepositoryAfterMiddleware, keys []string, opts ...DeleteOption) error {
+	subjects := make([]*KeyString, len(keys))
 
 	opt := GetOption{}
 	if len(opts) > 0 {
 		opt.IncludeSoftDeleted = opts[0].Mode == DeleteModeHard
 	}
-	for i, string := range strings {
-		subject, err := repo.Get(ctx, string, opt)
+	for i, key := range keys {
+		subject, err := repo.Get(ctx, key, opt)
 		if err != nil {
 			return xerrors.Errorf("error in Get method: %w", err)
 		}
 		subjects[i] = subject
 	}
 
-	return repo.deleteMultiByKeys(ctx, subjects, strings, opts...)
-}
-
-// deleteMultiByKeys is DeleteMulti for DeleteMultiByStrings: the after middleware of DeleteMultiByStrings
-// get a copy of the keys that were used, taken before the delete.
-func (repo *keyStringRepository) deleteMultiByKeys(ctx context.Context, subjects []*KeyString, keys []string, opts ...DeleteOption) error {
 	written := append([]string(nil), keys...)
 	// The before middleware can change opts while the subjects are deleted. The after middleware get the request.
 	writtenOpts := append([]DeleteOption(nil), opts...)
 
-	afters := repo.afterMiddlewares()
 	if err := repo.deleteMulti(ctx, afters, subjects, opts...); err != nil {
 		return err
 	}
