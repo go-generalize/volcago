@@ -281,6 +281,12 @@ func TestMetaFieldsAccepted(t *testing.T) {
 			fields: "CreatedAt time.Time\n\tCreatedBy string\n\tUpdatedAt time.Time\n\tUpdatedBy string\n\tDeletedAt DeletedTime\n\tDeletedBy string\n\tVersion int",
 			decls:  "type DeletedTime *time.Time",
 		},
+		{
+			// The generated code uses CreatedBy only in the params, never on the model.
+			name:   "method of the model with the name of CreatedBy",
+			fields: "Meta",
+			decls:  "type Meta struct {" + meta + "\n}\n\nfunc (m *Model) CreatedBy() string { return \"\" }",
+		},
 	}
 
 	for _, tt := range tests {

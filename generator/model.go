@@ -198,25 +198,25 @@ func (g *modelBuilder) hasMetaFields() (bool, error) {
 	expectedFields := map[string]struct {
 		Type string
 	}{
-		"CreatedAt": {
+		metaCreatedAt: {
 			Type: timeType,
 		},
 		"CreatedBy": {
 			Type: stringType,
 		},
-		"UpdatedAt": {
+		metaUpdatedAt: {
 			Type: timeType,
 		},
 		"UpdatedBy": {
 			Type: stringType,
 		},
-		"DeletedAt": {
+		metaDeletedAt: {
 			Type: "*" + timeType,
 		},
 		"DeletedBy": {
 			Type: stringType,
 		},
-		"Version": {
+		metaVersion: {
 			Type: intType,
 		},
 	}
@@ -264,15 +264,32 @@ func (g *modelBuilder) hasMetaFields() (bool, error) {
 	return false, nil
 }
 
+// The names of the meta fields that the generated code uses on the model.
+const (
+	metaCreatedAt = "CreatedAt"
+	metaUpdatedAt = "UpdatedAt"
+	metaDeletedAt = "DeletedAt"
+	metaVersion   = "Version"
+)
+
+// metaFieldsOnModel are the meta fields that the generated code reads or assigns on the model. It
+// uses the others only in the params.
+var metaFieldsOnModel = map[string]bool{
+	metaCreatedAt: true,
+	metaUpdatedAt: true,
+	metaDeletedAt: true,
+	metaVersion:   true,
+}
+
 // checkMetaFieldType returns an error when a value of the type want, time.Time or *time.Time, cannot
 // be assigned to the field name of the struct, as the generated code does. The parser reads a defined
 // type of time.Time, or of a pointer to it, as a time, as it does not tell it from time.Time or an
 // alias of it, but the generated code does not compile with it. A field of a type that the value is
 // assignable to, such as any, is accepted, also when it hides a promoted field that the parser sees.
-// For every meta field, the name must select a field of a pointer to the struct, as in the generated
-// code. It checks nothing when the struct is not known in go/types.
+// For a meta field in metaFieldsOnModel, the name must select a field of a pointer to the struct, as
+// in the generated code. It checks nothing when the struct is not known in go/types.
 func (g *modelBuilder) checkMetaFieldType(name, want string) error {
-	if g.parsed.goStruct == nil {
+	if g.parsed.goStruct == nil || !metaFieldsOnModel[name] {
 		return nil
 	}
 
