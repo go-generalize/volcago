@@ -3,8 +3,8 @@
 package edge
 
 const (
-	RestoredCycleIndexLabelSEqual  = "s4" // perfect-match of S
-	RestoredCycleIndexLabelSLike   = "s3" // like-match of S
-	RestoredCycleIndexLabelSPrefix = "s1" // prefix-match of S
-	RestoredCycleIndexLabelSSuffix = "s2" // suffix-match of S
+	RestoredCycleIndexLabelWinnerEqual  = "w4" // perfect-match of Winner
+	RestoredCycleIndexLabelWinnerLike   = "w3" // like-match of Winner
+	RestoredCycleIndexLabelWinnerPrefix = "w1" // prefix-match of Winner
+	RestoredCycleIndexLabelWinnerSuffix = "w2" // suffix-match of Winner
 )

@@ -174,8 +174,8 @@ func (repo *restoredCycleRepository) RunInTransaction() func(ctx context.Context
 
 // RestoredCycleSearchParam - params for search
 type RestoredCycleSearchParam struct {
-	ID *QueryChainer
-	S  *QueryChainer
+	ID     *QueryChainer
+	Winner *QueryChainer
 
 	CursorKey   string
 	CursorLimit int
@@ -183,7 +183,7 @@ type RestoredCycleSearchParam struct {
 
 // RestoredCycleUpdateParam - params for strict updates
 type RestoredCycleUpdateParam struct {
-	S interface{}
+	Winner interface{}
 }
 
 // Search - search documents
@@ -843,13 +843,13 @@ func (repo *restoredCycleRepository) searchByParam(v interface{}, param *Restore
 			query = param.ID.BuildCursorQuery(query)
 		}
 	}
-	if param.S != nil {
-		for _, chain := range param.S.QueryGroup {
-			query = query.Where("S", chain.Operator, chain.Value)
+	if param.Winner != nil {
+		for _, chain := range param.Winner.QueryGroup {
+			query = query.Where("Winner", chain.Operator, chain.Value)
 		}
-		if direction := param.S.OrderByDirection; direction > 0 {
-			query = query.OrderBy("S", direction)
-			query = param.S.BuildCursorQuery(query)
+		if direction := param.Winner.OrderByDirection; direction > 0 {
+			query = query.OrderBy("Winner", direction)
+			query = param.Winner.BuildCursorQuery(query)
 		}
 	}
 
