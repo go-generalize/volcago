@@ -84,6 +84,8 @@ type LockRepositoryMiddleware interface {
 //     batches that were already committed are not passed to the middleware.
 //   - AfterDelete is called for each deleted subject, also by DeleteByID and DeleteMultiByIDs.
 //     Those two then call AfterDeleteByID once with the keys.
+//   - The old of AfterUpdate is the state of the document that was written, as it was before the write. It is nil
+//     when the document did not exist, which happens when a before middleware changes the key of the subject in Update.
 //   - The subjects are passed as they are after the write, without a copy. When a before middleware changes memory that
 //     the subjects share, such as a slice, the after middleware are not guaranteed to see what was stored.
 type LockRepositoryAfterMiddleware interface {
@@ -212,6 +214,17 @@ func (repo *lockRepository) beforeDelete(ctx context.Context, subject *Lock, opt
 	}
 
 	return nil
+}
+
+// hasAfterMiddleware reports whether a middleware implements LockRepositoryAfterMiddleware.
+func (repo *lockRepository) hasAfterMiddleware() bool {
+	for _, m := range repo.middleware {
+		if _, ok := m.(LockRepositoryAfterMiddleware); ok {
+			return true
+		}
+	}
+
+	return false
 }
 
 // withKey returns subject with the key of the document that was written. The multiple methods choose the document
@@ -392,11 +405,25 @@ func (repo *lockRepository) Update(ctx context.Context, subject *Lock) (err erro
 		return xerrors.Errorf("before update error: %w", err)
 	}
 
+	// The before middleware can change the key of the subject, and the data is written to that document. Then the old
+	// of the after middleware is the state of that document, or nil when it does not exist. It is read only when an
+	// after middleware needs it.
+	afterOld := old
+	if subject.ID != doc.ID && repo.hasAfterMiddleware() {
+		afterOld, err = repo.get(ctx, repo.GetDocRef(subject.ID), GetOption{IncludeSoftDeleted: true})
+		if xerrors.Is(err, ErrNotFound) {
+			afterOld, err = nil, nil
+		}
+		if err != nil {
+			return xerrors.Errorf("error in Get method: %w", err)
+		}
+	}
+
 	if err := repo.update(ctx, subject); err != nil {
 		return err
 	}
 
-	if err := repo.afterUpdate(ctx, old, subject); err != nil {
+	if err := repo.afterUpdate(ctx, afterOld, subject); err != nil {
 		return xerrors.Errorf("after update error: %w", err)
 	}
 
@@ -411,23 +438,7 @@ func (repo *lockRepository) StrictUpdate(ctx context.Context, id string, param *
 // Delete - delete of `Lock`
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *lockRepository) Delete(ctx context.Context, subject *Lock, opts ...DeleteOption) (err error) {
-	if err := repo.beforeDelete(ctx, subject, opts...); err != nil {
-		return xerrors.Errorf("before delete error: %w", err)
-	}
-
-	if len(opts) > 0 && opts[0].Mode == DeleteModeSoft {
-		t := time.Now()
-		subject.DeletedAt = &t
-		if err := repo.update(ctx, subject); err != nil {
-			return xerrors.Errorf("error in update method: %w", err)
-		}
-		if err := repo.afterDelete(ctx, subject, opts...); err != nil {
-			return xerrors.Errorf("after delete error: %w", err)
-		}
-		return nil
-	}
-
-	if err := repo.deleteByID(ctx, subject.ID); err != nil {
+	if _, err := repo.deleteSubject(ctx, subject, opts...); err != nil {
 		return err
 	}
 
@@ -436,6 +447,30 @@ func (repo *lockRepository) Delete(ctx context.Context, subject *Lock, opts ...D
 	}
 
 	return nil
+}
+
+// deleteSubject runs the before middleware and deletes the document of the key that the subject has then. It
+// returns that key, which the after middleware can not change.
+func (repo *lockRepository) deleteSubject(ctx context.Context, subject *Lock, opts ...DeleteOption) (string, error) {
+	if err := repo.beforeDelete(ctx, subject, opts...); err != nil {
+		return "", xerrors.Errorf("before delete error: %w", err)
+	}
+
+	if len(opts) > 0 && opts[0].Mode == DeleteModeSoft {
+		t := time.Now()
+		subject.DeletedAt = &t
+		if err := repo.update(ctx, subject); err != nil {
+			return "", xerrors.Errorf("error in update method: %w", err)
+		}
+		return subject.ID, nil
+	}
+
+	deleted := subject.ID
+	if err := repo.deleteByID(ctx, deleted); err != nil {
+		return "", err
+	}
+
+	return deleted, nil
 }
 
 // DeleteByID - delete `Lock` by `Lock.ID`
@@ -456,21 +491,29 @@ func (repo *lockRepository) DeleteByID(ctx context.Context, id string, opts ...D
 		if err := repo.update(ctx, subject); err != nil {
 			return xerrors.Errorf("error in update method: %w", err)
 		}
+		// The key of the subject is the document deleted. The after middleware can change the subject.
+		deleted := subject.ID
 		if err := repo.afterDelete(ctx, subject, opts...); err != nil {
 			return xerrors.Errorf("after delete error: %w", err)
 		}
-		if err := repo.afterDeleteOneByID(ctx, subject.ID, opts...); err != nil {
+		if err := repo.afterDeleteOneByID(ctx, deleted, opts...); err != nil {
 			return xerrors.Errorf("after delete by id error: %w", err)
 		}
 		return nil
 	}
 
-	if err := repo.Delete(ctx, subject, opts...); err != nil {
+	// The before middleware runs again here, as it did when this called Delete. The key it leaves in the subject is
+	// the document deleted, and the after middleware can not change it.
+	deleted, err := repo.deleteSubject(ctx, subject, opts...)
+	if err != nil {
 		return err
 	}
 
-	// The key of the subject is the document deleted: the before middleware can have changed it.
-	if err := repo.afterDeleteOneByID(ctx, subject.ID, opts...); err != nil {
+	if err := repo.afterDelete(ctx, subject, opts...); err != nil {
+		return xerrors.Errorf("after delete error: %w", err)
+	}
+
+	if err := repo.afterDeleteOneByID(ctx, deleted, opts...); err != nil {
 		return xerrors.Errorf("after delete by id error: %w", err)
 	}
 
@@ -488,6 +531,9 @@ func (repo *lockRepository) GetMulti(ctx context.Context, ids []string, opts ...
 func (repo *lockRepository) InsertMulti(ctx context.Context, subjects []*Lock) (_ []string, er error) {
 
 	ids := make([]string, 0, len(subjects))
+	// The after middleware get the subjects that were written, not what the slice holds after the commit.
+	hasAfter := repo.hasAfterMiddleware()
+	var afterSubjects []*Lock
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -510,6 +556,9 @@ func (repo *lockRepository) InsertMulti(ctx context.Context, subjects []*Lock) (
 
 		batch.Set(ref, subject)
 		ids = append(ids, ref.ID)
+		if hasAfter {
+			afterSubjects = append(afterSubjects, subject)
+		}
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -524,7 +573,7 @@ func (repo *lockRepository) InsertMulti(ctx context.Context, subjects []*Lock) (
 		}
 	}
 
-	for i, subject := range subjects {
+	for i, subject := range afterSubjects {
 		// The document written is the one chosen before the before middleware, which can change the key.
 		if err := repo.afterInsert(ctx, repo.withKey(subject, ids[i])); err != nil {
 			return ids, xerrors.Errorf("after insert error(%d) [%v]: %w", i, ids[i], err)
@@ -539,8 +588,10 @@ func (repo *lockRepository) InsertMulti(ctx context.Context, subjects []*Lock) (
 // When one of them returns an error, the error is returned, and the data stays updated.
 func (repo *lockRepository) UpdateMulti(ctx context.Context, subjects []*Lock) (er error) {
 
-	olds := make([]*Lock, 0, len(subjects))
-	written := make([]string, 0, len(subjects))
+	// The after middleware get the subjects that were written, not what the slice holds after the commit.
+	hasAfter := repo.hasAfterMiddleware()
+	var afterSubjects, olds []*Lock
+	var written []string
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -565,8 +616,11 @@ func (repo *lockRepository) UpdateMulti(ctx context.Context, subjects []*Lock) (
 		}
 
 		batch.Set(ref, subject)
-		olds = append(olds, old)
-		written = append(written, ref.ID)
+		if hasAfter {
+			afterSubjects = append(afterSubjects, subject)
+			olds = append(olds, old)
+			written = append(written, ref.ID)
+		}
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -581,7 +635,7 @@ func (repo *lockRepository) UpdateMulti(ctx context.Context, subjects []*Lock) (
 		}
 	}
 
-	for i, subject := range subjects {
+	for i, subject := range afterSubjects {
 		// old is read without its key, as the before middleware get it. The after middleware get the key of the
 		// document written, which the before middleware can have changed in subject.
 		if err := repo.afterUpdate(ctx, repo.withKey(olds[i], written[i]), repo.withKey(subject, written[i])); err != nil {
@@ -597,7 +651,10 @@ func (repo *lockRepository) UpdateMulti(ctx context.Context, subjects []*Lock) (
 // When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *lockRepository) DeleteMulti(ctx context.Context, subjects []*Lock, opts ...DeleteOption) (er error) {
 
-	written := make([]string, 0, len(subjects))
+	// The after middleware get the subjects that were written, not what the slice holds after the commit.
+	hasAfter := repo.hasAfterMiddleware()
+	var afterSubjects []*Lock
+	var written []string
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -623,7 +680,10 @@ func (repo *lockRepository) DeleteMulti(ctx context.Context, subjects []*Lock, o
 			batch.Delete(ref)
 		}
 
-		written = append(written, ref.ID)
+		if hasAfter {
+			afterSubjects = append(afterSubjects, subject)
+			written = append(written, ref.ID)
+		}
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -638,7 +698,7 @@ func (repo *lockRepository) DeleteMulti(ctx context.Context, subjects []*Lock, o
 		}
 	}
 
-	for i, subject := range subjects {
+	for i, subject := range afterSubjects {
 		// The document written is the one chosen before the before middleware, which can change the key.
 		if err := repo.afterDelete(ctx, repo.withKey(subject, written[i]), opts...); err != nil {
 			return xerrors.Errorf("after delete error(%d) [%v]: %w", i, written[i], err)

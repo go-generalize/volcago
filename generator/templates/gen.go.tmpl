@@ -109,6 +109,8 @@ type {{ $middlewareName }} interface {
 //     batches that were already committed are not passed to the middleware.
 //   - AfterDelete is called for each deleted subject, also by DeleteBy{{ .KeyFieldName }} and DeleteMultiBy{{ PluralForm .KeyFieldName }}.
 //     Those two then call AfterDeleteBy{{ .KeyFieldName }} once with the keys.
+//   - The old of AfterUpdate is the state of the document that was written, as it was before the write. It is nil
+//     when the document did not exist, which happens when a before middleware changes the key of the subject in Update.
 //   - The subjects are passed as they are after the write, without a copy. When a before middleware changes memory that
 //     the subjects share, such as a slice, the after middleware are not guaranteed to see what was stored.
 type {{ $afterMiddlewareName }} interface {
@@ -256,6 +258,17 @@ func (repo *{{ .RepositoryStructName }}) beforeDelete(ctx context.Context, subje
 	}
 
 	return nil
+}
+
+// hasAfterMiddleware reports whether a middleware implements {{ $afterMiddlewareName }}.
+func (repo *{{ .RepositoryStructName }}) hasAfterMiddleware() bool {
+	for _, m := range repo.middleware {
+		if _, ok := m.({{ $afterMiddlewareName }}); ok {
+			return true
+		}
+	}
+
+	return false
 }
 
 // withKey returns subject with the key of the document that was written. The multiple methods choose the document
