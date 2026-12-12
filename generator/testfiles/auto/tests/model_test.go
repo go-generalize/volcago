@@ -3073,17 +3073,22 @@ func TestAfterDeleteByIDGetsTheKeyAfterDeleteChangesIt(t *testing.T) {
 }
 
 // redirectUpdateAccount is a middleware of Account whose BeforeUpdate changes the key of the subject to target when it
-// is not empty, and whose AfterUpdate records the old and the subject it gets.
+// is not empty, and the email of old when mutateOld is set, and whose AfterUpdate records the old and the subject it
+// gets.
 type redirectUpdateAccount struct {
-	target string
-	calls  []string
+	target    string
+	mutateOld bool
+	calls     []string
 }
 
 func (m *redirectUpdateAccount) BeforeInsert(context.Context, *model.Account) (bool, error) {
 	return true, nil
 }
 
-func (m *redirectUpdateAccount) BeforeUpdate(_ context.Context, _, subject *model.Account) (bool, error) {
+func (m *redirectUpdateAccount) BeforeUpdate(_ context.Context, old, subject *model.Account) (bool, error) {
+	if m.mutateOld {
+		old.Email = "mutated by BeforeUpdate"
+	}
 	if m.target != "" {
 		subject.ID = m.target
 	}
@@ -3117,9 +3122,9 @@ func (m *redirectUpdateAccount) AfterDeleteByID(context.Context, []string, ...mo
 	return nil
 }
 
-func TestAfterUpdateGetsTheOldOfTheDocumentWritten(t *testing.T) {
-	// A before middleware changes the key of the subject, and Update writes to that document: old is its state
-	// before the write, or nil when there is none.
+func TestAfterUpdateGetsTheOldThatWasRead(t *testing.T) {
+	// old is the document that was read with the key given to Update, before the before middleware ran. It is the
+	// same when a before middleware changes the key of the subject, and when it changes old.
 	client := initFirestoreClient(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -3144,28 +3149,47 @@ func TestAfterUpdateGetsTheOldOfTheDocumentWritten(t *testing.T) {
 			t.Fatalf("failed to update: %+v", err)
 		}
 	}
+	check := func(name string, m *redirectUpdateAccount, want string) {
+		t.Helper()
+		if !reflect.DeepEqual(m.calls, []string{want}) {
+			t.Fatalf("%s: want %q, got %q", name, want, m.calls)
+		}
+	}
 
 	m := &redirectUpdateAccount{}
 	update(m, ids[0], "old doc 1 updated "+suffix)
-	if want := []string{fmt.Sprintf("subject=%s old=%s,%s", ids[0], ids[0], "old doc 1 "+suffix)}; !reflect.DeepEqual(m.calls, want) {
-		t.Fatalf("without a change of the key: want %q, got %q", want, m.calls)
-	}
+	check("without a change", m, fmt.Sprintf("subject=%s old=%s,%s", ids[0], ids[0], "old doc 1 "+suffix))
 
-	// The document of the changed key exists.
+	// The document of the changed key exists: it is written, and old is still the document of the key given.
 	m = &redirectUpdateAccount{target: ids[1]}
 	update(m, ids[0], "old doc 1 again "+suffix)
-	if want := []string{fmt.Sprintf("subject=%s old=%s,%s", ids[1], ids[1], "old doc 2 "+suffix)}; !reflect.DeepEqual(m.calls, want) {
-		t.Fatalf("to a document that exists: want %q, got %q", want, m.calls)
-	}
+	check("to a document that exists", m, fmt.Sprintf("subject=%s old=%s,%s", ids[1], ids[0], "old doc 1 updated "+suffix))
 
 	// The document of the changed key does not exist: it is created.
 	m = &redirectUpdateAccount{target: missing}
 	update(m, ids[0], "old doc 1 third "+suffix)
-	if want := []string{fmt.Sprintf("subject=%s old=nil", missing)}; !reflect.DeepEqual(m.calls, want) {
-		t.Fatalf("to a document that does not exist: want %q, got %q", want, m.calls)
-	}
+	check("to a document that does not exist", m, fmt.Sprintf("subject=%s old=%s,%s", missing, ids[0], "old doc 1 updated "+suffix))
 	if _, err = plain.Get(ctx, missing); err != nil {
 		t.Fatalf("want the document written: %+v", err)
+	}
+
+	// old is not what the before middleware changed.
+	m = &redirectUpdateAccount{mutateOld: true}
+	update(m, ids[0], "old doc 1 fourth "+suffix)
+	check("mutated old", m, fmt.Sprintf("subject=%s old=%s,%s", ids[0], ids[0], "old doc 1 updated "+suffix))
+
+	// The same in UpdateMulti, where the old of the before middleware has no key.
+	accounts := []*model.Account{{ID: ids[0], Email: "old doc 1 multi " + suffix}, {ID: ids[1], Email: "old doc 2 multi " + suffix}}
+	m = &redirectUpdateAccount{mutateOld: true}
+	if err = model.NewAccountRepository(client, m).UpdateMulti(ctx, accounts); err != nil {
+		t.Fatalf("failed to update: %+v", err)
+	}
+	want := []string{
+		fmt.Sprintf("subject=%s old=%s,%s", ids[0], ids[0], "old doc 1 fourth "+suffix),
+		fmt.Sprintf("subject=%s old=%s,%s", ids[1], ids[1], "old doc 1 again "+suffix),
+	}
+	if !reflect.DeepEqual(m.calls, want) {
+		t.Fatalf("UpdateMulti: want %q, got %q", want, m.calls)
 	}
 }
 
