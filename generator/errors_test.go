@@ -138,6 +138,12 @@ func TestErrors(t *testing.T) {
 			want:   "embedded field Label is not supported",
 		},
 		{
+			name:   "embedded struct left out of Firestore",
+			fields: key + "\n\tDetails `json:\"-\" firestore:\"-\"`",
+			decls:  detailsOf,
+			want:   embedErr,
+		},
+		{
 			name:   "embedded struct with a JSON name, in a nested struct",
 			fields: key + "\n\tOuter Outer",
 			decls:  "type Outer struct {\n\tDetails `json:\"details\"`\n}\n\ntype Details struct {\n\tNote string\n}",
