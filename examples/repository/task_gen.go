@@ -77,6 +77,55 @@ type TaskRepositoryMiddleware interface {
 	BeforeDeleteByID(ctx context.Context, ids []string, opts ...DeleteOption) (bool, error)
 }
 
+// TaskRepositoryAfterMiddleware - after middleware of TaskRepository
+//
+// A value passed to NewTaskRepository as a TaskRepositoryMiddleware that also implements this interface
+// is called after the write to Firestore succeeded. It is meant for work that follows the stored data, such as
+// sending it to a search engine.
+//
+//   - The methods are called by Insert, InsertMulti, Update, UpdateMulti, Delete, DeleteMulti, DeleteByID
+//     and DeleteMultiByIDs, in the order the middleware were passed. The first error stops the calls
+//     and is returned by the method. The write is not rolled back, so the data is already stored when an error is returned.
+//   - The *WithTx methods and StrictUpdate do not call them. A transaction may still be retried or fail at commit
+//     after the method returned, so the middleware cannot know that the data is stored.
+//     StrictUpdate has neither the old nor the new subject, and does not call BeforeUpdate either.
+//   - The multiple methods call them once all the batches of 500 documents are committed. When a batch fails, the
+//     batches that were already committed are not passed to the middleware.
+//   - AfterDelete is called for each deleted subject, also by DeleteByID and DeleteMultiByIDs.
+//     Those two then call AfterDeleteByID once with the keys and the options that the caller gave,
+//     not what a before middleware left in the options for each key, and not the key a before middleware gave to the
+//     subject. The key and the mode that were used for each document are the ones that its AfterDelete gets: the mode
+//     is the one that was done, so a model without the meta fields, which always deletes physically, gets
+//     DeleteModeHard even when the options say DeleteModeSoft. The options of AfterDelete always have at least one
+//     element, and opts[0].Mode is the mode that was done, also when the caller gave no options. AfterDeleteByID
+//     gets the options of the caller as they are, which are empty when the caller gave none.
+//   - The old of AfterUpdate is the document that Update and UpdateMulti read with the key given to them, before the
+//     before middleware ran. When a before middleware changes the key of the subject, old is still the document of the
+//     original key, not the one written. It is read outside a transaction before the write, so it can be stale when the
+//     document is written at the same time. It is decoded separately from the old of the before middleware, but a
+//     value such as a []byte can share its contents with that old, so a before middleware that changes those in
+//     place changes them here too.
+//   - The after middleware are called in the order they were passed, and they share the subject they get, as the before
+//     middleware do: a change that one makes is seen by the next. The options and the keys are copied for each call.
+//     In the multiple methods the options are the ones the before middleware left for each subject.
+//   - The subjects are the ones the caller passed, not copies, after the write. The multiple methods choose the
+//     document before the before middleware run, which can change the key of a subject: the key of the document that was
+//     written is put back into the subject before the after middleware get it, so the key is the written one and the
+//     caller sees it too. When a before middleware changes memory that the subjects share, such as a slice, the after
+//     middleware are not guaranteed to see what was stored. Passing the same subject pointer twice to a multiple method
+//     while a before middleware changes its key is not supported: the pointer holds one key, so the after middleware
+//     see the last key put back into it, for every time it was passed.
+//   - The after middleware that are called are the ones the middleware of the repository had when the method started.
+//   - Calls for separate writes are not ordered by commit: when two requests write the same document at the same time,
+//     the after middleware of the earlier write can be called after those of the later one. A middleware that must
+//     follow the latest state, such as a search index, has to compare versions itself or read the document again.
+type TaskRepositoryAfterMiddleware interface {
+	AfterInsert(ctx context.Context, subject *model.Task) error
+	AfterUpdate(ctx context.Context, old, subject *model.Task) error
+	AfterDelete(ctx context.Context, subject *model.Task, opts ...DeleteOption) error
+	AfterDeleteByID(ctx context.Context, keys []string, opts ...DeleteOption) error
+}
+
 type taskRepository struct {
 	collectionName   string
 	firestoreClient  *firestore.Client
@@ -159,6 +208,79 @@ func (repo *taskRepository) beforeDelete(ctx context.Context, subject *model.Tas
 		}
 		if !c {
 			continue
+		}
+	}
+
+	return nil
+}
+
+// afterMiddlewares returns the middleware that implement TaskRepositoryAfterMiddleware, in the order they were passed. A method
+// takes the list once when it starts and uses it for everything it does, so that a before middleware that changes the
+// middleware of the repository cannot change which after middleware are called, or whether their old was read.
+func (repo *taskRepository) afterMiddlewares() []TaskRepositoryAfterMiddleware {
+	var afters []TaskRepositoryAfterMiddleware
+	for _, m := range repo.middleware {
+		if am, ok := m.(TaskRepositoryAfterMiddleware); ok {
+			afters = append(afters, am)
+		}
+	}
+
+	return afters
+}
+
+// appliedDeleteOptions returns the options that AfterDelete gets: a copy of opts whose first element has the mode that
+// was done. It has one element when opts is empty, so the mode is always in the first element.
+func (repo *taskRepository) appliedDeleteOptions(opts []DeleteOption, mode DeleteMode) []DeleteOption {
+	if len(opts) == 0 {
+		return append([]DeleteOption(nil), DeleteOption{Mode: mode})
+	}
+	applied := append([]DeleteOption(nil), opts...)
+	applied[0].Mode = mode
+
+	return applied
+}
+
+func (repo *taskRepository) afterInsert(ctx context.Context, afters []TaskRepositoryAfterMiddleware, subject *model.Task) error {
+	for _, am := range afters {
+		if err := am.AfterInsert(ctx, subject); err != nil {
+			return xerrors.Errorf("afterInsert.middleware error: %w", err)
+		}
+	}
+
+	return nil
+}
+
+func (repo *taskRepository) afterUpdate(ctx context.Context, afters []TaskRepositoryAfterMiddleware, old, subject *model.Task) error {
+	for _, am := range afters {
+		if err := am.AfterUpdate(ctx, old, subject); err != nil {
+			return xerrors.Errorf("afterUpdate.middleware error: %w", err)
+		}
+	}
+
+	return nil
+}
+
+func (repo *taskRepository) afterDelete(ctx context.Context, afters []TaskRepositoryAfterMiddleware, subject *model.Task, opts ...DeleteOption) error {
+	for _, am := range afters {
+		if err := am.AfterDelete(ctx, subject, append([]DeleteOption(nil), opts...)...); err != nil {
+			return xerrors.Errorf("afterDelete.middleware error: %w", err)
+		}
+	}
+
+	return nil
+}
+
+// afterDeleteOneByID is afterDeleteByID for a key. The caller does not need the name of the type, which a
+// parameter of the same name, such as a key named String, hides.
+func (repo *taskRepository) afterDeleteOneByID(ctx context.Context, afters []TaskRepositoryAfterMiddleware, key string, opts ...DeleteOption) error {
+	return repo.afterDeleteByID(ctx, afters, []string{key}, opts...)
+}
+
+// afterDeleteByID gives each after middleware a copy of the keys, so that one cannot change what the next gets.
+func (repo *taskRepository) afterDeleteByID(ctx context.Context, afters []TaskRepositoryAfterMiddleware, keys []string, opts ...DeleteOption) error {
+	for _, am := range afters {
+		if err := am.AfterDeleteByID(ctx, append([]string(nil), keys...), append([]DeleteOption(nil), opts...)...); err != nil {
+			return xerrors.Errorf("afterDeleteByID.middleware error: %w", err)
 		}
 	}
 
@@ -291,7 +413,9 @@ func (repo *taskRepository) GetWithDoc(ctx context.Context, doc *firestore.Docum
 }
 
 // Insert - insert of `Task`
+// When an after middleware returns an error, the error is returned with the id, and the data stays inserted.
 func (repo *taskRepository) Insert(ctx context.Context, subject *model.Task) (_ string, err error) {
+	afters := repo.afterMiddlewares()
 	if err := repo.beforeInsert(ctx, subject); err != nil {
 		return "", xerrors.Errorf("before insert error: %w", err)
 	}
@@ -300,19 +424,40 @@ func (repo *taskRepository) Insert(ctx context.Context, subject *model.Task) (_ 
 		return "", xerrors.Errorf("failed to saveIndexes: %w", err)
 	}
 
-	return repo.insert(ctx, subject)
+	id, err := repo.insert(ctx, subject)
+	if err != nil {
+		return "", err
+	}
+
+	if err = repo.afterInsert(ctx, afters, subject); err != nil {
+		return id, xerrors.Errorf("after insert error: %w", err)
+	}
+
+	return id, nil
 }
 
 // Update - update of `Task`
+// When an after middleware returns an error, the error is returned, and the data stays updated.
 func (repo *taskRepository) Update(ctx context.Context, subject *model.Task) (err error) {
+	afters := repo.afterMiddlewares()
 	doc := repo.GetDocRef(subject.ID)
 
-	old, err := repo.get(ctx, doc)
+	old, snapShot, err := repo.getWithSnapshot(ctx, doc)
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
 			return ErrNotFound
 		}
 		return xerrors.Errorf("error in Get method: %w", err)
+	}
+
+	// The after middleware get their own old, read again from the snapshot, which the before middleware cannot change.
+	var afterOld *model.Task
+	if len(afters) > 0 {
+		afterOld = new(model.Task)
+		if err = snapShot.DataTo(&afterOld); err != nil {
+			return xerrors.Errorf("error in DataTo method: %w", err)
+		}
+		afterOld.ID = snapShot.Ref.ID
 	}
 
 	if err := repo.beforeUpdate(ctx, old, subject); err != nil {
@@ -323,7 +468,15 @@ func (repo *taskRepository) Update(ctx context.Context, subject *model.Task) (er
 		return xerrors.Errorf("failed to saveIndexes: %w", err)
 	}
 
-	return repo.update(ctx, subject)
+	if err := repo.update(ctx, subject); err != nil {
+		return err
+	}
+
+	if err := repo.afterUpdate(ctx, afters, afterOld, subject); err != nil {
+		return xerrors.Errorf("after update error: %w", err)
+	}
+
+	return nil
 }
 
 // StrictUpdate - strict update of `Task`
@@ -332,17 +485,75 @@ func (repo *taskRepository) StrictUpdate(ctx context.Context, id string, param *
 }
 
 // Delete - delete of `Task`
+// When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *taskRepository) Delete(ctx context.Context, subject *model.Task, opts ...DeleteOption) (err error) {
-	if err := repo.beforeDelete(ctx, subject, opts...); err != nil {
-		return xerrors.Errorf("before delete error: %w", err)
+	afters := repo.afterMiddlewares()
+	applied, err := repo.deleteSubject(ctx, subject, opts...)
+	if err != nil {
+		return err
 	}
 
-	return repo.deleteByID(ctx, subject.ID)
+	if err := repo.afterDelete(ctx, afters, subject, applied...); err != nil {
+		return xerrors.Errorf("after delete error: %w", err)
+	}
+
+	return nil
+}
+
+// deleteSubjectBy is Delete for DeleteBy: AfterDelete gets the options that were applied, and AfterDeleteBy gets the
+// key and the options that the caller of DeleteBy gave.
+func (repo *taskRepository) deleteSubjectBy(ctx context.Context, afters []TaskRepositoryAfterMiddleware, subject *model.Task, key string, requested []DeleteOption, opts ...DeleteOption) error {
+	applied, err := repo.deleteSubject(ctx, subject, opts...)
+	if err != nil {
+		return err
+	}
+
+	return repo.afterDeleteAndBy(ctx, afters, subject, applied, key, requested)
+}
+
+// afterDeleteAndBy calls the after middleware of a delete by key.
+func (repo *taskRepository) afterDeleteAndBy(ctx context.Context, afters []TaskRepositoryAfterMiddleware, subject *model.Task, applied []DeleteOption, key string, requested []DeleteOption) error {
+	if err := repo.afterDelete(ctx, afters, subject, applied...); err != nil {
+		return xerrors.Errorf("after delete error: %w", err)
+	}
+
+	if err := repo.afterDeleteOneByID(ctx, afters, key, requested...); err != nil {
+		return xerrors.Errorf("after delete by key error: %w", err)
+	}
+
+	return nil
+}
+
+// deleteSubject runs the before middleware and deletes the document of the key that the subject has then. It returns
+// a copy of the options as they were when the mode was decided, with the mode that was done in the first element: the
+// before middleware can keep opts, and the after middleware would see what they change later.
+func (repo *taskRepository) deleteSubject(ctx context.Context, subject *model.Task, opts ...DeleteOption) ([]DeleteOption, error) {
+	if err := repo.beforeDelete(ctx, subject, opts...); err != nil {
+		return nil, xerrors.Errorf("before delete error: %w", err)
+	}
+	// The document is deleted physically, whatever the mode of the options is.
+	applied := repo.appliedDeleteOptions(opts, DeleteModeHard)
+
+	if err := repo.deleteByID(ctx, subject.ID); err != nil {
+		return nil, err
+	}
+
+	return applied, nil
 }
 
 // DeleteByID - delete `Task` by `Task.ID`
+// When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *taskRepository) DeleteByID(ctx context.Context, id string, opts ...DeleteOption) (err error) {
-	subject, err := repo.Get(ctx, id)
+	// The after middleware are taken before anything is read, and the body has no variable named after the key.
+	return repo.deleteWithAfters(ctx, repo.afterMiddlewares(), id, opts...)
+}
+
+// deleteWithAfters is DeleteByID with the after middleware that the caller took when it started.
+func (repo *taskRepository) deleteWithAfters(ctx context.Context, afters []TaskRepositoryAfterMiddleware, key string, opts ...DeleteOption) error {
+	// AfterDeleteBy gets the key and the options that the caller gave, which the before middleware cannot change.
+	requested := append([]DeleteOption(nil), opts...)
+
+	subject, err := repo.Get(ctx, key)
 	if err != nil {
 		return xerrors.Errorf("error in Get method: %w", err)
 	}
@@ -351,7 +562,8 @@ func (repo *taskRepository) DeleteByID(ctx context.Context, id string, opts ...D
 		return xerrors.Errorf("before delete error: %w", err)
 	}
 
-	return repo.Delete(ctx, subject, opts...)
+	// The before middleware runs again here, as it did when this called Delete.
+	return repo.deleteSubjectBy(ctx, afters, subject, key, requested, opts...)
 }
 
 // GetMulti - get `Task` in bulk by array of `Task.ID`
@@ -360,9 +572,17 @@ func (repo *taskRepository) GetMulti(ctx context.Context, ids []string, opts ...
 }
 
 // InsertMulti - bulk insert of `Task`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned with the ids, and the data stays inserted.
 func (repo *taskRepository) InsertMulti(ctx context.Context, subjects []*model.Task) (_ []string, er error) {
 
+	// The locals of the generated code have fixed names: a name made from the key, such as a key named AfterSubject,
+	// could be the name of one of them.
 	ids := make([]string, 0, len(subjects))
+	// The after middleware get the subjects that were written, not what the slice holds after the commit.
+	afters := repo.afterMiddlewares()
+	hasAfter := len(afters) > 0
+	var afterSubjects []*model.Task
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -389,6 +609,9 @@ func (repo *taskRepository) InsertMulti(ctx context.Context, subjects []*model.T
 
 		batch.Set(ref, subject)
 		ids = append(ids, ref.ID)
+		if hasAfter {
+			afterSubjects = append(afterSubjects, subject)
+		}
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -403,12 +626,32 @@ func (repo *taskRepository) InsertMulti(ctx context.Context, subjects []*model.T
 		}
 	}
 
+	// The document written is the one chosen before the before middleware, which can change the key of the subject.
+	// The keys written are put back into all the subjects before the first call: the after middleware get the subjects of
+	// the caller with those keys, and a call that fails does not leave the rest with the keys of the before middleware.
+	for i, subject := range afterSubjects {
+		subject.ID = ids[i]
+	}
+
+	for i, subject := range afterSubjects {
+		if err := repo.afterInsert(ctx, afters, subject); err != nil {
+			return ids, xerrors.Errorf("after insert error(%d) [%v]: %w", i, ids[i], err)
+		}
+	}
+
 	return ids, nil
 }
 
 // UpdateMulti - bulk update of `Task`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays updated.
 func (repo *taskRepository) UpdateMulti(ctx context.Context, subjects []*model.Task) (er error) {
 
+	// The after middleware get the subjects that were written, not what the slice holds after the commit.
+	afters := repo.afterMiddlewares()
+	hasAfter := len(afters) > 0
+	var afterSubjects, olds []*model.Task
+	var written []string
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -428,6 +671,16 @@ func (repo *taskRepository) UpdateMulti(ctx context.Context, subjects []*model.T
 			return xerrors.Errorf("error in DataTo method: %w", err)
 		}
 
+		// The after middleware get their own old, read again from the snapshot, which the before middleware cannot change.
+		var afterOld *model.Task
+		if hasAfter {
+			afterOld = new(model.Task)
+			if err = snapShot.DataTo(&afterOld); err != nil {
+				return xerrors.Errorf("error in DataTo method: %w", err)
+			}
+			afterOld.ID = ref.ID
+		}
+
 		if err := repo.beforeUpdate(ctx, old, subject); err != nil {
 			return xerrors.Errorf("before update error(%d) [%v]: %w", i, subject.ID, err)
 		}
@@ -437,6 +690,11 @@ func (repo *taskRepository) UpdateMulti(ctx context.Context, subjects []*model.T
 		}
 
 		batch.Set(ref, subject)
+		if hasAfter {
+			afterSubjects = append(afterSubjects, subject)
+			olds = append(olds, afterOld)
+			written = append(written, ref.ID)
+		}
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -451,12 +709,34 @@ func (repo *taskRepository) UpdateMulti(ctx context.Context, subjects []*model.T
 		}
 	}
 
+	// The keys of the documents written are put back into all the subjects before the first call, as InsertMulti does.
+	for i, subject := range afterSubjects {
+		subject.ID = written[i]
+	}
+
+	for i, subject := range afterSubjects {
+		if err := repo.afterUpdate(ctx, afters, olds[i], subject); err != nil {
+			return xerrors.Errorf("after update error(%d) [%v]: %w", i, written[i], err)
+		}
+	}
+
 	return nil
 }
 
 // DeleteMulti - bulk delete of `Task`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *taskRepository) DeleteMulti(ctx context.Context, subjects []*model.Task, opts ...DeleteOption) (er error) {
+	return repo.deleteMulti(ctx, repo.afterMiddlewares(), subjects, opts...)
+}
 
+// deleteMulti is DeleteMulti with the after middleware that the caller took when it started.
+func (repo *taskRepository) deleteMulti(ctx context.Context, afters []TaskRepositoryAfterMiddleware, subjects []*model.Task, opts ...DeleteOption) error {
+	// The after middleware get the subjects that were written, not what the slice holds after the commit.
+	hasAfter := len(afters) > 0
+	var afterSubjects []*model.Task
+	var afterOpts [][]DeleteOption
+	var written []string
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -474,8 +754,16 @@ func (repo *taskRepository) DeleteMulti(ctx context.Context, subjects []*model.T
 			return xerrors.Errorf("before delete error(%d) [%v]: %w", i, subject.ID, err)
 		}
 
+		// The before middleware can change opts for each subject. The options are copied as soon as it is done: the mode
+		// is decided from the copy, and the after middleware get the copy of the subject.
+		// The document is deleted physically, whatever the mode of the options is.
+		applied := repo.appliedDeleteOptions(opts, DeleteModeHard)
 		batch.Delete(ref)
-
+		if hasAfter {
+			afterSubjects = append(afterSubjects, subject)
+			afterOpts = append(afterOpts, applied)
+			written = append(written, ref.ID)
+		}
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -490,26 +778,63 @@ func (repo *taskRepository) DeleteMulti(ctx context.Context, subjects []*model.T
 		}
 	}
 
+	// The keys of the documents written are put back into all the subjects before the first call, as InsertMulti does.
+	for i, subject := range afterSubjects {
+		subject.ID = written[i]
+	}
+
+	for i, subject := range afterSubjects {
+		if err := repo.afterDelete(ctx, afters, subject, afterOpts[i]...); err != nil {
+			return xerrors.Errorf("after delete error(%d) [%v]: %w", i, written[i], err)
+		}
+	}
+
 	return nil
 }
 
 // DeleteMultiByIDs - delete `Task` in bulk by array of `Task.ID`
+// The after middleware are called once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *taskRepository) DeleteMultiByIDs(ctx context.Context, ids []string, opts ...DeleteOption) (er error) {
-	subjects := make([]*model.Task, len(ids))
+	// The after middleware are taken before anything is read, and the body has no variable named after the key.
+	return repo.deleteMultiByKeys(ctx, repo.afterMiddlewares(), ids, opts...)
+}
+
+// deleteMultiByKeys is DeleteMultiByIDs with the after middleware that the caller took when it started.
+// The after middleware of DeleteMultiByIDs get a copy of the keys and the options that the caller gave, taken before anything is read.
+func (repo *taskRepository) deleteMultiByKeys(ctx context.Context, afters []TaskRepositoryAfterMiddleware, keys []string, opts ...DeleteOption) error {
+	// With an after middleware, the keys are read from the copy, and the copy is what the after middleware get: the
+	// caller can change its slices while the documents are read. The before middleware get the options of the caller.
+	written := keys
+	writtenOpts := opts
+	if len(afters) > 0 {
+		written = append([]string(nil), keys...)
+		writtenOpts = append([]DeleteOption(nil), opts...)
+	}
+
+	subjects := make([]*model.Task, len(written))
 
 	opt := GetOption{}
-	if len(opts) > 0 {
-		opt.IncludeSoftDeleted = opts[0].Mode == DeleteModeHard
+	if len(writtenOpts) > 0 {
+		opt.IncludeSoftDeleted = writtenOpts[0].Mode == DeleteModeHard
 	}
-	for i, id := range ids {
-		subject, err := repo.Get(ctx, id, opt)
+	for i, key := range written {
+		subject, err := repo.Get(ctx, key, opt)
 		if err != nil {
 			return xerrors.Errorf("error in Get method: %w", err)
 		}
 		subjects[i] = subject
 	}
 
-	return repo.DeleteMulti(ctx, subjects, opts...)
+	if err := repo.deleteMulti(ctx, afters, subjects, opts...); err != nil {
+		return err
+	}
+
+	if err := repo.afterDeleteByID(ctx, afters, written, writtenOpts...); err != nil {
+		return xerrors.Errorf("after delete by keys error: %w", err)
+	}
+
+	return nil
 }
 
 // SearchWithTx - search documents in transaction
@@ -717,6 +1042,13 @@ func (repo *taskRepository) DeleteMultiByIDsWithTx(ctx context.Context, tx *fire
 }
 
 func (repo *taskRepository) get(v interface{}, doc *firestore.DocumentRef, _ ...GetOption) (*model.Task, error) {
+	subject, _, err := repo.getWithSnapshot(v, doc)
+
+	return subject, err
+}
+
+// getWithSnapshot is get that returns the snapshot too, from which the data can be read again.
+func (repo *taskRepository) getWithSnapshot(v interface{}, doc *firestore.DocumentRef, _ ...GetOption) (*model.Task, *firestore.DocumentSnapshot, error) {
 	var (
 		snapShot *firestore.DocumentSnapshot
 		err      error
@@ -728,24 +1060,24 @@ func (repo *taskRepository) get(v interface{}, doc *firestore.DocumentRef, _ ...
 	case context.Context:
 		snapShot, err = doc.Get(x)
 	default:
-		return nil, xerrors.Errorf("invalid type: %v", x)
+		return nil, nil, xerrors.Errorf("invalid type: %v", x)
 	}
 
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
-			return nil, ErrNotFound
+			return nil, nil, ErrNotFound
 		}
-		return nil, xerrors.Errorf("error in Get method: %w", err)
+		return nil, nil, xerrors.Errorf("error in Get method: %w", err)
 	}
 
 	subject := new(model.Task)
 	if err := snapShot.DataTo(&subject); err != nil {
-		return nil, xerrors.Errorf("error in DataTo method: %w", err)
+		return nil, nil, xerrors.Errorf("error in DataTo method: %w", err)
 	}
 
 	subject.ID = snapShot.Ref.ID
 
-	return subject, nil
+	return subject, snapShot, nil
 }
 
 func (repo *taskRepository) getMulti(v interface{}, ids []string, _ ...GetOption) ([]*model.Task, error) {

@@ -1200,3 +1200,183 @@ func TestInsertMultiWithTx(t *testing.T) {
 		notWritten(t, newTask("ae3"))
 	})
 }
+
+// afterTask is a middleware of Task that records the calls of its after middleware, with the state of the task in
+// the database that the call sees.
+type afterTask struct {
+	repo  model.TaskRepository
+	err   error
+	calls []string
+}
+
+func (m *afterTask) state(ctx context.Context, identity string) string {
+	_, err := m.repo.Get(ctx, identity)
+	switch {
+	case err == nil:
+		return "stored"
+	case xerrors.Is(err, model.ErrNotFound):
+		return "gone"
+	default:
+		return err.Error()
+	}
+}
+
+func (m *afterTask) BeforeInsert(context.Context, *model.Task) (bool, error) {
+	return true, nil
+}
+
+func (m *afterTask) BeforeUpdate(context.Context, *model.Task, *model.Task) (bool, error) {
+	return true, nil
+}
+
+func (m *afterTask) BeforeDelete(context.Context, *model.Task, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *afterTask) BeforeDeleteByIdentity(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *afterTask) AfterInsert(ctx context.Context, subject *model.Task) error {
+	m.calls = append(m.calls, fmt.Sprintf("AfterInsert %s %s", subject.Identity, m.state(ctx, subject.Identity)))
+	return m.err
+}
+
+func (m *afterTask) AfterUpdate(ctx context.Context, old, subject *model.Task) error {
+	m.calls = append(m.calls, fmt.Sprintf("AfterUpdate %s old=%q new=%q %s", subject.Identity, old.Desc2, subject.Desc2, m.state(ctx, subject.Identity)))
+	return m.err
+}
+
+func (m *afterTask) AfterDelete(ctx context.Context, subject *model.Task, _ ...model.DeleteOption) error {
+	m.calls = append(m.calls, fmt.Sprintf("AfterDelete %s %s", subject.Identity, m.state(ctx, subject.Identity)))
+	return m.err
+}
+
+func (m *afterTask) AfterDeleteByIdentity(ctx context.Context, identities []string, _ ...model.DeleteOption) error {
+	for _, identity := range identities {
+		m.calls = append(m.calls, fmt.Sprintf("AfterDeleteByIdentity %s %s", identity, m.state(ctx, identity)))
+	}
+	return m.err
+}
+
+func TestAfterMiddleware(t *testing.T) {
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	m := &afterTask{}
+	repo := model.NewTaskRepository(client, m)
+	m.repo = repo
+	plain := model.NewTaskRepository(client)
+
+	newTask := func(name string) *model.Task {
+		return &model.Task{Identity: fmt.Sprintf("after_%s_%s", name, suffix), Desc: fmt.Sprintf("after %s %s", name, suffix), Created: time.Now()}
+	}
+	check := func(t *testing.T, want ...string) {
+		t.Helper()
+		if !reflect.DeepEqual(m.calls, want) {
+			t.Fatalf("unexpected calls:\n got: %q\nwant: %q", m.calls, want)
+		}
+		m.calls = nil
+	}
+
+	t.Run("Single", func(t *testing.T) {
+		task := newTask("single")
+		id, err := repo.Insert(ctx, task)
+		if err != nil {
+			t.Fatalf("failed to insert: %+v", err)
+		}
+		check(t, fmt.Sprintf("AfterInsert %s stored", id))
+
+		task.Desc2 = "updated"
+		if err = repo.Update(ctx, task); err != nil {
+			t.Fatalf("failed to update: %+v", err)
+		}
+		check(t, fmt.Sprintf("AfterUpdate %s old=%q new=%q stored", id, "", "updated"))
+
+		if err = repo.DeleteByIdentity(ctx, id); err != nil {
+			t.Fatalf("failed to delete: %+v", err)
+		}
+		check(t, fmt.Sprintf("AfterDelete %s gone", id), fmt.Sprintf("AfterDeleteByIdentity %s gone", id))
+	})
+
+	t.Run("Multi", func(t *testing.T) {
+		tasks := []*model.Task{newTask("multi1"), newTask("multi2")}
+		ids, err := repo.InsertMulti(ctx, tasks)
+		if err != nil {
+			t.Fatalf("failed to insert: %+v", err)
+		}
+		check(t, "AfterInsert "+ids[0]+" stored", "AfterInsert "+ids[1]+" stored")
+
+		if err = repo.DeleteMultiByIdentities(ctx, ids); err != nil {
+			t.Fatalf("failed to delete: %+v", err)
+		}
+		check(t,
+			"AfterDelete "+ids[0]+" gone", "AfterDelete "+ids[1]+" gone",
+			"AfterDeleteByIdentity "+ids[0]+" gone", "AfterDeleteByIdentity "+ids[1]+" gone",
+		)
+	})
+
+	t.Run("Error", func(t *testing.T) {
+		errAfter := xerrors.New("after middleware failed")
+		m.err = errAfter
+		defer func() { m.err = nil }()
+
+		task := newTask("error")
+		id, err := repo.Insert(ctx, task)
+		if !xerrors.Is(err, errAfter) {
+			t.Fatalf("want the error of the middleware, got %+v", err)
+		}
+		if id != task.Identity {
+			t.Fatalf("want the id of the inserted data, got %q", id)
+		}
+		if _, err = plain.Get(ctx, id); err != nil {
+			t.Fatalf("want the data inserted: %+v", err)
+		}
+
+		if err = repo.DeleteByIdentity(ctx, id); !xerrors.Is(err, errAfter) {
+			t.Fatalf("want the error of the middleware, got %+v", err)
+		}
+		if _, err = plain.Get(ctx, id); !xerrors.Is(err, model.ErrNotFound) {
+			t.Fatalf("want the data deleted: %+v", err)
+		}
+		m.calls = nil
+	})
+
+	t.Run("WriteFailed", func(t *testing.T) {
+		if err := repo.Update(ctx, newTask("notfound")); !xerrors.Is(err, model.ErrNotFound) {
+			t.Fatalf("want ErrNotFound, got %+v", err)
+		}
+		if err := repo.Delete(ctx, newTask("notfound")); err == nil {
+			t.Fatal("want an error")
+		}
+		check(t)
+	})
+
+	t.Run("WithTx", func(t *testing.T) {
+		task := newTask("tx")
+		if err := client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+			_, err := repo.InsertWithTx(cx, tx, task)
+			return err
+		}); err != nil {
+			t.Fatalf("unexpected error: %+v", err)
+		}
+		task.Desc2 = "updated"
+		if err := client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+			return repo.UpdateWithTx(cx, tx, task)
+		}); err != nil {
+			t.Fatalf("unexpected error: %+v", err)
+		}
+		if err := client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+			return repo.DeleteByIdentityWithTx(cx, tx, task.Identity)
+		}); err != nil {
+			t.Fatalf("unexpected error: %+v", err)
+		}
+		if _, err := plain.Get(ctx, task.Identity); !xerrors.Is(err, model.ErrNotFound) {
+			t.Fatalf("want the data deleted: %+v", err)
+		}
+		check(t)
+	})
+}

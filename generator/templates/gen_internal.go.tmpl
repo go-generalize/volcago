@@ -1,5 +1,12 @@
 {{- /* The helpers behind the methods of the repository. Included by gen.go.tmpl. */ -}}
 func (repo *{{ .RepositoryStructName }}) get(v interface{}, doc *firestore.DocumentRef, {{ if .MetaFieldsEnabled }}opts{{ else }}_{{ end }} ...GetOption) (*{{ .StructNameRef }}, error) {
+	subject, _, err := repo.getWithSnapshot(v, doc{{ if .MetaFieldsEnabled }}, opts...{{ end }})
+
+	return subject, err
+}
+
+// getWithSnapshot is get that returns the snapshot too, from which the data can be read again.
+func (repo *{{ .RepositoryStructName }}) getWithSnapshot(v interface{}, doc *firestore.DocumentRef, {{ if .MetaFieldsEnabled }}opts{{ else }}_{{ end }} ...GetOption) (*{{ .StructNameRef }}, *firestore.DocumentSnapshot, error) {
 	var (
 		snapShot *firestore.DocumentSnapshot
 		err      error
@@ -11,30 +18,30 @@ func (repo *{{ .RepositoryStructName }}) get(v interface{}, doc *firestore.Docum
 	case context.Context:
 		snapShot, err = doc.Get(x)
 	default:
-		return nil, xerrors.Errorf("invalid type: %v", x)
+		return nil, nil, xerrors.Errorf("invalid type: %v", x)
 	}
 
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
-			return nil, ErrNotFound
+			return nil, nil, ErrNotFound
 		}
-		return nil, xerrors.Errorf("error in Get method: %w", err)
+		return nil, nil, xerrors.Errorf("error in Get method: %w", err)
 	}
 
 	subject := new({{ .StructNameRef }})
 	if err := snapShot.DataTo(&subject); err != nil {
-		return nil, xerrors.Errorf("error in DataTo method: %w", err)
+		return nil, nil, xerrors.Errorf("error in DataTo method: %w", err)
 	}
 {{ if .MetaFieldsEnabled }}
 	if len(opts) == 0 || !opts[0].IncludeSoftDeleted {
 		if subject.DeletedAt != nil {
-			return nil, ErrAlreadyDeleted
+			return nil, nil, ErrAlreadyDeleted
 		}
 	}
 {{- end }}
 	subject.{{ .KeyFieldName }} = snapShot.Ref.ID
 
-	return subject, nil
+	return subject, snapShot, nil
 }
 
 func (repo *{{ .RepositoryStructName }}) getMulti(v interface{}, {{ PluralForm .KeyValueName }} []{{ .KeyFieldType }}, {{ if .MetaFieldsEnabled }}opts{{ else }}_{{ end }} ...GetOption) ([]*{{ .StructNameRef }}, error) {

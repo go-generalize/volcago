@@ -679,3 +679,93 @@ func (mr *MockBookingRepositoryMiddlewareMockRecorder) BeforeUpdate(ctx, old, su
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BeforeUpdate", reflect.TypeOf((*MockBookingRepositoryMiddleware)(nil).BeforeUpdate), ctx, old, subject)
 }
+
+// MockBookingRepositoryAfterMiddleware is a mock of BookingRepositoryAfterMiddleware interface.
+type MockBookingRepositoryAfterMiddleware struct {
+	ctrl     *gomock.Controller
+	recorder *MockBookingRepositoryAfterMiddlewareMockRecorder
+	isgomock struct{}
+}
+
+// MockBookingRepositoryAfterMiddlewareMockRecorder is the mock recorder for MockBookingRepositoryAfterMiddleware.
+type MockBookingRepositoryAfterMiddlewareMockRecorder struct {
+	mock *MockBookingRepositoryAfterMiddleware
+}
+
+// NewMockBookingRepositoryAfterMiddleware creates a new mock instance.
+func NewMockBookingRepositoryAfterMiddleware(ctrl *gomock.Controller) *MockBookingRepositoryAfterMiddleware {
+	mock := &MockBookingRepositoryAfterMiddleware{ctrl: ctrl}
+	mock.recorder = &MockBookingRepositoryAfterMiddlewareMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockBookingRepositoryAfterMiddleware) EXPECT() *MockBookingRepositoryAfterMiddlewareMockRecorder {
+	return m.recorder
+}
+
+// AfterDelete mocks base method.
+func (m *MockBookingRepositoryAfterMiddleware) AfterDelete(ctx context.Context, subject *model.Booking, opts ...model.DeleteOption) error {
+	m.ctrl.T.Helper()
+	varargs := []any{ctx, subject}
+	for _, a := range opts {
+		varargs = append(varargs, a)
+	}
+	ret := m.ctrl.Call(m, "AfterDelete", varargs...)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AfterDelete indicates an expected call of AfterDelete.
+func (mr *MockBookingRepositoryAfterMiddlewareMockRecorder) AfterDelete(ctx, subject any, opts ...any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	varargs := append([]any{ctx, subject}, opts...)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterDelete", reflect.TypeOf((*MockBookingRepositoryAfterMiddleware)(nil).AfterDelete), varargs...)
+}
+
+// AfterDeleteByReservation mocks base method.
+func (m *MockBookingRepositoryAfterMiddleware) AfterDeleteByReservation(ctx context.Context, keys []string, opts ...model.DeleteOption) error {
+	m.ctrl.T.Helper()
+	varargs := []any{ctx, keys}
+	for _, a := range opts {
+		varargs = append(varargs, a)
+	}
+	ret := m.ctrl.Call(m, "AfterDeleteByReservation", varargs...)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AfterDeleteByReservation indicates an expected call of AfterDeleteByReservation.
+func (mr *MockBookingRepositoryAfterMiddlewareMockRecorder) AfterDeleteByReservation(ctx, keys any, opts ...any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	varargs := append([]any{ctx, keys}, opts...)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterDeleteByReservation", reflect.TypeOf((*MockBookingRepositoryAfterMiddleware)(nil).AfterDeleteByReservation), varargs...)
+}
+
+// AfterInsert mocks base method.
+func (m *MockBookingRepositoryAfterMiddleware) AfterInsert(ctx context.Context, subject *model.Booking) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AfterInsert", ctx, subject)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AfterInsert indicates an expected call of AfterInsert.
+func (mr *MockBookingRepositoryAfterMiddlewareMockRecorder) AfterInsert(ctx, subject any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterInsert", reflect.TypeOf((*MockBookingRepositoryAfterMiddleware)(nil).AfterInsert), ctx, subject)
+}
+
+// AfterUpdate mocks base method.
+func (m *MockBookingRepositoryAfterMiddleware) AfterUpdate(ctx context.Context, old, subject *model.Booking) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AfterUpdate", ctx, old, subject)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AfterUpdate indicates an expected call of AfterUpdate.
+func (mr *MockBookingRepositoryAfterMiddlewareMockRecorder) AfterUpdate(ctx, old, subject any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterUpdate", reflect.TypeOf((*MockBookingRepositoryAfterMiddleware)(nil).AfterUpdate), ctx, old, subject)
+}
