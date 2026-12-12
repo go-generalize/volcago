@@ -2262,7 +2262,7 @@ func (m *afterAccount) AfterInsert(ctx context.Context, subject *model.Account) 
 }
 
 func (m *afterAccount) AfterUpdate(ctx context.Context, old, subject *model.Account) error {
-	m.calls = append(m.calls, fmt.Sprintf("AfterUpdate %s old=%q new=%q %s", subject.ID, old.Email, subject.Email, m.state(ctx, subject.ID)))
+	m.calls = append(m.calls, fmt.Sprintf("AfterUpdate %s oldid=%s old=%q new=%q %s", subject.ID, old.ID, old.Email, subject.Email, m.state(ctx, subject.ID)))
 	return m.err
 }
 
@@ -2333,7 +2333,7 @@ func TestAfterMiddleware(t *testing.T) {
 		if err = m.repo.Update(ctx, a); err != nil {
 			t.Fatalf("failed to update: %+v", err)
 		}
-		check(t, m, fmt.Sprintf("AfterUpdate %s old=%q new=%q stored", id, "after single "+suffix, a.Email))
+		check(t, m, fmt.Sprintf("AfterUpdate %s oldid=%s old=%q new=%q stored", id, id, "after single "+suffix, a.Email))
 
 		if err = m.repo.Delete(ctx, a); err != nil {
 			t.Fatalf("failed to delete: %+v", err)
@@ -2370,8 +2370,8 @@ func TestAfterMiddleware(t *testing.T) {
 			t.Fatalf("failed to update: %+v", err)
 		}
 		check(t, m,
-			fmt.Sprintf("AfterUpdate %s old=%q new=%q stored", ids[0], "after multi 1 "+suffix, accounts[0].Email),
-			fmt.Sprintf("AfterUpdate %s old=%q new=%q stored", ids[1], "after multi 2 "+suffix, accounts[1].Email),
+			fmt.Sprintf("AfterUpdate %s oldid=%s old=%q new=%q stored", ids[0], ids[0], "after multi 1 "+suffix, accounts[0].Email),
+			fmt.Sprintf("AfterUpdate %s oldid=%s old=%q new=%q stored", ids[1], ids[1], "after multi 2 "+suffix, accounts[1].Email),
 		)
 
 		if err = m.repo.DeleteMulti(ctx, accounts); err != nil {
@@ -2440,11 +2440,42 @@ func TestAfterMiddleware(t *testing.T) {
 			}
 		}
 
-		if err = m.repo.DeleteMultiByIDs(ctx, ids); !xerrors.Is(err, errAfter) {
+		accounts[0].Email = "after error 1 updated " + suffix
+		accounts[1].Email = "after error 2 updated " + suffix
+		m.calls = nil
+		if err = m.repo.UpdateMulti(ctx, accounts); !xerrors.Is(err, errAfter) {
 			t.Fatalf("want the error of the middleware, got %+v", err)
+		}
+		if len(m.calls) != 1 {
+			t.Fatalf("want 1 call, got %q", m.calls)
+		}
+		for _, a := range accounts {
+			if got, err := plain.Get(ctx, a.ID); err != nil || got.Email != a.Email {
+				t.Fatalf("want the data updated: %+v, %+v", got, err)
+			}
+		}
+
+		m.calls = nil
+		if err = m.repo.DeleteMulti(ctx, accounts); !xerrors.Is(err, errAfter) {
+			t.Fatalf("want the error of the middleware, got %+v", err)
+		}
+		if len(m.calls) != 1 {
+			t.Fatalf("want 1 call, got %q", m.calls)
 		}
 		for _, id := range ids {
 			if _, err = plain.Get(ctx, id); !xerrors.Is(err, model.ErrNotFound) {
+				t.Fatalf("want the data deleted: %+v", err)
+			}
+		}
+
+		// DeleteMultiByIDs gets the error of the middleware too.
+		again := insert(t, plain, "error by ids 1", "error by ids 2")
+		m.calls = nil
+		if err = m.repo.DeleteMultiByIDs(ctx, []string{again[0].ID, again[1].ID}); !xerrors.Is(err, errAfter) {
+			t.Fatalf("want the error of the middleware, got %+v", err)
+		}
+		for _, a := range again {
+			if _, err = plain.Get(ctx, a.ID); !xerrors.Is(err, model.ErrNotFound) {
 				t.Fatalf("want the data deleted: %+v", err)
 			}
 		}
@@ -2560,8 +2591,8 @@ func (m *afterLock) AfterInsert(_ context.Context, subject *model.Lock) error {
 	return nil
 }
 
-func (m *afterLock) AfterUpdate(_ context.Context, _, subject *model.Lock) error {
-	m.calls = append(m.calls, "AfterUpdate "+subject.ID)
+func (m *afterLock) AfterUpdate(_ context.Context, old, subject *model.Lock) error {
+	m.calls = append(m.calls, "AfterUpdate "+subject.ID+" oldid="+old.ID)
 	return nil
 }
 
@@ -2614,12 +2645,43 @@ func TestAfterMiddlewareSoftDeleteAndStrictUpdate(t *testing.T) {
 		t.Fatalf("failed to delete: %+v", err)
 	}
 
+	locks := []*model.Lock{{Text2: "after soft 3 " + suffix}, {Text2: "after soft 4 " + suffix}}
+	ids, err := repo.InsertMulti(ctx, locks)
+	if err != nil {
+		t.Fatalf("failed to insert: %+v", err)
+	}
+	if err = repo.DeleteMulti(ctx, locks, soft); err != nil {
+		t.Fatalf("failed to delete: %+v", err)
+	}
+	locks = []*model.Lock{{Text2: "after soft 5 " + suffix}, {Text2: "after soft 6 " + suffix}}
+	ids2, err := repo.InsertMulti(ctx, locks)
+	if err != nil {
+		t.Fatalf("failed to insert: %+v", err)
+	}
+	if err = repo.DeleteMultiByIDs(ctx, ids2, soft); err != nil {
+		t.Fatalf("failed to delete: %+v", err)
+	}
+	for _, id := range append(append([]string{}, ids...), ids2...) {
+		if _, err = repo.Get(ctx, id); !xerrors.Is(err, model.ErrAlreadyDeleted) {
+			t.Fatalf("want the data soft deleted: %+v", err)
+		}
+	}
+
 	want := []string{
 		"AfterInsert " + id,
 		fmt.Sprintf("AfterDelete %s soft=true deleted=true", id),
 		"AfterInsert " + id2,
 		fmt.Sprintf("AfterDelete %s soft=true deleted=true", id2),
 		fmt.Sprintf("AfterDeleteByID %s soft=true", id2),
+		"AfterInsert " + ids[0],
+		"AfterInsert " + ids[1],
+		fmt.Sprintf("AfterDelete %s soft=true deleted=true", ids[0]),
+		fmt.Sprintf("AfterDelete %s soft=true deleted=true", ids[1]),
+		"AfterInsert " + ids2[0],
+		"AfterInsert " + ids2[1],
+		fmt.Sprintf("AfterDelete %s soft=true deleted=true", ids2[0]),
+		fmt.Sprintf("AfterDelete %s soft=true deleted=true", ids2[1]),
+		fmt.Sprintf("AfterDeleteByID %s,%s soft=true", ids2[0], ids2[1]),
 	}
 	if !reflect.DeepEqual(m.calls, want) {
 		t.Fatalf("unexpected calls:\n got: %q\nwant: %q", m.calls, want)
