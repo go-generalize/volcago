@@ -15,6 +15,8 @@ func TestErrors(t *testing.T) {
 		uniqueErr = "The only field type that uses the `unique` tag is a string"
 		intKey    = "ID int `firestore:\"-\" firestore_key:\"\"`"
 		keyErr    = "supported key types are string"
+		detailsOf = "type Details struct {\n\tNote string\n}"
+		embedErr  = "embedded field Details is not supported"
 	)
 
 	tests := []struct {
@@ -114,6 +116,32 @@ func TestErrors(t *testing.T) {
 			decls:     "type Loop struct {\n\tNext *Loop\n}",
 			want:      keyErr,
 			colliding: true,
+		},
+		{
+			// go-easyparser takes an embedded struct with a JSON name as a named field and gives it
+			// no position, while the Firestore SDK ignores the json tag and flattens the struct.
+			name:   "embedded struct with a JSON name",
+			fields: key + "\n\tDetails `json:\"details\"`",
+			decls:  detailsOf,
+			want:   embedErr,
+		},
+		{
+			name:   "embedded pointer to a struct",
+			fields: key + "\n\t*Details",
+			decls:  detailsOf,
+			want:   embedErr,
+		},
+		{
+			name:   "embedded type that is not a struct",
+			fields: key + "\n\tLabel",
+			decls:  "type Label string",
+			want:   "embedded field Label is not supported",
+		},
+		{
+			name:   "embedded struct with a JSON name, in a nested struct",
+			fields: key + "\n\tOuter Outer",
+			decls:  "type Outer struct {\n\tDetails `json:\"details\"`\n}\n\ntype Details struct {\n\tNote string\n}",
+			want:   "failed to parse Outer: embedded field Details is not supported",
 		},
 		{
 			name:   "invalid firestore tag of Indexes",
