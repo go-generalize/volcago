@@ -3263,3 +3263,84 @@ func TestMultiWithoutAfterMiddlewareDoesNotReadTheSliceAgain(t *testing.T) {
 		t.Fatalf("failed to delete: %+v", err)
 	}
 }
+
+// mutateKeysAccount is a middleware of Account whose AfterDeleteByID changes the keys it gets.
+type mutateKeysAccount struct{}
+
+func (m *mutateKeysAccount) BeforeInsert(context.Context, *model.Account) (bool, error) {
+	return true, nil
+}
+
+func (m *mutateKeysAccount) BeforeUpdate(context.Context, *model.Account, *model.Account) (bool, error) {
+	return true, nil
+}
+
+func (m *mutateKeysAccount) BeforeDelete(context.Context, *model.Account, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *mutateKeysAccount) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *mutateKeysAccount) AfterInsert(context.Context, *model.Account) error { return nil }
+
+func (m *mutateKeysAccount) AfterUpdate(context.Context, *model.Account, *model.Account) error {
+	return nil
+}
+
+func (m *mutateKeysAccount) AfterDelete(context.Context, *model.Account, ...model.DeleteOption) error {
+	return nil
+}
+
+func (m *mutateKeysAccount) AfterDeleteByID(_ context.Context, ids []string, _ ...model.DeleteOption) error {
+	for i := range ids {
+		ids[i] = "mutated"
+	}
+	return nil
+}
+
+func TestAfterDeleteByIDGetsItsOwnKeys(t *testing.T) {
+	// The after middleware do not share the slice of keys: the one that changes it does not change what the next gets.
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	plain := model.NewAccountRepository(client)
+	ids, err := plain.InsertMulti(ctx, []*model.Account{
+		{Email: "own keys 1 " + suffix}, {Email: "own keys 2 " + suffix}, {Email: "own keys 3 " + suffix},
+	})
+	if err != nil {
+		t.Fatalf("failed to insert: %+v", err)
+	}
+	t.Cleanup(func() {
+		for _, id := range ids {
+			_ = plain.DeleteByID(context.Background(), id)
+		}
+	})
+
+	m := &redirectDeleteAccount{}
+	repo := model.NewAccountRepository(client, &mutateKeysAccount{}, m)
+
+	if err = repo.DeleteByID(ctx, ids[0]); err != nil {
+		t.Fatalf("failed to delete: %+v", err)
+	}
+	if !reflect.DeepEqual(m.deletedBy, [][]string{{ids[0]}}) {
+		t.Fatalf("DeleteByID: want the key %q, got %q", ids[0], m.deletedBy)
+	}
+
+	m.deletedBy = nil
+	keys := []string{ids[1], ids[2]}
+	if err = repo.DeleteMultiByIDs(ctx, keys); err != nil {
+		t.Fatalf("failed to delete: %+v", err)
+	}
+	if !reflect.DeepEqual(m.deletedBy, [][]string{{ids[1], ids[2]}}) {
+		t.Fatalf("DeleteMultiByIDs: want the keys %q, got %q", []string{ids[1], ids[2]}, m.deletedBy)
+	}
+	// The slice of the caller is not changed either.
+	if !reflect.DeepEqual(keys, []string{ids[1], ids[2]}) {
+		t.Fatalf("the keys of the caller were changed: %q", keys)
+	}
+}
