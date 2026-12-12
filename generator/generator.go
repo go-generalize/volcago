@@ -158,14 +158,20 @@ func (g *Generator) prepare(structName string, opt GenerateOption) (*renderer, e
 	}
 
 	var goStruct *gotypes.Struct
-	if n := g.goTypes[typ.Name]; n != nil {
-		goStruct, _ = n.Underlying().(*gotypes.Struct)
+	var goPkg *gotypes.Package
+	goNamed := g.goTypes[typ.Name]
+	if goNamed != nil {
+		goStruct, _ = goNamed.Underlying().(*gotypes.Struct)
+		goPkg = goNamed.Obj().Pkg()
 	}
 	var byFieldName *types.Object
 	if opt.IncludeJSONCollidingFields {
 		byFieldName = g.parseByFieldName(typ.Name, structName)
 	}
-	parsed := parseStruct(typ, byFieldName, goStruct)
+	parsed := parseStruct(typ, byFieldName, goStruct, goPkg)
+	if goStruct != nil {
+		parsed.goNamed = goNamed
+	}
 
 	gen, err := newModelBuilder(parsed, g.dir, structName, g.AppVersion, opt)
 
