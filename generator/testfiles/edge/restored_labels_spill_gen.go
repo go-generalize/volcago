@@ -176,6 +176,20 @@ func (repo *restoredLabelsSpillRepository) beforeDelete(ctx context.Context, sub
 	return nil
 }
 
+// withKey returns subject with the key of the document that was written. The multiple methods choose the document
+// before the before middleware, which can change the key of the subject afterwards. A copy is returned in that
+// case, so that the subject of the caller is left as it is.
+func (repo *restoredLabelsSpillRepository) withKey(subject *RestoredLabelsSpill, key string) *RestoredLabelsSpill {
+	if subject.ID == key {
+		return subject
+	}
+
+	c := *subject
+	c.ID = key
+
+	return &c
+}
+
 func (repo *restoredLabelsSpillRepository) afterInsert(ctx context.Context, subject *RestoredLabelsSpill) error {
 	for _, m := range repo.middleware {
 		if am, ok := m.(RestoredLabelsSpillRepositoryAfterMiddleware); ok {
@@ -458,8 +472,9 @@ func (repo *restoredLabelsSpillRepository) InsertMulti(ctx context.Context, subj
 	}
 
 	for i, subject := range subjects {
-		if err := repo.afterInsert(ctx, subject); err != nil {
-			return ids, xerrors.Errorf("after insert error(%d) [%v]: %w", i, subject.ID, err)
+		// The document written is the one chosen before the before middleware, which can change the key.
+		if err := repo.afterInsert(ctx, repo.withKey(subject, ids[i])); err != nil {
+			return ids, xerrors.Errorf("after insert error(%d) [%v]: %w", i, ids[i], err)
 		}
 	}
 
@@ -472,6 +487,7 @@ func (repo *restoredLabelsSpillRepository) InsertMulti(ctx context.Context, subj
 func (repo *restoredLabelsSpillRepository) UpdateMulti(ctx context.Context, subjects []*RestoredLabelsSpill) (er error) {
 
 	olds := make([]*RestoredLabelsSpill, 0, len(subjects))
+	written := make([]string, 0, len(subjects))
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -490,7 +506,6 @@ func (repo *restoredLabelsSpillRepository) UpdateMulti(ctx context.Context, subj
 		if err = snapShot.DataTo(&old); err != nil {
 			return xerrors.Errorf("error in DataTo method: %w", err)
 		}
-		old.ID = snapShot.Ref.ID
 
 		if err := repo.beforeUpdate(ctx, old, subject); err != nil {
 			return xerrors.Errorf("before update error(%d) [%v]: %w", i, subject.ID, err)
@@ -502,6 +517,7 @@ func (repo *restoredLabelsSpillRepository) UpdateMulti(ctx context.Context, subj
 
 		batch.Set(ref, subject)
 		olds = append(olds, old)
+		written = append(written, ref.ID)
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -517,8 +533,10 @@ func (repo *restoredLabelsSpillRepository) UpdateMulti(ctx context.Context, subj
 	}
 
 	for i, subject := range subjects {
-		if err := repo.afterUpdate(ctx, olds[i], subject); err != nil {
-			return xerrors.Errorf("after update error(%d) [%v]: %w", i, subject.ID, err)
+		// old is read without its key, as the before middleware get it. The after middleware get the key of the
+		// document written, which the before middleware can have changed in subject.
+		if err := repo.afterUpdate(ctx, repo.withKey(olds[i], written[i]), repo.withKey(subject, written[i])); err != nil {
+			return xerrors.Errorf("after update error(%d) [%v]: %w", i, written[i], err)
 		}
 	}
 
@@ -530,6 +548,7 @@ func (repo *restoredLabelsSpillRepository) UpdateMulti(ctx context.Context, subj
 // When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *restoredLabelsSpillRepository) DeleteMulti(ctx context.Context, subjects []*RestoredLabelsSpill, opts ...DeleteOption) (er error) {
 
+	written := make([]string, 0, len(subjects))
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -549,6 +568,7 @@ func (repo *restoredLabelsSpillRepository) DeleteMulti(ctx context.Context, subj
 
 		batch.Delete(ref)
 
+		written = append(written, ref.ID)
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -564,8 +584,9 @@ func (repo *restoredLabelsSpillRepository) DeleteMulti(ctx context.Context, subj
 	}
 
 	for i, subject := range subjects {
-		if err := repo.afterDelete(ctx, subject, opts...); err != nil {
-			return xerrors.Errorf("after delete error(%d) [%v]: %w", i, subject.ID, err)
+		// The document written is the one chosen before the before middleware, which can change the key.
+		if err := repo.afterDelete(ctx, repo.withKey(subject, written[i]), opts...); err != nil {
+			return xerrors.Errorf("after delete error(%d) [%v]: %w", i, written[i], err)
 		}
 	}
 

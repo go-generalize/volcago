@@ -248,8 +248,9 @@ func (repo *{{ .RepositoryStructName }}) {{ template "InsertMultiFunc" . }} {
 	}
 
 	for i, subject := range subjects {
-		if err := repo.afterInsert(ctx, subject); err != nil {
-			return {{ PluralForm .KeyValueName }}, xerrors.Errorf("after insert error(%d) [%v]: %w", i, subject.{{ .KeyFieldName }}, err)
+		// The document written is the one chosen before the before middleware, which can change the key.
+		if err := repo.afterInsert(ctx, repo.withKey(subject, {{ PluralForm .KeyValueName }}[i])); err != nil {
+			return {{ PluralForm .KeyValueName }}, xerrors.Errorf("after insert error(%d) [%v]: %w", i, {{ PluralForm .KeyValueName }}[i], err)
 		}
 	}
 
@@ -267,6 +268,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiFunc" . }} {
 {{- end }}
 
 	olds := make([]*{{ .StructNameRef }}, 0, len(subjects))
+	written := make([]string, 0, len(subjects))
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -285,7 +287,6 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiFunc" . }} {
 		if err = snapShot.DataTo(&old); err != nil {
 			return xerrors.Errorf("error in DataTo method: %w", err)
 		}
-		old.{{ .KeyFieldName }} = snapShot.Ref.ID
 
 		if err := repo.beforeUpdate(ctx, old, subject); err != nil {
 			return xerrors.Errorf("before update error(%d) [%v]: %w", i, subject.{{ .KeyFieldName }}, err)
@@ -297,6 +298,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiFunc" . }} {
 {{ end }}
 		batch.Set(ref, subject)
 		olds = append(olds, old)
+		written = append(written, ref.ID)
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -312,8 +314,10 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiFunc" . }} {
 	}
 
 	for i, subject := range subjects {
-		if err := repo.afterUpdate(ctx, olds[i], subject); err != nil {
-			return xerrors.Errorf("after update error(%d) [%v]: %w", i, subject.{{ .KeyFieldName }}, err)
+		// old is read without its key, as the before middleware get it. The after middleware get the key of the
+		// document written, which the before middleware can have changed in subject.
+		if err := repo.afterUpdate(ctx, repo.withKey(olds[i], written[i]), repo.withKey(subject, written[i])); err != nil {
+			return xerrors.Errorf("after update error(%d) [%v]: %w", i, written[i], err)
 		}
 	}
 
@@ -330,6 +334,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiFunc" . }} {
 	}
 {{- end }}
 
+	written := make([]string, 0, len(subjects))
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -357,6 +362,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiFunc" . }} {
 {{ else }}
 		batch.Delete(ref)
 {{ end }}
+		written = append(written, ref.ID)
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -372,8 +378,9 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiFunc" . }} {
 	}
 
 	for i, subject := range subjects {
-		if err := repo.afterDelete(ctx, subject, opts...); err != nil {
-			return xerrors.Errorf("after delete error(%d) [%v]: %w", i, subject.{{ .KeyFieldName }}, err)
+		// The document written is the one chosen before the before middleware, which can change the key.
+		if err := repo.afterDelete(ctx, repo.withKey(subject, written[i]), opts...); err != nil {
+			return xerrors.Errorf("after delete error(%d) [%v]: %w", i, written[i], err)
 		}
 	}
 

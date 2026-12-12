@@ -256,6 +256,20 @@ func (repo *{{ .RepositoryStructName }}) beforeDelete(ctx context.Context, subje
 	return nil
 }
 
+// withKey returns subject with the key of the document that was written. The multiple methods choose the document
+// before the before middleware, which can change the key of the subject afterwards. A copy is returned in that
+// case, so that the subject of the caller is left as it is.
+func (repo *{{ .RepositoryStructName }}) withKey(subject *{{ .StructNameRef }}, key string) *{{ .StructNameRef }} {
+	if subject.{{ .KeyFieldName }} == key {
+		return subject
+	}
+
+	c := *subject
+	c.{{ .KeyFieldName }} = key
+
+	return &c
+}
+
 func (repo *{{ .RepositoryStructName }}) afterInsert(ctx context.Context, subject *{{ .StructNameRef }}) error {
 	for _, m := range repo.middleware {
 		if am, ok := m.({{ $afterMiddlewareName }}); ok {
