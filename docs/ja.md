@@ -35,6 +35,9 @@ type Task struct {
 
 SubCollectionで利用される場合は `-sub-collection` という引数を追加する。  
 
+`json:"-"` を付けた2つのフィールドのように、JSON名が他のフィールドと重なるフィールドは、1つを除いて更新パラメータとラベルから外れる。  
+`-json-colliding-fields` という引数を追加すると、これらも生成する。  
+
 Meta情報(CreatedAtや楽観排他ロックで使用するVersionなど)を併用したい場合は  
 `-disable-meta` を引数で渡すことで無効化できる。  
 
