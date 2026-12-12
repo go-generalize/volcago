@@ -703,25 +703,30 @@ func (repo *restoredEmbedCycleRepository) DeleteMultiByIDs(ctx context.Context, 
 }
 
 // deleteMultiByKeys is DeleteMultiByIDs with the after middleware that the caller took when it started.
-// The after middleware of DeleteMultiByIDs get a copy of the keys that were used, taken before the delete.
+// The after middleware of DeleteMultiByIDs get a copy of the keys and the options that the caller gave, taken before anything is read.
 func (repo *restoredEmbedCycleRepository) deleteMultiByKeys(ctx context.Context, afters []RestoredEmbedCycleRepositoryAfterMiddleware, keys []string, opts ...DeleteOption) error {
-	subjects := make([]*RestoredEmbedCycle, len(keys))
+	// With an after middleware, the keys are read from the copy, and the copy is what the after middleware get: the
+	// caller can change its slices while the documents are read. The before middleware get the options of the caller.
+	written := keys
+	writtenOpts := opts
+	if len(afters) > 0 {
+		written = append([]string(nil), keys...)
+		writtenOpts = append([]DeleteOption(nil), opts...)
+	}
+
+	subjects := make([]*RestoredEmbedCycle, len(written))
 
 	opt := GetOption{}
-	if len(opts) > 0 {
-		opt.IncludeSoftDeleted = opts[0].Mode == DeleteModeHard
+	if len(writtenOpts) > 0 {
+		opt.IncludeSoftDeleted = writtenOpts[0].Mode == DeleteModeHard
 	}
-	for i, key := range keys {
+	for i, key := range written {
 		subject, err := repo.Get(ctx, key, opt)
 		if err != nil {
 			return xerrors.Errorf("error in Get method: %w", err)
 		}
 		subjects[i] = subject
 	}
-
-	written := append([]string(nil), keys...)
-	// The before middleware can change opts while the subjects are deleted. The after middleware get the request.
-	writtenOpts := append([]DeleteOption(nil), opts...)
 
 	if err := repo.deleteMulti(ctx, afters, subjects, opts...); err != nil {
 		return err
