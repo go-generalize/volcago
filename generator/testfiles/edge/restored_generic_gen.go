@@ -462,6 +462,7 @@ func (repo *restoredGenericRepository) UpdateMulti(ctx context.Context, subjects
 		if err = snapShot.DataTo(&old); err != nil {
 			return xerrors.Errorf("error in DataTo method: %w", err)
 		}
+		old.ID = snapShot.Ref.ID
 
 		if err := repo.beforeUpdate(ctx, old, subject); err != nil {
 			return xerrors.Errorf("before update error(%d) [%v]: %w", i, subject.ID, err)

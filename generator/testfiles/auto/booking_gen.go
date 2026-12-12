@@ -452,6 +452,7 @@ func (repo *bookingRepository) UpdateMulti(ctx context.Context, subjects []*Book
 		if err = snapShot.DataTo(&old); err != nil {
 			return xerrors.Errorf("error in DataTo method: %w", err)
 		}
+		old.Reservation = snapShot.Ref.ID
 
 		if err := repo.beforeUpdate(ctx, old, subject); err != nil {
 			return xerrors.Errorf("before update error(%d) [%v]: %w", i, subject.Reservation, err)
