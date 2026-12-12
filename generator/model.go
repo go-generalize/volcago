@@ -275,10 +275,12 @@ func (g *modelBuilder) checkMetaFieldType(name, want string) error {
 		return nil
 	}
 
+	// The generated code assigns to the field by its name, which must select a field: not one
+	// that two embedded structs at the same depth declare, nor a method.
 	obj, _, _ := gotypes.LookupFieldOrMethod(g.parsed.goStruct, true, nil, name)
 	field, ok := obj.(*gotypes.Var)
 	if !ok {
-		return nil
+		return xerrors.Errorf("meta field %s is not a field that the generated code can assign to: two embedded structs declare it at the same depth, or it is a method", name)
 	}
 
 	// The time package may not be reachable, or may not have its declarations loaded.

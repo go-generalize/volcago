@@ -101,6 +101,15 @@ func TestErrors(t *testing.T) {
 			useTime: true,
 		},
 		{
+			// The parser keeps one of the two CreatedAt, while Go finds the selector ambiguous.
+			name: "meta field declared by two embedded structs",
+			fields: key + "\n\tStampA\n\tStampB\n\tCreatedBy string\n\tUpdatedAt time.Time\n\tUpdatedBy string" +
+				"\n\tDeletedAt *time.Time\n\tDeletedBy string\n\tVersion int",
+			decls:   "type StampA struct {\n\tCreatedAt time.Time\n}\n\ntype StampB struct {\n\tCreatedAt time.Time\n}",
+			want:    "meta field CreatedAt is not a field that the generated code can assign to",
+			useTime: true,
+		},
+		{
 			name:   "unique on a field that is not a string",
 			fields: key + "\n\tN int `firestore:\"n\" unique:\"\"`",
 			want:   uniqueErr,
