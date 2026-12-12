@@ -38,6 +38,10 @@ type parsedStruct struct {
 	byFieldName *types.Object
 	// goStruct is the struct of typ in go/types, nil when it is not known.
 	goStruct *gotypes.Struct
+	// goPkg is the package of goStruct, nil when it is not known.
+	goPkg *gotypes.Package
+	// goNamed is the named type of goStruct, nil when it is not known.
+	goNamed *gotypes.Named
 }
 
 type entryKind int
@@ -69,9 +73,9 @@ type parsedEntry struct {
 	restored bool
 }
 
-// byFieldName is typ keyed by Go field name and goStruct is its struct in go/types, each nil when it
-// is not known.
-func parseStruct(typ, byFieldName *types.Object, goStruct *gotypes.Struct) *parsedStruct {
+// byFieldName is typ keyed by Go field name, goStruct is its struct in go/types and goPkg the package
+// of that, each nil when it is not known.
+func parseStruct(typ, byFieldName *types.Object, goStruct *gotypes.Struct, goPkg *gotypes.Package) *parsedStruct {
 	ps := &parsedStruct{
 		pkgName:     typ.PkgName,
 		fileName:    strings.TrimSuffix(filepath.Base(typ.Position.Filename), goFileExtension),
@@ -79,6 +83,7 @@ func parseStruct(typ, byFieldName *types.Object, goStruct *gotypes.Struct) *pars
 		typ:         typ,
 		byFieldName: byFieldName,
 		goStruct:    goStruct,
+		goPkg:       goPkg,
 	}
 
 	return ps

@@ -2,9 +2,11 @@ package generator
 
 import (
 	"fmt"
+	gotypes "go/types"
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/fatih/structtag"
@@ -196,31 +198,39 @@ func (g *modelBuilder) hasMetaFields() (bool, error) {
 	expectedFields := map[string]struct {
 		Type string
 	}{
-		"CreatedAt": {
+		metaCreatedAt: {
 			Type: timeType,
 		},
 		"CreatedBy": {
 			Type: stringType,
 		},
-		"UpdatedAt": {
+		metaUpdatedAt: {
 			Type: timeType,
 		},
 		"UpdatedBy": {
 			Type: stringType,
 		},
-		"DeletedAt": {
+		metaDeletedAt: {
 			Type: "*" + timeType,
 		},
 		"DeletedBy": {
 			Type: stringType,
 		},
-		"Version": {
+		metaVersion: {
 			Type: intType,
 		},
 	}
 
+	// The fields are checked by name, so that an error names the same field every time.
+	keys := make([]string, 0, len(g.parsed.topLevel))
+	for k := range g.parsed.topLevel {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+
 	deleted := false
-	for _, v := range g.parsed.topLevel {
+	for _, k := range keys {
+		v := g.parsed.topLevel[k]
 		matched, ok := expectedFields[v.RawName]
 
 		if !ok {
@@ -233,6 +243,10 @@ func (g *modelBuilder) hasMetaFields() (bool, error) {
 			log.Printf("%s in meta fields should be %s, but got %s", v.RawName, expectedType, matched.Type)
 
 			continue
+		}
+
+		if err := g.checkMetaFieldType(v.RawName, matched.Type); err != nil {
+			return false, err
 		}
 
 		delete(expectedFields, v.RawName)
@@ -248,6 +262,120 @@ func (g *modelBuilder) hasMetaFields() (bool, error) {
 	}
 
 	return false, nil
+}
+
+// The names of the meta fields that the generated code uses on the model.
+const (
+	metaCreatedAt = "CreatedAt"
+	metaUpdatedAt = "UpdatedAt"
+	metaDeletedAt = "DeletedAt"
+	metaVersion   = "Version"
+)
+
+// metaFieldsOnModel are the meta fields that the generated code reads or assigns on the model. It
+// uses the others only in the params.
+var metaFieldsOnModel = map[string]bool{
+	metaCreatedAt: true,
+	metaUpdatedAt: true,
+	metaDeletedAt: true,
+	metaVersion:   true,
+}
+
+// checkMetaFieldType returns an error when a value of the type want, time.Time or *time.Time, cannot
+// be assigned to the field name of the struct, as the generated code does. The parser reads a defined
+// type of time.Time, or of a pointer to it, as a time, as it does not tell it from time.Time or an
+// alias of it, but the generated code does not compile with it. A field of a type that the value is
+// assignable to, such as any, is accepted, also when it hides a promoted field that the parser sees.
+// For a meta field in metaFieldsOnModel, the name must select a field of a pointer to the struct, as
+// in the generated code. It checks nothing when the struct is not known in go/types.
+func (g *modelBuilder) checkMetaFieldType(name, want string) error {
+	if g.parsed.goStruct == nil || !metaFieldsOnModel[name] {
+		return nil
+	}
+
+	// The generated code assigns to the field through a pointer to the model, so the name must
+	// select a field there: not one that two embedded structs at the same depth declare, nor a
+	// method of the model.
+	var model gotypes.Type = g.parsed.goStruct
+	if g.parsed.goNamed != nil {
+		model = gotypes.NewPointer(g.parsed.goNamed)
+	}
+	obj, _, _ := gotypes.LookupFieldOrMethod(model, true, g.parsed.goPkg, name)
+	field, ok := obj.(*gotypes.Var)
+	if !ok {
+		return xerrors.Errorf("meta field %s is not a field that the generated code can assign to: two embedded structs declare it at the same depth, or it is a method", name)
+	}
+
+	if !strings.HasSuffix(want, "time.Time") {
+		return nil
+	}
+
+	// The time package may not be reachable, or may not have its declarations loaded.
+	var timeType gotypes.Type
+	if timePkg := findPackage(g.parsed.goPkg, "time", map[*gotypes.Package]bool{}); timePkg != nil {
+		if timeName := timePkg.Scope().Lookup("Time"); timeName != nil {
+			timeType = timeName.Type()
+		}
+	}
+
+	if metaTimeAssignable(want, field.Type(), timeType) {
+		return nil
+	}
+
+	return xerrors.Errorf("meta field %s must be %s, but its type is %s",
+		name, want, gotypes.TypeString(field.Type(), func(p *gotypes.Package) string { return p.Name() }))
+}
+
+// metaTimeAssignable tells whether a meta field of the type field accepts the time want, time.Time
+// or *time.Time. With timeType, the type of time.Time, it is whether a value of it can be assigned.
+// Without it, which is nil when the declaration is not loaded, it is whether the type is time.Time
+// or an alias of it, a pointer to that for *time.Time, or an interface, which may accept a time.Time.
+func metaTimeAssignable(want string, field, timeType gotypes.Type) bool {
+	if timeType != nil {
+		value := timeType
+		if strings.HasPrefix(want, "*") {
+			value = gotypes.NewPointer(value)
+		}
+
+		return gotypes.AssignableTo(value, field)
+	}
+
+	t := gotypes.Unalias(field)
+	if _, ok := t.Underlying().(*gotypes.Interface); ok {
+		return true
+	}
+
+	if strings.HasPrefix(want, "*") {
+		p, ok := t.Underlying().(*gotypes.Pointer)
+		if !ok {
+			return false
+		}
+		t = gotypes.Unalias(p.Elem())
+	}
+
+	n, ok := t.(*gotypes.Named)
+
+	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "time" && n.Obj().Name() == "Time"
+}
+
+// findPackage returns the package with the path, among pkg and the packages that it imports, directly
+// or not, or nil when there is none.
+func findPackage(pkg *gotypes.Package, path string, seen map[*gotypes.Package]bool) *gotypes.Package {
+	if pkg == nil || seen[pkg] {
+		return nil
+	}
+	seen[pkg] = true
+
+	if pkg.Path() == path {
+		return pkg
+	}
+	for _, imp := range pkg.Imports() {
+		if found := findPackage(imp, path, seen); found != nil {
+			return found
+		}
+	}
+
+	return nil
 }
 
 func (g *modelBuilder) parseIndexesField(tags *structtag.Tags) error {
