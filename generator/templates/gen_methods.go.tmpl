@@ -128,7 +128,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteFunc" . }} {
 	}
 {{- end }}
 	afters := repo.afterMiddlewares()
-	_, applied, err := repo.deleteSubject(ctx, subject, opts...)
+	applied, err := repo.deleteSubject(ctx, subject, opts...)
 	if err != nil {
 		return err
 	}
@@ -140,36 +140,36 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteFunc" . }} {
 	return nil
 }
 
-// deleteSubjectBy is Delete for DeleteBy: the after middleware of DeleteBy get the key of the document deleted.
-func (repo *{{ .RepositoryStructName }}) deleteSubjectBy(ctx context.Context, afters []{{ $afterMiddlewareName }}, subject *{{ .StructNameRef }}, opts ...DeleteOption) error {
-	key, applied, err := repo.deleteSubject(ctx, subject, opts...)
+// deleteSubjectBy is Delete for DeleteBy: AfterDelete gets the options that were applied, and AfterDeleteBy gets the
+// key and the options that the caller of DeleteBy gave.
+func (repo *{{ .RepositoryStructName }}) deleteSubjectBy(ctx context.Context, afters []{{ $afterMiddlewareName }}, subject *{{ .StructNameRef }}, key {{ .KeyFieldType }}, requested []DeleteOption, opts ...DeleteOption) error {
+	applied, err := repo.deleteSubject(ctx, subject, opts...)
 	if err != nil {
 		return err
 	}
 
-	return repo.afterDeleteAndBy(ctx, afters, subject, key, applied...)
+	return repo.afterDeleteAndBy(ctx, afters, subject, applied, key, requested)
 }
 
-// afterDeleteAndBy calls the after middleware of a delete by key. The key is read before the call: AfterDelete can
-// change the subject.
-func (repo *{{ .RepositoryStructName }}) afterDeleteAndBy(ctx context.Context, afters []{{ $afterMiddlewareName }}, subject *{{ .StructNameRef }}, key {{ .KeyFieldType }}, opts ...DeleteOption) error {
-	if err := repo.afterDelete(ctx, afters, subject, opts...); err != nil {
+// afterDeleteAndBy calls the after middleware of a delete by key.
+func (repo *{{ .RepositoryStructName }}) afterDeleteAndBy(ctx context.Context, afters []{{ $afterMiddlewareName }}, subject *{{ .StructNameRef }}, applied []DeleteOption, key {{ .KeyFieldType }}, requested []DeleteOption) error {
+	if err := repo.afterDelete(ctx, afters, subject, applied...); err != nil {
 		return xerrors.Errorf("after delete error: %w", err)
 	}
 
-	if err := repo.afterDeleteOneBy{{ .KeyFieldName }}(ctx, afters, key, opts...); err != nil {
+	if err := repo.afterDeleteOneBy{{ .KeyFieldName }}(ctx, afters, key, requested...); err != nil {
 		return xerrors.Errorf("after delete by key error: %w", err)
 	}
 
 	return nil
 }
 
-// deleteSubject runs the before middleware and deletes the document of the key that the subject has then. It
-// returns that key, and a copy of the options as they were when the mode was decided: the before middleware can keep
-// opts, and the after middleware would see what they change later.
-func (repo *{{ .RepositoryStructName }}) deleteSubject(ctx context.Context, subject *{{ .StructNameRef }}, opts ...DeleteOption) ({{ .KeyFieldType }}, []DeleteOption, error) {
+// deleteSubject runs the before middleware and deletes the document of the key that the subject has then. It returns
+// a copy of the options as they were when the mode was decided, with the mode that was done: the before middleware can
+// keep opts, and the after middleware would see what they change later.
+func (repo *{{ .RepositoryStructName }}) deleteSubject(ctx context.Context, subject *{{ .StructNameRef }}, opts ...DeleteOption) ([]DeleteOption, error) {
 	if err := repo.beforeDelete(ctx, subject, opts...); err != nil {
-		return "", nil, xerrors.Errorf("before delete error: %w", err)
+		return nil, xerrors.Errorf("before delete error: %w", err)
 	}
 	applied := append([]DeleteOption(nil), opts...)
 {{- if .MetaFieldsEnabled }}
@@ -178,18 +178,21 @@ func (repo *{{ .RepositoryStructName }}) deleteSubject(ctx context.Context, subj
 		t := time.Now()
 		subject.DeletedAt = &t
 		if err := repo.update(ctx, subject); err != nil {
-			return "", nil, xerrors.Errorf("error in update method: %w", err)
+			return nil, xerrors.Errorf("error in update method: %w", err)
 		}
-		return subject.{{ .KeyFieldName }}, applied, nil
+		return applied, nil
 	}
 {{- end }}
 
-	key := subject.{{ .KeyFieldName }}
-	if err := repo.deleteBy{{ .KeyFieldName }}(ctx, key); err != nil {
-		return "", nil, err
+	// The document is deleted physically, whatever the mode of the options is.
+	if len(applied) > 0 {
+		applied[0].Mode = DeleteModeHard
+	}
+	if err := repo.deleteBy{{ .KeyFieldName }}(ctx, subject.{{ .KeyFieldName }}); err != nil {
+		return nil, err
 	}
 
-	return key, applied, nil
+	return applied, nil
 }
 
 // DeleteBy{{ .KeyFieldName }} - delete `{{ .StructName }}` by `{{ .StructName }}.{{ .KeyFieldName }}`
@@ -206,6 +209,9 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteByFunc" . }} {
 
 // deleteWithAfters is DeleteBy{{ .KeyFieldName }} with the after middleware that the caller took when it started.
 func (repo *{{ .RepositoryStructName }}) deleteWithAfters(ctx context.Context, afters []{{ $afterMiddlewareName }}, key {{ .KeyFieldType }}, opts ...DeleteOption) error {
+	// AfterDeleteBy gets the key and the options that the caller gave, which the before middleware cannot change.
+	requested := append([]DeleteOption(nil), opts...)
+
 	subject, err := repo.Get(ctx, key)
 	if err != nil {
 		return xerrors.Errorf("error in Get method: %w", err)
@@ -224,12 +230,11 @@ func (repo *{{ .RepositoryStructName }}) deleteWithAfters(ctx context.Context, a
 		if err := repo.update(ctx, subject); err != nil {
 			return xerrors.Errorf("error in update method: %w", err)
 		}
-		// The key of the subject is the document deleted.
-		return repo.afterDeleteAndBy(ctx, afters, subject, subject.{{ .KeyFieldName }}, applied...)
+		return repo.afterDeleteAndBy(ctx, afters, subject, applied, key, requested)
 	}
 {{ end }}
 	// The before middleware runs again here, as it did when this called Delete.
-	return repo.deleteSubjectBy(ctx, afters, subject, opts...)
+	return repo.deleteSubjectBy(ctx, afters, subject, key, requested, opts...)
 }
 
 // GetMulti - get `{{ .StructName }}` in bulk by array of `{{ .StructName }}.{{ .KeyFieldName }}`
@@ -449,9 +454,17 @@ func (repo *{{ .RepositoryStructName }}) deleteMulti(ctx context.Context, afters
 			subject.DeletedAt = &t
 			batch.Set(ref, subject)
 		} else {
+			// The document is deleted physically, whatever the mode of the options is.
+			if len(applied) > 0 {
+				applied[0].Mode = DeleteModeHard
+			}
 			batch.Delete(ref)
 		}
 {{- else }}
+		// The document is deleted physically, whatever the mode of the options is.
+		if len(applied) > 0 {
+			applied[0].Mode = DeleteModeHard
+		}
 		batch.Delete(ref)
 {{- end }}
 		if hasAfter {

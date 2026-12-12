@@ -23,6 +23,7 @@ type (
 	key           struct{}
 	keys          struct{}
 	old           struct{}
+	requested     struct{}
 	olds          struct{}
 	snapShot      struct{}
 	written       struct{}

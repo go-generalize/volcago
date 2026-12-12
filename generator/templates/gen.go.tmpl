@@ -109,8 +109,10 @@ type {{ $middlewareName }} interface {
 //     batches that were already committed are not passed to the middleware.
 //   - AfterDelete is called for each deleted subject, also by DeleteBy{{ .KeyFieldName }} and DeleteMultiBy{{ PluralForm .KeyFieldName }}.
 //     Those two then call AfterDeleteBy{{ .KeyFieldName }} once with the keys and the options that the caller gave,
-//     not what a before middleware left in the options for each key. The mode that was used for each document is the
-//     one that its AfterDelete gets.
+//     not what a before middleware left in the options for each key, and not the key a before middleware gave to the
+//     subject. The key and the mode that were used for each document are the ones that its AfterDelete gets: the mode
+//     is the one that was done, so a model without the meta fields, which always deletes physically, gets
+//     DeleteModeHard even when the options say DeleteModeSoft.
 //   - The old of AfterUpdate is the document that Update and UpdateMulti read with the key given to them, before the
 //     before middleware ran. When a before middleware changes the key of the subject, old is still the document of the
 //     original key, not the one written. It is read outside a transaction before the write, so it can be stale when the

@@ -84,8 +84,10 @@ type LockRepositoryMiddleware interface {
 //     batches that were already committed are not passed to the middleware.
 //   - AfterDelete is called for each deleted subject, also by DeleteByID and DeleteMultiByIDs.
 //     Those two then call AfterDeleteByID once with the keys and the options that the caller gave,
-//     not what a before middleware left in the options for each key. The mode that was used for each document is the
-//     one that its AfterDelete gets.
+//     not what a before middleware left in the options for each key, and not the key a before middleware gave to the
+//     subject. The key and the mode that were used for each document are the ones that its AfterDelete gets: the mode
+//     is the one that was done, so a model without the meta fields, which always deletes physically, gets
+//     DeleteModeHard even when the options say DeleteModeSoft.
 //   - The old of AfterUpdate is the document that Update and UpdateMulti read with the key given to them, before the
 //     before middleware ran. When a before middleware changes the key of the subject, old is still the document of the
 //     original key, not the one written. It is read outside a transaction before the write, so it can be stale when the
@@ -434,7 +436,7 @@ func (repo *lockRepository) StrictUpdate(ctx context.Context, id string, param *
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *lockRepository) Delete(ctx context.Context, subject *Lock, opts ...DeleteOption) (err error) {
 	afters := repo.afterMiddlewares()
-	_, applied, err := repo.deleteSubject(ctx, subject, opts...)
+	applied, err := repo.deleteSubject(ctx, subject, opts...)
 	if err != nil {
 		return err
 	}
@@ -446,36 +448,36 @@ func (repo *lockRepository) Delete(ctx context.Context, subject *Lock, opts ...D
 	return nil
 }
 
-// deleteSubjectBy is Delete for DeleteBy: the after middleware of DeleteBy get the key of the document deleted.
-func (repo *lockRepository) deleteSubjectBy(ctx context.Context, afters []LockRepositoryAfterMiddleware, subject *Lock, opts ...DeleteOption) error {
-	key, applied, err := repo.deleteSubject(ctx, subject, opts...)
+// deleteSubjectBy is Delete for DeleteBy: AfterDelete gets the options that were applied, and AfterDeleteBy gets the
+// key and the options that the caller of DeleteBy gave.
+func (repo *lockRepository) deleteSubjectBy(ctx context.Context, afters []LockRepositoryAfterMiddleware, subject *Lock, key string, requested []DeleteOption, opts ...DeleteOption) error {
+	applied, err := repo.deleteSubject(ctx, subject, opts...)
 	if err != nil {
 		return err
 	}
 
-	return repo.afterDeleteAndBy(ctx, afters, subject, key, applied...)
+	return repo.afterDeleteAndBy(ctx, afters, subject, applied, key, requested)
 }
 
-// afterDeleteAndBy calls the after middleware of a delete by key. The key is read before the call: AfterDelete can
-// change the subject.
-func (repo *lockRepository) afterDeleteAndBy(ctx context.Context, afters []LockRepositoryAfterMiddleware, subject *Lock, key string, opts ...DeleteOption) error {
-	if err := repo.afterDelete(ctx, afters, subject, opts...); err != nil {
+// afterDeleteAndBy calls the after middleware of a delete by key.
+func (repo *lockRepository) afterDeleteAndBy(ctx context.Context, afters []LockRepositoryAfterMiddleware, subject *Lock, applied []DeleteOption, key string, requested []DeleteOption) error {
+	if err := repo.afterDelete(ctx, afters, subject, applied...); err != nil {
 		return xerrors.Errorf("after delete error: %w", err)
 	}
 
-	if err := repo.afterDeleteOneByID(ctx, afters, key, opts...); err != nil {
+	if err := repo.afterDeleteOneByID(ctx, afters, key, requested...); err != nil {
 		return xerrors.Errorf("after delete by key error: %w", err)
 	}
 
 	return nil
 }
 
-// deleteSubject runs the before middleware and deletes the document of the key that the subject has then. It
-// returns that key, and a copy of the options as they were when the mode was decided: the before middleware can keep
-// opts, and the after middleware would see what they change later.
-func (repo *lockRepository) deleteSubject(ctx context.Context, subject *Lock, opts ...DeleteOption) (string, []DeleteOption, error) {
+// deleteSubject runs the before middleware and deletes the document of the key that the subject has then. It returns
+// a copy of the options as they were when the mode was decided, with the mode that was done: the before middleware can
+// keep opts, and the after middleware would see what they change later.
+func (repo *lockRepository) deleteSubject(ctx context.Context, subject *Lock, opts ...DeleteOption) ([]DeleteOption, error) {
 	if err := repo.beforeDelete(ctx, subject, opts...); err != nil {
-		return "", nil, xerrors.Errorf("before delete error: %w", err)
+		return nil, xerrors.Errorf("before delete error: %w", err)
 	}
 	applied := append([]DeleteOption(nil), opts...)
 
@@ -483,17 +485,20 @@ func (repo *lockRepository) deleteSubject(ctx context.Context, subject *Lock, op
 		t := time.Now()
 		subject.DeletedAt = &t
 		if err := repo.update(ctx, subject); err != nil {
-			return "", nil, xerrors.Errorf("error in update method: %w", err)
+			return nil, xerrors.Errorf("error in update method: %w", err)
 		}
-		return subject.ID, applied, nil
+		return applied, nil
 	}
 
-	key := subject.ID
-	if err := repo.deleteByID(ctx, key); err != nil {
-		return "", nil, err
+	// The document is deleted physically, whatever the mode of the options is.
+	if len(applied) > 0 {
+		applied[0].Mode = DeleteModeHard
+	}
+	if err := repo.deleteByID(ctx, subject.ID); err != nil {
+		return nil, err
 	}
 
-	return key, applied, nil
+	return applied, nil
 }
 
 // DeleteByID - delete `Lock` by `Lock.ID`
@@ -505,6 +510,9 @@ func (repo *lockRepository) DeleteByID(ctx context.Context, id string, opts ...D
 
 // deleteWithAfters is DeleteByID with the after middleware that the caller took when it started.
 func (repo *lockRepository) deleteWithAfters(ctx context.Context, afters []LockRepositoryAfterMiddleware, key string, opts ...DeleteOption) error {
+	// AfterDeleteBy gets the key and the options that the caller gave, which the before middleware cannot change.
+	requested := append([]DeleteOption(nil), opts...)
+
 	subject, err := repo.Get(ctx, key)
 	if err != nil {
 		return xerrors.Errorf("error in Get method: %w", err)
@@ -523,12 +531,11 @@ func (repo *lockRepository) deleteWithAfters(ctx context.Context, afters []LockR
 		if err := repo.update(ctx, subject); err != nil {
 			return xerrors.Errorf("error in update method: %w", err)
 		}
-		// The key of the subject is the document deleted.
-		return repo.afterDeleteAndBy(ctx, afters, subject, subject.ID, applied...)
+		return repo.afterDeleteAndBy(ctx, afters, subject, applied, key, requested)
 	}
 
 	// The before middleware runs again here, as it did when this called Delete.
-	return repo.deleteSubjectBy(ctx, afters, subject, opts...)
+	return repo.deleteSubjectBy(ctx, afters, subject, key, requested, opts...)
 }
 
 // GetMulti - get `Lock` in bulk by array of `Lock.ID`
@@ -719,6 +726,10 @@ func (repo *lockRepository) deleteMulti(ctx context.Context, afters []LockReposi
 			subject.DeletedAt = &t
 			batch.Set(ref, subject)
 		} else {
+			// The document is deleted physically, whatever the mode of the options is.
+			if len(applied) > 0 {
+				applied[0].Mode = DeleteModeHard
+			}
 			batch.Delete(ref)
 		}
 		if hasAfter {

@@ -80,8 +80,10 @@ type RestoredPrivateCycleRepositoryMiddleware interface {
 //     batches that were already committed are not passed to the middleware.
 //   - AfterDelete is called for each deleted subject, also by DeleteByID and DeleteMultiByIDs.
 //     Those two then call AfterDeleteByID once with the keys and the options that the caller gave,
-//     not what a before middleware left in the options for each key. The mode that was used for each document is the
-//     one that its AfterDelete gets.
+//     not what a before middleware left in the options for each key, and not the key a before middleware gave to the
+//     subject. The key and the mode that were used for each document are the ones that its AfterDelete gets: the mode
+//     is the one that was done, so a model without the meta fields, which always deletes physically, gets
+//     DeleteModeHard even when the options say DeleteModeSoft.
 //   - The old of AfterUpdate is the document that Update and UpdateMulti read with the key given to them, before the
 //     before middleware ran. When a before middleware changes the key of the subject, old is still the document of the
 //     original key, not the one written. It is read outside a transaction before the write, so it can be stale when the
@@ -383,7 +385,7 @@ func (repo *restoredPrivateCycleRepository) StrictUpdate(ctx context.Context, id
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *restoredPrivateCycleRepository) Delete(ctx context.Context, subject *RestoredPrivateCycle, opts ...DeleteOption) (err error) {
 	afters := repo.afterMiddlewares()
-	_, applied, err := repo.deleteSubject(ctx, subject, opts...)
+	applied, err := repo.deleteSubject(ctx, subject, opts...)
 	if err != nil {
 		return err
 	}
@@ -395,45 +397,48 @@ func (repo *restoredPrivateCycleRepository) Delete(ctx context.Context, subject 
 	return nil
 }
 
-// deleteSubjectBy is Delete for DeleteBy: the after middleware of DeleteBy get the key of the document deleted.
-func (repo *restoredPrivateCycleRepository) deleteSubjectBy(ctx context.Context, afters []RestoredPrivateCycleRepositoryAfterMiddleware, subject *RestoredPrivateCycle, opts ...DeleteOption) error {
-	key, applied, err := repo.deleteSubject(ctx, subject, opts...)
+// deleteSubjectBy is Delete for DeleteBy: AfterDelete gets the options that were applied, and AfterDeleteBy gets the
+// key and the options that the caller of DeleteBy gave.
+func (repo *restoredPrivateCycleRepository) deleteSubjectBy(ctx context.Context, afters []RestoredPrivateCycleRepositoryAfterMiddleware, subject *RestoredPrivateCycle, key string, requested []DeleteOption, opts ...DeleteOption) error {
+	applied, err := repo.deleteSubject(ctx, subject, opts...)
 	if err != nil {
 		return err
 	}
 
-	return repo.afterDeleteAndBy(ctx, afters, subject, key, applied...)
+	return repo.afterDeleteAndBy(ctx, afters, subject, applied, key, requested)
 }
 
-// afterDeleteAndBy calls the after middleware of a delete by key. The key is read before the call: AfterDelete can
-// change the subject.
-func (repo *restoredPrivateCycleRepository) afterDeleteAndBy(ctx context.Context, afters []RestoredPrivateCycleRepositoryAfterMiddleware, subject *RestoredPrivateCycle, key string, opts ...DeleteOption) error {
-	if err := repo.afterDelete(ctx, afters, subject, opts...); err != nil {
+// afterDeleteAndBy calls the after middleware of a delete by key.
+func (repo *restoredPrivateCycleRepository) afterDeleteAndBy(ctx context.Context, afters []RestoredPrivateCycleRepositoryAfterMiddleware, subject *RestoredPrivateCycle, applied []DeleteOption, key string, requested []DeleteOption) error {
+	if err := repo.afterDelete(ctx, afters, subject, applied...); err != nil {
 		return xerrors.Errorf("after delete error: %w", err)
 	}
 
-	if err := repo.afterDeleteOneByID(ctx, afters, key, opts...); err != nil {
+	if err := repo.afterDeleteOneByID(ctx, afters, key, requested...); err != nil {
 		return xerrors.Errorf("after delete by key error: %w", err)
 	}
 
 	return nil
 }
 
-// deleteSubject runs the before middleware and deletes the document of the key that the subject has then. It
-// returns that key, and a copy of the options as they were when the mode was decided: the before middleware can keep
-// opts, and the after middleware would see what they change later.
-func (repo *restoredPrivateCycleRepository) deleteSubject(ctx context.Context, subject *RestoredPrivateCycle, opts ...DeleteOption) (string, []DeleteOption, error) {
+// deleteSubject runs the before middleware and deletes the document of the key that the subject has then. It returns
+// a copy of the options as they were when the mode was decided, with the mode that was done: the before middleware can
+// keep opts, and the after middleware would see what they change later.
+func (repo *restoredPrivateCycleRepository) deleteSubject(ctx context.Context, subject *RestoredPrivateCycle, opts ...DeleteOption) ([]DeleteOption, error) {
 	if err := repo.beforeDelete(ctx, subject, opts...); err != nil {
-		return "", nil, xerrors.Errorf("before delete error: %w", err)
+		return nil, xerrors.Errorf("before delete error: %w", err)
 	}
 	applied := append([]DeleteOption(nil), opts...)
 
-	key := subject.ID
-	if err := repo.deleteByID(ctx, key); err != nil {
-		return "", nil, err
+	// The document is deleted physically, whatever the mode of the options is.
+	if len(applied) > 0 {
+		applied[0].Mode = DeleteModeHard
+	}
+	if err := repo.deleteByID(ctx, subject.ID); err != nil {
+		return nil, err
 	}
 
-	return key, applied, nil
+	return applied, nil
 }
 
 // DeleteByID - delete `RestoredPrivateCycle` by `RestoredPrivateCycle.ID`
@@ -445,6 +450,9 @@ func (repo *restoredPrivateCycleRepository) DeleteByID(ctx context.Context, id s
 
 // deleteWithAfters is DeleteByID with the after middleware that the caller took when it started.
 func (repo *restoredPrivateCycleRepository) deleteWithAfters(ctx context.Context, afters []RestoredPrivateCycleRepositoryAfterMiddleware, key string, opts ...DeleteOption) error {
+	// AfterDeleteBy gets the key and the options that the caller gave, which the before middleware cannot change.
+	requested := append([]DeleteOption(nil), opts...)
+
 	subject, err := repo.Get(ctx, key)
 	if err != nil {
 		return xerrors.Errorf("error in Get method: %w", err)
@@ -455,7 +463,7 @@ func (repo *restoredPrivateCycleRepository) deleteWithAfters(ctx context.Context
 	}
 
 	// The before middleware runs again here, as it did when this called Delete.
-	return repo.deleteSubjectBy(ctx, afters, subject, opts...)
+	return repo.deleteSubjectBy(ctx, afters, subject, key, requested, opts...)
 }
 
 // GetMulti - get `RestoredPrivateCycle` in bulk by array of `RestoredPrivateCycle.ID`
@@ -641,6 +649,10 @@ func (repo *restoredPrivateCycleRepository) deleteMulti(ctx context.Context, aft
 		// The before middleware can change opts for each subject. The options are copied as soon as it is done: the mode
 		// is decided from the copy, and the after middleware get the copy of the subject.
 		applied := append([]DeleteOption(nil), opts...)
+		// The document is deleted physically, whatever the mode of the options is.
+		if len(applied) > 0 {
+			applied[0].Mode = DeleteModeHard
+		}
 		batch.Delete(ref)
 		if hasAfter {
 			afterSubjects = append(afterSubjects, subject)
