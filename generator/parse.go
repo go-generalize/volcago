@@ -440,14 +440,16 @@ func nestedObject(t types.Type) *types.Object {
 // the names of the fields that hold the nested structs around the field.
 //
 // A restored field is left out when another field, restored or not, has its Go path, or one above or
-// below it, and when it is in a struct at a Go path that another struct has: two nested structs of
-// different types with the same path share their fields in the generated params, which declare the
-// path again when a field of another path comes between them.
+// below it, when it is in a struct at a Go path that another struct has, and when it comes between
+// two fields of a struct that it is not in: two nested structs of different types with the same
+// path share their fields in the generated params, which declare the path again when a field of
+// another path comes between them.
 func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
 	// The first walk only collects the paths. It goes on past the fields that visit would stop at, up
 	// to one that cannot be walked, which the second walk then stops before or panics at as well.
 	kept := map[string]bool{}
 	restored := map[string]int{}
+	var order []parsedEntry
 	ps.walks = map[string]int{}
 	func() {
 		defer func() { _ = recover() }()
@@ -460,9 +462,26 @@ func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
 			} else {
 				kept[e.rawKey] = true
 			}
+			order = append(order, e)
 			return nil
 		})
 	}()
+
+	// first and last hold the positions in order of the first and the last kept field below each
+	// path, between which a restored field of another path would split the fields of the path.
+	first := map[string]int{}
+	last := map[string]int{}
+	for i, e := range order {
+		if e.restored {
+			continue
+		}
+		for _, p := range parentPaths(e.rawKey) {
+			if _, ok := first[p]; !ok {
+				first[p] = i
+			}
+			last[p] = i
+		}
+	}
 
 	// above holds the paths of the nested structs around the fields.
 	above := map[string]bool{}
@@ -483,6 +502,16 @@ func (ps *parsedStruct) parseFields(visit func(parsedEntry) error) error {
 		for _, p := range parentPaths(k) {
 			if kept[p] || restored[p] > 0 || ps.walks[p] > 1 {
 				ps.leftOut[k] = true
+			}
+		}
+	}
+	for i, e := range order {
+		if !e.restored {
+			continue
+		}
+		for p, f := range first {
+			if f < i && i < last[p] && !strings.HasPrefix(e.rawKey, p+".") {
+				ps.leftOut[e.rawKey] = true
 			}
 		}
 	}
