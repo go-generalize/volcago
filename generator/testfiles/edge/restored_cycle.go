@@ -1,5 +1,6 @@
 package edge
 
+//api-compat:since v1.15.0
 //go:generate volcago -json-colliding-fields RestoredCycle
 
 // RestoredCycle embeds RestoredCycleWrap, which refers back to it. R, which shares its JSON name

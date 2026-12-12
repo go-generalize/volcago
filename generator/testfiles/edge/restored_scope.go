@@ -1,5 +1,6 @@
 package edge
 
+//api-compat:since v1.15.0
 //go:generate volcago -json-colliding-fields RestoredScope
 
 // RestoredScope has Secret, which is promoted from an ignored struct and is not restored, and A_B,

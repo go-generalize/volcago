@@ -1,5 +1,6 @@
 package edge
 
+//api-compat:since v1.15.0
 //go:generate volcago -json-colliding-fields RestoredEmbedCycle
 
 // RestoredEmbedCycle embeds RestoredEmbedCycleE, which refers back to it. The fields promoted to it

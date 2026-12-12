@@ -1,5 +1,6 @@
 package edge
 
+//api-compat:since v1.15.0
 //go:generate volcago -json-colliding-fields RestoredLabelsSpill
 
 // RestoredLabelsSpill has A1, which shares its JSON name with Acorn and is restored after the a

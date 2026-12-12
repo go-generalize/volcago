@@ -1,5 +1,6 @@
 package edge
 
+//api-compat:since v1.15.0
 //go:generate volcago -json-colliding-fields RestoredSplit
 
 // RestoredSplit has two Details of different types, promoted from two embedded structs, whose fields

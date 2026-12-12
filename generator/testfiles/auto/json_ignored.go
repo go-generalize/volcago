@@ -1,5 +1,6 @@
 package model
 
+//api-compat:since v1.15.0
 //go:generate volcago -json-colliding-fields JSONIgnored
 
 // JSONIgnored has two fields tagged json:"-", which share the JSON name "-".

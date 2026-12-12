@@ -1,5 +1,6 @@
 package edge
 
+//api-compat:since v1.15.0
 //go:generate volcago -json-colliding-fields RestoredOrder
 
 // RestoredOrder embeds RestoredOrderBox twice. R, which shares its JSON name with S, is restored

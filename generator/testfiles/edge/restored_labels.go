@@ -1,5 +1,6 @@
 package edge
 
+//api-compat:since v1.15.0
 //go:generate volcago -json-colliding-fields RestoredLabels
 
 // RestoredLabels has A, which shares its JSON name with A12B and is restored. Labeled after the
