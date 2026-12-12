@@ -264,10 +264,13 @@ func (g *modelBuilder) hasMetaFields() (bool, error) {
 	return false, nil
 }
 
-// checkMetaFieldType returns an error when the field name of the struct, whose type want is time.Time
-// or *time.Time, is of a defined type of it. It checks no other type. The parser reads such a type as a
-// time, as it does not tell it from time.Time or an alias of it, but a time.Time cannot be assigned
-// to it in the generated code. It checks nothing when the struct is not known in go/types.
+// checkMetaFieldType returns an error when a value of the type want, time.Time or *time.Time, cannot
+// be assigned to the field name of the struct, as the generated code does. The parser reads a defined
+// type of time.Time, or of a pointer to it, as a time, as it does not tell it from time.Time or an
+// alias of it, but the generated code does not compile with it. A field of a type that the value is
+// assignable to, such as any, is accepted, also when it hides a promoted field that the parser sees.
+// It checks nothing for a type other than time, or when the struct or the time package is not known
+// in go/types.
 func (g *modelBuilder) checkMetaFieldType(name, want string) error {
 	if g.parsed.goStruct == nil || !strings.HasSuffix(want, "time.Time") {
 		return nil
@@ -279,21 +282,46 @@ func (g *modelBuilder) checkMetaFieldType(name, want string) error {
 		return nil
 	}
 
-	t := gotypes.Unalias(field.Type())
-	if strings.HasPrefix(want, "*") {
-		p, ok := t.(*gotypes.Pointer)
-		if !ok {
-			return nil
-		}
-		t = gotypes.Unalias(p.Elem())
+	timePkg := findPackage(g.parsed.goPkg, "time", map[*gotypes.Package]bool{})
+	if timePkg == nil {
+		return nil
+	}
+	timeName := timePkg.Scope().Lookup("Time")
+	if timeName == nil {
+		return nil
 	}
 
-	if n, ok := t.(*gotypes.Named); ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "time" && n.Obj().Name() == "Time" {
+	value := timeName.Type()
+	if strings.HasPrefix(want, "*") {
+		value = gotypes.NewPointer(value)
+	}
+
+	if gotypes.AssignableTo(value, field.Type()) {
 		return nil
 	}
 
 	return xerrors.Errorf("meta field %s must be %s, but its type is %s",
 		name, want, gotypes.TypeString(field.Type(), func(p *gotypes.Package) string { return p.Name() }))
+}
+
+// findPackage returns the package with the path, among pkg and the packages that it imports, directly
+// or not, or nil when there is none.
+func findPackage(pkg *gotypes.Package, path string, seen map[*gotypes.Package]bool) *gotypes.Package {
+	if pkg == nil || seen[pkg] {
+		return nil
+	}
+	seen[pkg] = true
+
+	if pkg.Path() == path {
+		return pkg
+	}
+	for _, imp := range pkg.Imports() {
+		if found := findPackage(imp, path, seen); found != nil {
+			return found
+		}
+	}
+
+	return nil
 }
 
 func (g *modelBuilder) parseIndexesField(tags *structtag.Tags) error {

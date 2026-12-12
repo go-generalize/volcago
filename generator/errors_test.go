@@ -89,6 +89,14 @@ func TestErrors(t *testing.T) {
 			useTime: true,
 		},
 		{
+			// The parser reads a defined type of a pointer to time.Time as *time.Time.
+			name:    "meta field of a defined pointer type to a defined type of time.Time",
+			fields:  key + metaFields("time.Time", "DeletedTime"),
+			decls:   defTime + "\n\ntype DeletedTime *DefTime",
+			want:    "meta field DeletedAt must be *time.Time, but its type is model.DeletedTime",
+			useTime: true,
+		},
+		{
 			name:   "unique on a field that is not a string",
 			fields: key + "\n\tN int `firestore:\"n\" unique:\"\"`",
 			want:   uniqueErr,
@@ -183,6 +191,48 @@ func TestErrors(t *testing.T) {
 			opt.IncludeJSONCollidingFields = tt.colliding
 			_, err = gen.Render(structName, opt)
 			checkError(t, err, tt.want)
+		})
+	}
+}
+
+// TestMetaFieldsAccepted checks that the meta fields are accepted when a time.Time can be assigned
+// to them, as the generated code does.
+func TestMetaFieldsAccepted(t *testing.T) {
+	const meta = "\n\tCreatedAt time.Time\n\tCreatedBy string\n\tUpdatedAt time.Time\n\tUpdatedBy string" +
+		"\n\tDeletedAt *time.Time\n\tDeletedBy string\n\tVersion int"
+
+	tests := []struct {
+		name   string
+		fields string
+		decls  string
+	}{
+		{
+			// The field of the struct hides the timestamp that the embedded struct promotes, and a
+			// time.Time is assigned to it.
+			name:   "field of an interface type that hides a promoted field",
+			fields: "CreatedAt any\n\tMeta",
+			decls:  "type Meta struct {" + meta + "\n}",
+		},
+		{
+			name:   "defined pointer type to time.Time",
+			fields: "CreatedAt time.Time\n\tCreatedBy string\n\tUpdatedAt time.Time\n\tUpdatedBy string\n\tDeletedAt DeletedTime\n\tDeletedBy string\n\tVersion int",
+			decls:  "type DeletedTime *time.Time",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			src := "package model\n\nimport \"time\"\n\ntype Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n\t" +
+				tt.fields + "\n}\n\n" + tt.decls + "\n"
+
+			gen, err := NewGenerator(writeModule(t, src))
+			if err != nil {
+				t.Fatalf("NewGenerator failed: %+v", err)
+			}
+
+			if _, err := gen.prepare("Model", NewDefaultGenerateOption()); err != nil {
+				t.Errorf("prepare failed: %+v", err)
+			}
 		})
 	}
 }
