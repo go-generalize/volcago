@@ -2856,3 +2856,168 @@ func TestUpdateMultiOldOfBeforeUpdateHasNoKey(t *testing.T) {
 		t.Fatalf("want old without keys, got %q", m.oldIDs)
 	}
 }
+
+// redirectDeleteAccount is a middleware of Account whose BeforeDelete changes the key of the subject to target, and
+// whose after middleware record the keys they get.
+type redirectDeleteAccount struct {
+	target    string
+	deleted   []string
+	deletedBy [][]string
+}
+
+func (m *redirectDeleteAccount) BeforeInsert(context.Context, *model.Account) (bool, error) {
+	return true, nil
+}
+
+func (m *redirectDeleteAccount) BeforeUpdate(context.Context, *model.Account, *model.Account) (bool, error) {
+	return true, nil
+}
+
+func (m *redirectDeleteAccount) BeforeDelete(_ context.Context, subject *model.Account, _ ...model.DeleteOption) (bool, error) {
+	if m.target != "" {
+		subject.ID = m.target
+	}
+	return true, nil
+}
+
+func (m *redirectDeleteAccount) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *redirectDeleteAccount) AfterInsert(context.Context, *model.Account) error { return nil }
+
+func (m *redirectDeleteAccount) AfterUpdate(context.Context, *model.Account, *model.Account) error {
+	return nil
+}
+
+func (m *redirectDeleteAccount) AfterDelete(_ context.Context, subject *model.Account, _ ...model.DeleteOption) error {
+	m.deleted = append(m.deleted, subject.ID)
+	return nil
+}
+
+func (m *redirectDeleteAccount) AfterDeleteByID(_ context.Context, ids []string, _ ...model.DeleteOption) error {
+	m.deletedBy = append(m.deletedBy, ids)
+	return nil
+}
+
+func TestAfterDeleteByIDGetsTheKeyDeleted(t *testing.T) {
+	// A before middleware changes the key of the subject, so that another document is deleted. AfterDelete and
+	// AfterDeleteByID get the key of the document that was deleted.
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	plain := model.NewAccountRepository(client)
+	ids, err := plain.InsertMulti(ctx, []*model.Account{
+		{Email: "redirect 1 " + suffix}, {Email: "redirect 2 " + suffix}, {Email: "redirect 3 " + suffix},
+	})
+	if err != nil {
+		t.Fatalf("failed to insert: %+v", err)
+	}
+	t.Cleanup(func() {
+		for _, id := range ids {
+			_ = plain.DeleteByID(context.Background(), id)
+		}
+	})
+
+	t.Run("DeleteByID", func(t *testing.T) {
+		m := &redirectDeleteAccount{target: ids[1]}
+		repo := model.NewAccountRepository(client, m)
+
+		if err := repo.DeleteByID(ctx, ids[0]); err != nil {
+			t.Fatalf("failed to delete: %+v", err)
+		}
+		if _, err := plain.Get(ctx, ids[1]); !xerrors.Is(err, model.ErrNotFound) {
+			t.Fatalf("want the document of the changed key deleted: %+v", err)
+		}
+		if !reflect.DeepEqual(m.deleted, []string{ids[1]}) || !reflect.DeepEqual(m.deletedBy, [][]string{{ids[1]}}) {
+			t.Fatalf("want the deleted key %q, got %q and %q", ids[1], m.deleted, m.deletedBy)
+		}
+	})
+
+	t.Run("DeleteMultiByIDs", func(t *testing.T) {
+		// The multiple methods delete the documents of the keys they get, whatever the before middleware do.
+		m := &redirectDeleteAccount{target: "redirect-not-exist-" + suffix}
+		repo := model.NewAccountRepository(client, m)
+
+		if err := repo.DeleteMultiByIDs(ctx, []string{ids[0], ids[2]}); err != nil {
+			t.Fatalf("failed to delete: %+v", err)
+		}
+		for _, id := range []string{ids[0], ids[2]} {
+			if _, err := plain.Get(ctx, id); !xerrors.Is(err, model.ErrNotFound) {
+				t.Fatalf("want the data deleted: %+v", err)
+			}
+		}
+		if !reflect.DeepEqual(m.deleted, []string{ids[0], ids[2]}) || !reflect.DeepEqual(m.deletedBy, [][]string{{ids[0], ids[2]}}) {
+			t.Fatalf("want the deleted keys %q, got %q and %q", []string{ids[0], ids[2]}, m.deleted, m.deletedBy)
+		}
+	})
+}
+
+// redirectDeleteLock is a middleware of Lock whose BeforeDelete changes the key of the subject to target, and whose
+// after middleware record the keys they get.
+type redirectDeleteLock struct {
+	target    string
+	deleted   []string
+	deletedBy [][]string
+}
+
+func (m *redirectDeleteLock) BeforeInsert(context.Context, *model.Lock) (bool, error) {
+	return true, nil
+}
+
+func (m *redirectDeleteLock) BeforeUpdate(context.Context, *model.Lock, *model.Lock) (bool, error) {
+	return true, nil
+}
+
+func (m *redirectDeleteLock) BeforeDelete(_ context.Context, subject *model.Lock, _ ...model.DeleteOption) (bool, error) {
+	subject.ID = m.target
+	return true, nil
+}
+
+func (m *redirectDeleteLock) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *redirectDeleteLock) AfterInsert(context.Context, *model.Lock) error { return nil }
+
+func (m *redirectDeleteLock) AfterUpdate(context.Context, *model.Lock, *model.Lock) error {
+	return nil
+}
+
+func (m *redirectDeleteLock) AfterDelete(_ context.Context, subject *model.Lock, _ ...model.DeleteOption) error {
+	m.deleted = append(m.deleted, subject.ID)
+	return nil
+}
+
+func (m *redirectDeleteLock) AfterDeleteByID(_ context.Context, ids []string, _ ...model.DeleteOption) error {
+	m.deletedBy = append(m.deletedBy, ids)
+	return nil
+}
+
+func TestAfterDeleteByIDGetsTheKeyDeletedSoft(t *testing.T) {
+	// The same as TestAfterDeleteByIDGetsTheKeyDeleted, for a soft delete: the subject is written to the document of
+	// the changed key.
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	plain := model.NewLockRepository(client)
+	ids, err := plain.InsertMulti(ctx, []*model.Lock{{Text2: "redirect soft 1 " + suffix}, {Text2: "redirect soft 2 " + suffix}})
+	if err != nil {
+		t.Fatalf("failed to insert: %+v", err)
+	}
+
+	m := &redirectDeleteLock{target: ids[1]}
+	repo := model.NewLockRepository(client, m)
+	if err = repo.DeleteByID(ctx, ids[0], model.DeleteOption{Mode: model.DeleteModeSoft}); err != nil {
+		t.Fatalf("failed to delete: %+v", err)
+	}
+	if !reflect.DeepEqual(m.deleted, []string{ids[1]}) || !reflect.DeepEqual(m.deletedBy, [][]string{{ids[1]}}) {
+		t.Fatalf("want the deleted key %q, got %q and %q", ids[1], m.deleted, m.deletedBy)
+	}
+}
