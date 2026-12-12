@@ -65,6 +65,40 @@ type LockMeta2RepositoryMiddleware interface {
 	BeforeDeleteByID(ctx context.Context, ids []string, opts ...DeleteOption) (bool, error)
 }
 
+// LockMeta2RepositoryAfterMiddleware - after middleware of LockMeta2Repository
+//
+// A value passed to NewLockMeta2Repository as a LockMeta2RepositoryMiddleware that also implements this interface
+// is called after the write to Firestore succeeded. It is meant for work that follows the stored data, such as
+// sending it to a search engine.
+//
+//   - The methods are called by Insert, InsertMulti, Update, UpdateMulti, Delete, DeleteMulti, DeleteByID
+//     and DeleteMultiByIDs, in the order the middleware were passed. The first error stops the calls
+//     and is returned by the method. The write is not rolled back, so the data is already stored when an error is returned.
+//   - The *WithTx methods and StrictUpdate do not call them. A transaction may still be retried or fail at commit
+//     after the method returned, so the middleware cannot know that the data is stored.
+//     StrictUpdate has neither the old nor the new subject, and does not call BeforeUpdate either.
+//   - The multiple methods call them once all the batches of 500 documents are committed. When a batch fails, the
+//     batches that were already committed are not passed to the middleware.
+//   - AfterDelete is called for each deleted subject, also by DeleteByID and DeleteMultiByIDs.
+//     Those two then call AfterDeleteByID once with the keys.
+//   - The old of AfterUpdate is the document that Update and UpdateMulti read with the key given to them, before the
+//     before middleware ran. When a before middleware changes the key of the subject, old is still the document of the
+//     original key, not the one written. It is read outside a transaction before the write, so it can be stale when the
+//     document is written at the same time. It is decoded separately from the old of the before middleware, but a
+//     value such as a []byte can share its contents with that old, so a before middleware that changes those in
+//     place changes them here too.
+//   - The after middleware are called in the order they were passed, and they share the subject they get, as the before
+//     middleware do: a change that one makes is seen by the next. The options and the keys are copied for each call.
+//     In the multiple methods the options are the ones the before middleware left for each subject.
+//   - The subjects are passed as they are after the write, without a copy. When a before middleware changes memory that
+//     the subjects share, such as a slice, the after middleware are not guaranteed to see what was stored.
+type LockMeta2RepositoryAfterMiddleware interface {
+	AfterInsert(ctx context.Context, subject *LockMeta2) error
+	AfterUpdate(ctx context.Context, old, subject *LockMeta2) error
+	AfterDelete(ctx context.Context, subject *LockMeta2, opts ...DeleteOption) error
+	AfterDeleteByID(ctx context.Context, keys []string, opts ...DeleteOption) error
+}
+
 type lockMeta2Repository struct {
 	collectionName   string
 	firestoreClient  *firestore.Client
@@ -186,6 +220,86 @@ func (repo *lockMeta2Repository) beforeDelete(ctx context.Context, subject *Lock
 	return nil
 }
 
+// hasAfterMiddleware reports whether a middleware implements LockMeta2RepositoryAfterMiddleware.
+func (repo *lockMeta2Repository) hasAfterMiddleware() bool {
+	for _, m := range repo.middleware {
+		if _, ok := m.(LockMeta2RepositoryAfterMiddleware); ok {
+			return true
+		}
+	}
+
+	return false
+}
+
+// withKey returns subject with the key of the document that was written. The multiple methods choose the document
+// before the before middleware, which can change the key of the subject afterwards. A copy is returned in that
+// case, so that the subject of the caller is left as it is.
+func (repo *lockMeta2Repository) withKey(subject *LockMeta2, key string) *LockMeta2 {
+	if subject.ID == key {
+		return subject
+	}
+
+	c := *subject
+	c.ID = key
+
+	return &c
+}
+
+func (repo *lockMeta2Repository) afterInsert(ctx context.Context, subject *LockMeta2) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.(LockMeta2RepositoryAfterMiddleware); ok {
+			if err := am.AfterInsert(ctx, subject); err != nil {
+				return xerrors.Errorf("afterInsert.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
+func (repo *lockMeta2Repository) afterUpdate(ctx context.Context, old, subject *LockMeta2) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.(LockMeta2RepositoryAfterMiddleware); ok {
+			if err := am.AfterUpdate(ctx, old, subject); err != nil {
+				return xerrors.Errorf("afterUpdate.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
+func (repo *lockMeta2Repository) afterDelete(ctx context.Context, subject *LockMeta2, opts ...DeleteOption) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.(LockMeta2RepositoryAfterMiddleware); ok {
+			if err := am.AfterDelete(ctx, subject, append([]DeleteOption(nil), opts...)...); err != nil {
+				return xerrors.Errorf("afterDelete.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
+// afterDeleteOneByID is afterDeleteByID for a key. The caller does not need the name of the type, which a
+// parameter of the same name, such as a key named String, hides.
+func (repo *lockMeta2Repository) afterDeleteOneByID(ctx context.Context, key string, opts ...DeleteOption) error {
+	return repo.afterDeleteByID(ctx, []string{key}, opts...)
+}
+
+// afterDeleteByID gives each after middleware a copy of the keys, so that one cannot change what the next gets.
+func (repo *lockMeta2Repository) afterDeleteByID(ctx context.Context, keys []string, opts ...DeleteOption) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.(LockMeta2RepositoryAfterMiddleware); ok {
+			if err := am.AfterDeleteByID(ctx, append([]string(nil), keys...), append([]DeleteOption(nil), opts...)...); err != nil {
+				return xerrors.Errorf("afterDeleteByID.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
 // GetCollection - *firestore.CollectionRef getter
 func (repo *lockMeta2Repository) GetCollection() *firestore.CollectionRef {
 	return repo.firestoreClient.Collection(repo.collectionName)
@@ -260,19 +374,30 @@ func (repo *lockMeta2Repository) GetWithDoc(ctx context.Context, doc *firestore.
 }
 
 // Insert - insert of `LockMeta2`
+// When an after middleware returns an error, the error is returned with the id, and the data stays inserted.
 func (repo *lockMeta2Repository) Insert(ctx context.Context, subject *LockMeta2) (_ string, err error) {
 	if err := repo.beforeInsert(ctx, subject); err != nil {
 		return "", xerrors.Errorf("before insert error: %w", err)
 	}
 
-	return repo.insert(ctx, subject)
+	id, err := repo.insert(ctx, subject)
+	if err != nil {
+		return "", err
+	}
+
+	if err = repo.afterInsert(ctx, subject); err != nil {
+		return id, xerrors.Errorf("after insert error: %w", err)
+	}
+
+	return id, nil
 }
 
 // Update - update of `LockMeta2`
+// When an after middleware returns an error, the error is returned, and the data stays updated.
 func (repo *lockMeta2Repository) Update(ctx context.Context, subject *LockMeta2) (err error) {
 	doc := repo.GetDocRef(subject.ID)
 
-	old, err := repo.get(ctx, doc)
+	old, snapShot, err := repo.getWithSnapshot(ctx, doc)
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
 			return ErrNotFound
@@ -280,11 +405,29 @@ func (repo *lockMeta2Repository) Update(ctx context.Context, subject *LockMeta2)
 		return xerrors.Errorf("error in Get method: %w", err)
 	}
 
+	// The after middleware get their own old, read again from the snapshot, which the before middleware cannot change.
+	var afterOld *LockMeta2
+	if repo.hasAfterMiddleware() {
+		afterOld = new(LockMeta2)
+		if err = snapShot.DataTo(&afterOld); err != nil {
+			return xerrors.Errorf("error in DataTo method: %w", err)
+		}
+		afterOld.ID = snapShot.Ref.ID
+	}
+
 	if err := repo.beforeUpdate(ctx, old, subject); err != nil {
 		return xerrors.Errorf("before update error: %w", err)
 	}
 
-	return repo.update(ctx, subject)
+	if err := repo.update(ctx, subject); err != nil {
+		return err
+	}
+
+	if err := repo.afterUpdate(ctx, afterOld, subject); err != nil {
+		return xerrors.Errorf("after update error: %w", err)
+	}
+
+	return nil
 }
 
 // StrictUpdate - strict update of `LockMeta2`
@@ -293,24 +436,69 @@ func (repo *lockMeta2Repository) StrictUpdate(ctx context.Context, id string, pa
 }
 
 // Delete - delete of `LockMeta2`
+// When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *lockMeta2Repository) Delete(ctx context.Context, subject *LockMeta2, opts ...DeleteOption) (err error) {
+	if _, err := repo.deleteSubject(ctx, subject, opts...); err != nil {
+		return err
+	}
+
+	if err := repo.afterDelete(ctx, subject, opts...); err != nil {
+		return xerrors.Errorf("after delete error: %w", err)
+	}
+
+	return nil
+}
+
+// deleteSubjectBy is Delete for DeleteBy: the after middleware of DeleteBy get the key of the document deleted.
+func (repo *lockMeta2Repository) deleteSubjectBy(ctx context.Context, subject *LockMeta2, opts ...DeleteOption) error {
+	key, err := repo.deleteSubject(ctx, subject, opts...)
+	if err != nil {
+		return err
+	}
+
+	return repo.afterDeleteAndBy(ctx, subject, key, opts...)
+}
+
+// afterDeleteAndBy calls the after middleware of a delete by key. The key is read before the call: AfterDelete can
+// change the subject.
+func (repo *lockMeta2Repository) afterDeleteAndBy(ctx context.Context, subject *LockMeta2, key string, opts ...DeleteOption) error {
+	if err := repo.afterDelete(ctx, subject, opts...); err != nil {
+		return xerrors.Errorf("after delete error: %w", err)
+	}
+
+	if err := repo.afterDeleteOneByID(ctx, key, opts...); err != nil {
+		return xerrors.Errorf("after delete by key error: %w", err)
+	}
+
+	return nil
+}
+
+// deleteSubject runs the before middleware and deletes the document of the key that the subject has then. It
+// returns that key, which the after middleware can not change.
+func (repo *lockMeta2Repository) deleteSubject(ctx context.Context, subject *LockMeta2, opts ...DeleteOption) (string, error) {
 	if err := repo.beforeDelete(ctx, subject, opts...); err != nil {
-		return xerrors.Errorf("before delete error: %w", err)
+		return "", xerrors.Errorf("before delete error: %w", err)
 	}
 
 	if len(opts) > 0 && opts[0].Mode == DeleteModeSoft {
 		t := time.Now()
 		subject.DeletedAt = &t
 		if err := repo.update(ctx, subject); err != nil {
-			return xerrors.Errorf("error in update method: %w", err)
+			return "", xerrors.Errorf("error in update method: %w", err)
 		}
-		return nil
+		return subject.ID, nil
 	}
 
-	return repo.deleteByID(ctx, subject.ID)
+	key := subject.ID
+	if err := repo.deleteByID(ctx, key); err != nil {
+		return "", err
+	}
+
+	return key, nil
 }
 
 // DeleteByID - delete `LockMeta2` by `LockMeta2.ID`
+// When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *lockMeta2Repository) DeleteByID(ctx context.Context, id string, opts ...DeleteOption) (err error) {
 	subject, err := repo.Get(ctx, id)
 	if err != nil {
@@ -327,10 +515,12 @@ func (repo *lockMeta2Repository) DeleteByID(ctx context.Context, id string, opts
 		if err := repo.update(ctx, subject); err != nil {
 			return xerrors.Errorf("error in update method: %w", err)
 		}
-		return nil
+		// The key of the subject is the document deleted, and it is read before the call.
+		return repo.afterDeleteAndBy(ctx, subject, subject.ID, opts...)
 	}
 
-	return repo.Delete(ctx, subject, opts...)
+	// The before middleware runs again here, as it did when this called Delete.
+	return repo.deleteSubjectBy(ctx, subject, opts...)
 }
 
 // GetMulti - get `LockMeta2` in bulk by array of `LockMeta2.ID`
@@ -339,9 +529,16 @@ func (repo *lockMeta2Repository) GetMulti(ctx context.Context, ids []string, opt
 }
 
 // InsertMulti - bulk insert of `LockMeta2`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned with the ids, and the data stays inserted.
 func (repo *lockMeta2Repository) InsertMulti(ctx context.Context, subjects []*LockMeta2) (_ []string, er error) {
 
+	// The locals of the generated code have fixed names: a name made from the key, such as a key named AfterSubject,
+	// could be the name of one of them.
 	ids := make([]string, 0, len(subjects))
+	// The after middleware get the subjects that were written, not what the slice holds after the commit.
+	hasAfter := repo.hasAfterMiddleware()
+	var afterSubjects []*LockMeta2
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -364,6 +561,9 @@ func (repo *lockMeta2Repository) InsertMulti(ctx context.Context, subjects []*Lo
 
 		batch.Set(ref, subject)
 		ids = append(ids, ref.ID)
+		if hasAfter {
+			afterSubjects = append(afterSubjects, subject)
+		}
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -378,12 +578,25 @@ func (repo *lockMeta2Repository) InsertMulti(ctx context.Context, subjects []*Lo
 		}
 	}
 
+	for i, subject := range afterSubjects {
+		// The document written is the one chosen before the before middleware, which can change the key.
+		if err := repo.afterInsert(ctx, repo.withKey(subject, ids[i])); err != nil {
+			return ids, xerrors.Errorf("after insert error(%d) [%v]: %w", i, ids[i], err)
+		}
+	}
+
 	return ids, nil
 }
 
 // UpdateMulti - bulk update of `LockMeta2`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays updated.
 func (repo *lockMeta2Repository) UpdateMulti(ctx context.Context, subjects []*LockMeta2) (er error) {
 
+	// The after middleware get the subjects that were written, not what the slice holds after the commit.
+	hasAfter := repo.hasAfterMiddleware()
+	var afterSubjects, olds []*LockMeta2
+	var written []string
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -403,11 +616,26 @@ func (repo *lockMeta2Repository) UpdateMulti(ctx context.Context, subjects []*Lo
 			return xerrors.Errorf("error in DataTo method: %w", err)
 		}
 
+		// The after middleware get their own old, read again from the snapshot, which the before middleware cannot change.
+		var afterOld *LockMeta2
+		if hasAfter {
+			afterOld = new(LockMeta2)
+			if err = snapShot.DataTo(&afterOld); err != nil {
+				return xerrors.Errorf("error in DataTo method: %w", err)
+			}
+			afterOld.ID = ref.ID
+		}
+
 		if err := repo.beforeUpdate(ctx, old, subject); err != nil {
 			return xerrors.Errorf("before update error(%d) [%v]: %w", i, subject.ID, err)
 		}
 
 		batch.Set(ref, subject)
+		if hasAfter {
+			afterSubjects = append(afterSubjects, subject)
+			olds = append(olds, afterOld)
+			written = append(written, ref.ID)
+		}
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -422,12 +650,26 @@ func (repo *lockMeta2Repository) UpdateMulti(ctx context.Context, subjects []*Lo
 		}
 	}
 
+	for i, subject := range afterSubjects {
+		// The after middleware get the key of the document written, which the before middleware can have changed in subject.
+		if err := repo.afterUpdate(ctx, olds[i], repo.withKey(subject, written[i])); err != nil {
+			return xerrors.Errorf("after update error(%d) [%v]: %w", i, written[i], err)
+		}
+	}
+
 	return nil
 }
 
 // DeleteMulti - bulk delete of `LockMeta2`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *lockMeta2Repository) DeleteMulti(ctx context.Context, subjects []*LockMeta2, opts ...DeleteOption) (er error) {
 
+	// The after middleware get the subjects that were written, not what the slice holds after the commit.
+	hasAfter := repo.hasAfterMiddleware()
+	var afterSubjects []*LockMeta2
+	var afterOpts [][]DeleteOption
+	var written []string
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -453,6 +695,13 @@ func (repo *lockMeta2Repository) DeleteMulti(ctx context.Context, subjects []*Lo
 			batch.Delete(ref)
 		}
 
+		if hasAfter {
+			afterSubjects = append(afterSubjects, subject)
+			// The before middleware can change opts for each subject, and the mode is read from it just above. The
+			// after middleware get the values that were used for the subject.
+			afterOpts = append(afterOpts, append([]DeleteOption(nil), opts...))
+			written = append(written, ref.ID)
+		}
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -467,10 +716,19 @@ func (repo *lockMeta2Repository) DeleteMulti(ctx context.Context, subjects []*Lo
 		}
 	}
 
+	for i, subject := range afterSubjects {
+		// The document written is the one chosen before the before middleware, which can change the key.
+		if err := repo.afterDelete(ctx, repo.withKey(subject, written[i]), afterOpts[i]...); err != nil {
+			return xerrors.Errorf("after delete error(%d) [%v]: %w", i, written[i], err)
+		}
+	}
+
 	return nil
 }
 
 // DeleteMultiByIDs - delete `LockMeta2` in bulk by array of `LockMeta2.ID`
+// The after middleware are called once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *lockMeta2Repository) DeleteMultiByIDs(ctx context.Context, ids []string, opts ...DeleteOption) (er error) {
 	subjects := make([]*LockMeta2, len(ids))
 
@@ -486,7 +744,25 @@ func (repo *lockMeta2Repository) DeleteMultiByIDs(ctx context.Context, ids []str
 		subjects[i] = subject
 	}
 
-	return repo.DeleteMulti(ctx, subjects, opts...)
+	return repo.deleteMultiByKeys(ctx, subjects, ids, opts...)
+}
+
+// deleteMultiByKeys is DeleteMulti for DeleteMultiByIDs: the after middleware of DeleteMultiByIDs
+// get a copy of the keys that were used, taken before the delete.
+func (repo *lockMeta2Repository) deleteMultiByKeys(ctx context.Context, subjects []*LockMeta2, keys []string, opts ...DeleteOption) error {
+	written := append([]string(nil), keys...)
+	// The before middleware can change opts while the subjects are deleted. The after middleware get the request.
+	writtenOpts := append([]DeleteOption(nil), opts...)
+
+	if err := repo.DeleteMulti(ctx, subjects, opts...); err != nil {
+		return err
+	}
+
+	if err := repo.afterDeleteByID(ctx, written, writtenOpts...); err != nil {
+		return xerrors.Errorf("after delete by keys error: %w", err)
+	}
+
+	return nil
 }
 
 // SearchWithTx - search documents in transaction
@@ -721,6 +997,13 @@ func (repo *lockMeta2Repository) DeleteMultiByIDsWithTx(ctx context.Context, tx 
 }
 
 func (repo *lockMeta2Repository) get(v interface{}, doc *firestore.DocumentRef, opts ...GetOption) (*LockMeta2, error) {
+	subject, _, err := repo.getWithSnapshot(v, doc, opts...)
+
+	return subject, err
+}
+
+// getWithSnapshot is get that returns the snapshot too, from which the data can be read again.
+func (repo *lockMeta2Repository) getWithSnapshot(v interface{}, doc *firestore.DocumentRef, opts ...GetOption) (*LockMeta2, *firestore.DocumentSnapshot, error) {
 	var (
 		snapShot *firestore.DocumentSnapshot
 		err      error
@@ -732,29 +1015,29 @@ func (repo *lockMeta2Repository) get(v interface{}, doc *firestore.DocumentRef, 
 	case context.Context:
 		snapShot, err = doc.Get(x)
 	default:
-		return nil, xerrors.Errorf("invalid type: %v", x)
+		return nil, nil, xerrors.Errorf("invalid type: %v", x)
 	}
 
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
-			return nil, ErrNotFound
+			return nil, nil, ErrNotFound
 		}
-		return nil, xerrors.Errorf("error in Get method: %w", err)
+		return nil, nil, xerrors.Errorf("error in Get method: %w", err)
 	}
 
 	subject := new(LockMeta2)
 	if err := snapShot.DataTo(&subject); err != nil {
-		return nil, xerrors.Errorf("error in DataTo method: %w", err)
+		return nil, nil, xerrors.Errorf("error in DataTo method: %w", err)
 	}
 
 	if len(opts) == 0 || !opts[0].IncludeSoftDeleted {
 		if subject.DeletedAt != nil {
-			return nil, ErrAlreadyDeleted
+			return nil, nil, ErrAlreadyDeleted
 		}
 	}
 	subject.ID = snapShot.Ref.ID
 
-	return subject, nil
+	return subject, snapShot, nil
 }
 
 func (repo *lockMeta2Repository) getMulti(v interface{}, ids []string, opts ...GetOption) ([]*LockMeta2, error) {

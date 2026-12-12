@@ -739,3 +739,93 @@ func (mr *MockAccountRepositoryMiddlewareMockRecorder) BeforeUpdate(ctx, old, su
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BeforeUpdate", reflect.TypeOf((*MockAccountRepositoryMiddleware)(nil).BeforeUpdate), ctx, old, subject)
 }
+
+// MockAccountRepositoryAfterMiddleware is a mock of AccountRepositoryAfterMiddleware interface.
+type MockAccountRepositoryAfterMiddleware struct {
+	ctrl     *gomock.Controller
+	recorder *MockAccountRepositoryAfterMiddlewareMockRecorder
+	isgomock struct{}
+}
+
+// MockAccountRepositoryAfterMiddlewareMockRecorder is the mock recorder for MockAccountRepositoryAfterMiddleware.
+type MockAccountRepositoryAfterMiddlewareMockRecorder struct {
+	mock *MockAccountRepositoryAfterMiddleware
+}
+
+// NewMockAccountRepositoryAfterMiddleware creates a new mock instance.
+func NewMockAccountRepositoryAfterMiddleware(ctrl *gomock.Controller) *MockAccountRepositoryAfterMiddleware {
+	mock := &MockAccountRepositoryAfterMiddleware{ctrl: ctrl}
+	mock.recorder = &MockAccountRepositoryAfterMiddlewareMockRecorder{mock}
+	return mock
+}
+
+// EXPECT returns an object that allows the caller to indicate expected use.
+func (m *MockAccountRepositoryAfterMiddleware) EXPECT() *MockAccountRepositoryAfterMiddlewareMockRecorder {
+	return m.recorder
+}
+
+// AfterDelete mocks base method.
+func (m *MockAccountRepositoryAfterMiddleware) AfterDelete(ctx context.Context, subject *model.Account, opts ...model.DeleteOption) error {
+	m.ctrl.T.Helper()
+	varargs := []any{ctx, subject}
+	for _, a := range opts {
+		varargs = append(varargs, a)
+	}
+	ret := m.ctrl.Call(m, "AfterDelete", varargs...)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AfterDelete indicates an expected call of AfterDelete.
+func (mr *MockAccountRepositoryAfterMiddlewareMockRecorder) AfterDelete(ctx, subject any, opts ...any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	varargs := append([]any{ctx, subject}, opts...)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterDelete", reflect.TypeOf((*MockAccountRepositoryAfterMiddleware)(nil).AfterDelete), varargs...)
+}
+
+// AfterDeleteByID mocks base method.
+func (m *MockAccountRepositoryAfterMiddleware) AfterDeleteByID(ctx context.Context, keys []string, opts ...model.DeleteOption) error {
+	m.ctrl.T.Helper()
+	varargs := []any{ctx, keys}
+	for _, a := range opts {
+		varargs = append(varargs, a)
+	}
+	ret := m.ctrl.Call(m, "AfterDeleteByID", varargs...)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AfterDeleteByID indicates an expected call of AfterDeleteByID.
+func (mr *MockAccountRepositoryAfterMiddlewareMockRecorder) AfterDeleteByID(ctx, keys any, opts ...any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	varargs := append([]any{ctx, keys}, opts...)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterDeleteByID", reflect.TypeOf((*MockAccountRepositoryAfterMiddleware)(nil).AfterDeleteByID), varargs...)
+}
+
+// AfterInsert mocks base method.
+func (m *MockAccountRepositoryAfterMiddleware) AfterInsert(ctx context.Context, subject *model.Account) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AfterInsert", ctx, subject)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AfterInsert indicates an expected call of AfterInsert.
+func (mr *MockAccountRepositoryAfterMiddlewareMockRecorder) AfterInsert(ctx, subject any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterInsert", reflect.TypeOf((*MockAccountRepositoryAfterMiddleware)(nil).AfterInsert), ctx, subject)
+}
+
+// AfterUpdate mocks base method.
+func (m *MockAccountRepositoryAfterMiddleware) AfterUpdate(ctx context.Context, old, subject *model.Account) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AfterUpdate", ctx, old, subject)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// AfterUpdate indicates an expected call of AfterUpdate.
+func (mr *MockAccountRepositoryAfterMiddlewareMockRecorder) AfterUpdate(ctx, old, subject any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AfterUpdate", reflect.TypeOf((*MockAccountRepositoryAfterMiddleware)(nil).AfterUpdate), ctx, old, subject)
+}

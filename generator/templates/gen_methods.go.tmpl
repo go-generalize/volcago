@@ -32,6 +32,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "GetWithDocFunc" . }} {
 }
 
 // Insert - insert of `{{ .StructName }}`
+// When an after middleware returns an error, the error is returned with the id, and the data stays inserted.
 func (repo *{{ .RepositoryStructName }}) {{ template "InsertFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
@@ -46,10 +47,20 @@ func (repo *{{ .RepositoryStructName }}) {{ template "InsertFunc" . }} {
 		return "", xerrors.Errorf("failed to saveIndexes: %w", err)
 	}
 {{ end }}
-	return repo.insert(ctx, subject)
+	id, err := repo.insert(ctx, subject)
+	if err != nil {
+		return "", err
+	}
+
+	if err = repo.afterInsert(ctx, subject); err != nil {
+		return id, xerrors.Errorf("after insert error: %w", err)
+	}
+
+	return id, nil
 }
 
 // Update - update of `{{ .StructName }}`
+// When an after middleware returns an error, the error is returned, and the data stays updated.
 func (repo *{{ .RepositoryStructName }}) {{ template "UpdateFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
@@ -58,12 +69,22 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateFunc" . }} {
 {{- end }}
 	doc := repo.GetDocRef(subject.{{ .KeyFieldName }})
 
-	old, err := repo.get(ctx, doc)
+	old, snapShot, err := repo.getWithSnapshot(ctx, doc)
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
 			return ErrNotFound
 		}
 		return xerrors.Errorf("error in Get method: %w", err)
+	}
+
+	// The after middleware get their own old, read again from the snapshot, which the before middleware cannot change.
+	var afterOld *{{ .StructNameRef }}
+	if repo.hasAfterMiddleware() {
+		afterOld = new({{ .StructNameRef }})
+		if err = snapShot.DataTo(&afterOld); err != nil {
+			return xerrors.Errorf("error in DataTo method: %w", err)
+		}
+		afterOld.{{ .KeyFieldName }} = snapShot.Ref.ID
 	}
 
 	if err := repo.beforeUpdate(ctx, old, subject); err != nil {
@@ -74,7 +95,15 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateFunc" . }} {
 		return xerrors.Errorf("failed to saveIndexes: %w", err)
 	}
 {{ end }}
-	return repo.update(ctx, subject)
+	if err := repo.update(ctx, subject); err != nil {
+		return err
+	}
+
+	if err := repo.afterUpdate(ctx, afterOld, subject); err != nil {
+		return xerrors.Errorf("after update error: %w", err)
+	}
+
+	return nil
 }
 
 // StrictUpdate - strict update of `{{ .StructName }}`
@@ -88,14 +117,53 @@ func (repo *{{ .RepositoryStructName }}) {{ template "StrictUpdateFunc" . }} {
 }
 
 // Delete - delete of `{{ .StructName }}`
+// When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *{{ .RepositoryStructName }}) {{ template "DeleteFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
 		return ErrNotAvailableCG
 	}
 {{- end }}
+	if _, err := repo.deleteSubject(ctx, subject, opts...); err != nil {
+		return err
+	}
+
+	if err := repo.afterDelete(ctx, subject, opts...); err != nil {
+		return xerrors.Errorf("after delete error: %w", err)
+	}
+
+	return nil
+}
+
+// deleteSubjectBy is Delete for DeleteBy: the after middleware of DeleteBy get the key of the document deleted.
+func (repo *{{ .RepositoryStructName }}) deleteSubjectBy(ctx context.Context, subject *{{ .StructNameRef }}, opts ...DeleteOption) error {
+	key, err := repo.deleteSubject(ctx, subject, opts...)
+	if err != nil {
+		return err
+	}
+
+	return repo.afterDeleteAndBy(ctx, subject, key, opts...)
+}
+
+// afterDeleteAndBy calls the after middleware of a delete by key. The key is read before the call: AfterDelete can
+// change the subject.
+func (repo *{{ .RepositoryStructName }}) afterDeleteAndBy(ctx context.Context, subject *{{ .StructNameRef }}, key {{ .KeyFieldType }}, opts ...DeleteOption) error {
+	if err := repo.afterDelete(ctx, subject, opts...); err != nil {
+		return xerrors.Errorf("after delete error: %w", err)
+	}
+
+	if err := repo.afterDeleteOneBy{{ .KeyFieldName }}(ctx, key, opts...); err != nil {
+		return xerrors.Errorf("after delete by key error: %w", err)
+	}
+
+	return nil
+}
+
+// deleteSubject runs the before middleware and deletes the document of the key that the subject has then. It
+// returns that key, which the after middleware can not change.
+func (repo *{{ .RepositoryStructName }}) deleteSubject(ctx context.Context, subject *{{ .StructNameRef }}, opts ...DeleteOption) ({{ .KeyFieldType }}, error) {
 	if err := repo.beforeDelete(ctx, subject, opts...); err != nil {
-		return xerrors.Errorf("before delete error: %w", err)
+		return "", xerrors.Errorf("before delete error: %w", err)
 	}
 {{- if .MetaFieldsEnabled }}
 
@@ -103,16 +171,22 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteFunc" . }} {
 		t := time.Now()
 		subject.DeletedAt = &t
 		if err := repo.update(ctx, subject); err != nil {
-			return xerrors.Errorf("error in update method: %w", err)
+			return "", xerrors.Errorf("error in update method: %w", err)
 		}
-		return nil
+		return subject.{{ .KeyFieldName }}, nil
 	}
 {{- end }}
 
-	return repo.deleteBy{{ .KeyFieldName }}(ctx, subject.{{ .KeyFieldName }})
+	key := subject.{{ .KeyFieldName }}
+	if err := repo.deleteBy{{ .KeyFieldName }}(ctx, key); err != nil {
+		return "", err
+	}
+
+	return key, nil
 }
 
 // DeleteBy{{ .KeyFieldName }} - delete `{{ .StructName }}` by `{{ .StructName }}.{{ .KeyFieldName }}`
+// When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *{{ .RepositoryStructName }}) {{ template "DeleteByFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
@@ -134,10 +208,12 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteByFunc" . }} {
 		if err := repo.update(ctx, subject); err != nil {
 			return xerrors.Errorf("error in update method: %w", err)
 		}
-		return nil
+		// The key of the subject is the document deleted, and it is read before the call.
+		return repo.afterDeleteAndBy(ctx, subject, subject.{{ .KeyFieldName }}, opts...)
 	}
 {{ end }}
-	return repo.Delete(ctx, subject, opts...)
+	// The before middleware runs again here, as it did when this called Delete.
+	return repo.deleteSubjectBy(ctx, subject, opts...)
 }
 
 // GetMulti - get `{{ .StructName }}` in bulk by array of `{{ .StructName }}.{{ .KeyFieldName }}`
@@ -151,6 +227,8 @@ func (repo *{{ .RepositoryStructName }}) {{ template "GetMultiFunc" . }} {
 }
 
 // InsertMulti - bulk insert of `{{ .StructName }}`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned with the ids, and the data stays inserted.
 func (repo *{{ .RepositoryStructName }}) {{ template "InsertMultiFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
@@ -158,7 +236,12 @@ func (repo *{{ .RepositoryStructName }}) {{ template "InsertMultiFunc" . }} {
 	}
 {{- end }}
 
-	{{ PluralForm .KeyValueName }} := make([]{{ .KeyFieldType }}, 0, len(subjects))
+	// The locals of the generated code have fixed names: a name made from the key, such as a key named AfterSubject,
+	// could be the name of one of them.
+	ids := make([]{{ .KeyFieldType }}, 0, len(subjects))
+	// The after middleware get the subjects that were written, not what the slice holds after the commit.
+	hasAfter := repo.hasAfterMiddleware()
+	var afterSubjects []*{{ .StructNameRef }}
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -184,7 +267,10 @@ func (repo *{{ .RepositoryStructName }}) {{ template "InsertMultiFunc" . }} {
 		}
 {{ end }}
 		batch.Set(ref, subject)
-		{{ PluralForm .KeyValueName }} = append({{ PluralForm .KeyValueName }}, ref.ID)
+		ids = append(ids, ref.ID)
+		if hasAfter {
+			afterSubjects = append(afterSubjects, subject)
+		}
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -199,10 +285,19 @@ func (repo *{{ .RepositoryStructName }}) {{ template "InsertMultiFunc" . }} {
 		}
 	}
 
-	return {{ PluralForm .KeyValueName }}, nil
+	for i, subject := range afterSubjects {
+		// The document written is the one chosen before the before middleware, which can change the key.
+		if err := repo.afterInsert(ctx, repo.withKey(subject, ids[i])); err != nil {
+			return ids, xerrors.Errorf("after insert error(%d) [%v]: %w", i, ids[i], err)
+		}
+	}
+
+	return ids, nil
 }
 
 // UpdateMulti - bulk update of `{{ .StructName }}`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays updated.
 func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
@@ -210,6 +305,10 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiFunc" . }} {
 	}
 {{- end }}
 
+	// The after middleware get the subjects that were written, not what the slice holds after the commit.
+	hasAfter := repo.hasAfterMiddleware()
+	var afterSubjects, olds []*{{ .StructNameRef }}
+	var written []string
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -229,6 +328,16 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiFunc" . }} {
 			return xerrors.Errorf("error in DataTo method: %w", err)
 		}
 
+		// The after middleware get their own old, read again from the snapshot, which the before middleware cannot change.
+		var afterOld *{{ .StructNameRef }}
+		if hasAfter {
+			afterOld = new({{ .StructNameRef }})
+			if err = snapShot.DataTo(&afterOld); err != nil {
+				return xerrors.Errorf("error in DataTo method: %w", err)
+			}
+			afterOld.{{ .KeyFieldName }} = ref.ID
+		}
+
 		if err := repo.beforeUpdate(ctx, old, subject); err != nil {
 			return xerrors.Errorf("before update error(%d) [%v]: %w", i, subject.{{ .KeyFieldName }}, err)
 		}
@@ -238,6 +347,11 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiFunc" . }} {
 		}
 {{ end }}
 		batch.Set(ref, subject)
+		if hasAfter {
+			afterSubjects = append(afterSubjects, subject)
+			olds = append(olds, afterOld)
+			written = append(written, ref.ID)
+		}
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -252,10 +366,19 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiFunc" . }} {
 		}
 	}
 
+	for i, subject := range afterSubjects {
+		// The after middleware get the key of the document written, which the before middleware can have changed in subject.
+		if err := repo.afterUpdate(ctx, olds[i], repo.withKey(subject, written[i])); err != nil {
+			return xerrors.Errorf("after update error(%d) [%v]: %w", i, written[i], err)
+		}
+	}
+
 	return nil
 }
 
 // DeleteMulti - bulk delete of `{{ .StructName }}`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
@@ -263,6 +386,11 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiFunc" . }} {
 	}
 {{- end }}
 
+	// The after middleware get the subjects that were written, not what the slice holds after the commit.
+	hasAfter := repo.hasAfterMiddleware()
+	var afterSubjects []*{{ .StructNameRef }}
+	var afterOpts [][]DeleteOption
+	var written []string
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -290,6 +418,13 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiFunc" . }} {
 {{ else }}
 		batch.Delete(ref)
 {{ end }}
+		if hasAfter {
+			afterSubjects = append(afterSubjects, subject)
+			// The before middleware can change opts for each subject, and the mode is read from it just above. The
+			// after middleware get the values that were used for the subject.
+			afterOpts = append(afterOpts, append([]DeleteOption(nil), opts...))
+			written = append(written, ref.ID)
+		}
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -304,10 +439,19 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiFunc" . }} {
 		}
 	}
 
+	for i, subject := range afterSubjects {
+		// The document written is the one chosen before the before middleware, which can change the key.
+		if err := repo.afterDelete(ctx, repo.withKey(subject, written[i]), afterOpts[i]...); err != nil {
+			return xerrors.Errorf("after delete error(%d) [%v]: %w", i, written[i], err)
+		}
+	}
+
 	return nil
 }
 
 // DeleteMultiBy{{ PluralForm .KeyFieldName }} - delete `{{ .StructName }}` in bulk by array of `{{ .StructName }}.{{ .KeyFieldName }}`
+// The after middleware are called once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiByFunc" . }} {
 {{- if eq .IsSubCollection true }}
 	if repo.collectionGroup != nil {
@@ -328,5 +472,23 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiByFunc" . }} {
 		subjects[i] = subject
 	}
 
-	return repo.DeleteMulti(ctx, subjects, opts...)
+	return repo.deleteMultiByKeys(ctx, subjects, {{ PluralForm .KeyValueName }}, opts...)
+}
+
+// deleteMultiByKeys is DeleteMulti for DeleteMultiBy{{ PluralForm .KeyFieldName }}: the after middleware of DeleteMultiBy{{ PluralForm .KeyFieldName }}
+// get a copy of the keys that were used, taken before the delete.
+func (repo *{{ .RepositoryStructName }}) deleteMultiByKeys(ctx context.Context, subjects []*{{ .StructNameRef }}, keys []{{ .KeyFieldType }}, opts ...DeleteOption) error {
+	written := append([]{{ .KeyFieldType }}(nil), keys...)
+	// The before middleware can change opts while the subjects are deleted. The after middleware get the request.
+	writtenOpts := append([]DeleteOption(nil), opts...)
+
+	if err := repo.DeleteMulti(ctx, subjects, opts...); err != nil {
+		return err
+	}
+
+	if err := repo.afterDeleteBy{{ .KeyFieldName }}(ctx, written, writtenOpts...); err != nil {
+		return xerrors.Errorf("after delete by keys error: %w", err)
+	}
+
+	return nil
 }

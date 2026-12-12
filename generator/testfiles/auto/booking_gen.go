@@ -64,6 +64,40 @@ type BookingRepositoryMiddleware interface {
 	BeforeDeleteByReservation(ctx context.Context, reservations []string, opts ...DeleteOption) (bool, error)
 }
 
+// BookingRepositoryAfterMiddleware - after middleware of BookingRepository
+//
+// A value passed to NewBookingRepository as a BookingRepositoryMiddleware that also implements this interface
+// is called after the write to Firestore succeeded. It is meant for work that follows the stored data, such as
+// sending it to a search engine.
+//
+//   - The methods are called by Insert, InsertMulti, Update, UpdateMulti, Delete, DeleteMulti, DeleteByReservation
+//     and DeleteMultiByReservations, in the order the middleware were passed. The first error stops the calls
+//     and is returned by the method. The write is not rolled back, so the data is already stored when an error is returned.
+//   - The *WithTx methods and StrictUpdate do not call them. A transaction may still be retried or fail at commit
+//     after the method returned, so the middleware cannot know that the data is stored.
+//     StrictUpdate has neither the old nor the new subject, and does not call BeforeUpdate either.
+//   - The multiple methods call them once all the batches of 500 documents are committed. When a batch fails, the
+//     batches that were already committed are not passed to the middleware.
+//   - AfterDelete is called for each deleted subject, also by DeleteByReservation and DeleteMultiByReservations.
+//     Those two then call AfterDeleteByReservation once with the keys.
+//   - The old of AfterUpdate is the document that Update and UpdateMulti read with the key given to them, before the
+//     before middleware ran. When a before middleware changes the key of the subject, old is still the document of the
+//     original key, not the one written. It is read outside a transaction before the write, so it can be stale when the
+//     document is written at the same time. It is decoded separately from the old of the before middleware, but a
+//     value such as a []byte can share its contents with that old, so a before middleware that changes those in
+//     place changes them here too.
+//   - The after middleware are called in the order they were passed, and they share the subject they get, as the before
+//     middleware do: a change that one makes is seen by the next. The options and the keys are copied for each call.
+//     In the multiple methods the options are the ones the before middleware left for each subject.
+//   - The subjects are passed as they are after the write, without a copy. When a before middleware changes memory that
+//     the subjects share, such as a slice, the after middleware are not guaranteed to see what was stored.
+type BookingRepositoryAfterMiddleware interface {
+	AfterInsert(ctx context.Context, subject *Booking) error
+	AfterUpdate(ctx context.Context, old, subject *Booking) error
+	AfterDelete(ctx context.Context, subject *Booking, opts ...DeleteOption) error
+	AfterDeleteByReservation(ctx context.Context, keys []string, opts ...DeleteOption) error
+}
+
 type bookingRepository struct {
 	collectionName   string
 	firestoreClient  *firestore.Client
@@ -152,6 +186,86 @@ func (repo *bookingRepository) beforeDelete(ctx context.Context, subject *Bookin
 	return nil
 }
 
+// hasAfterMiddleware reports whether a middleware implements BookingRepositoryAfterMiddleware.
+func (repo *bookingRepository) hasAfterMiddleware() bool {
+	for _, m := range repo.middleware {
+		if _, ok := m.(BookingRepositoryAfterMiddleware); ok {
+			return true
+		}
+	}
+
+	return false
+}
+
+// withKey returns subject with the key of the document that was written. The multiple methods choose the document
+// before the before middleware, which can change the key of the subject afterwards. A copy is returned in that
+// case, so that the subject of the caller is left as it is.
+func (repo *bookingRepository) withKey(subject *Booking, key string) *Booking {
+	if subject.Reservation == key {
+		return subject
+	}
+
+	c := *subject
+	c.Reservation = key
+
+	return &c
+}
+
+func (repo *bookingRepository) afterInsert(ctx context.Context, subject *Booking) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.(BookingRepositoryAfterMiddleware); ok {
+			if err := am.AfterInsert(ctx, subject); err != nil {
+				return xerrors.Errorf("afterInsert.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
+func (repo *bookingRepository) afterUpdate(ctx context.Context, old, subject *Booking) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.(BookingRepositoryAfterMiddleware); ok {
+			if err := am.AfterUpdate(ctx, old, subject); err != nil {
+				return xerrors.Errorf("afterUpdate.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
+func (repo *bookingRepository) afterDelete(ctx context.Context, subject *Booking, opts ...DeleteOption) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.(BookingRepositoryAfterMiddleware); ok {
+			if err := am.AfterDelete(ctx, subject, append([]DeleteOption(nil), opts...)...); err != nil {
+				return xerrors.Errorf("afterDelete.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
+// afterDeleteOneByReservation is afterDeleteByReservation for a key. The caller does not need the name of the type, which a
+// parameter of the same name, such as a key named String, hides.
+func (repo *bookingRepository) afterDeleteOneByReservation(ctx context.Context, key string, opts ...DeleteOption) error {
+	return repo.afterDeleteByReservation(ctx, []string{key}, opts...)
+}
+
+// afterDeleteByReservation gives each after middleware a copy of the keys, so that one cannot change what the next gets.
+func (repo *bookingRepository) afterDeleteByReservation(ctx context.Context, keys []string, opts ...DeleteOption) error {
+	for _, m := range repo.middleware {
+		if am, ok := m.(BookingRepositoryAfterMiddleware); ok {
+			if err := am.AfterDeleteByReservation(ctx, append([]string(nil), keys...), append([]DeleteOption(nil), opts...)...); err != nil {
+				return xerrors.Errorf("afterDeleteByReservation.middleware error: %w", err)
+			}
+		}
+	}
+
+	return nil
+}
+
 // GetCollection - *firestore.CollectionRef getter
 func (repo *bookingRepository) GetCollection() *firestore.CollectionRef {
 	return repo.firestoreClient.Collection(repo.collectionName)
@@ -209,19 +323,30 @@ func (repo *bookingRepository) GetWithDoc(ctx context.Context, doc *firestore.Do
 }
 
 // Insert - insert of `Booking`
+// When an after middleware returns an error, the error is returned with the id, and the data stays inserted.
 func (repo *bookingRepository) Insert(ctx context.Context, subject *Booking) (_ string, err error) {
 	if err := repo.beforeInsert(ctx, subject); err != nil {
 		return "", xerrors.Errorf("before insert error: %w", err)
 	}
 
-	return repo.insert(ctx, subject)
+	id, err := repo.insert(ctx, subject)
+	if err != nil {
+		return "", err
+	}
+
+	if err = repo.afterInsert(ctx, subject); err != nil {
+		return id, xerrors.Errorf("after insert error: %w", err)
+	}
+
+	return id, nil
 }
 
 // Update - update of `Booking`
+// When an after middleware returns an error, the error is returned, and the data stays updated.
 func (repo *bookingRepository) Update(ctx context.Context, subject *Booking) (err error) {
 	doc := repo.GetDocRef(subject.Reservation)
 
-	old, err := repo.get(ctx, doc)
+	old, snapShot, err := repo.getWithSnapshot(ctx, doc)
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
 			return ErrNotFound
@@ -229,11 +354,29 @@ func (repo *bookingRepository) Update(ctx context.Context, subject *Booking) (er
 		return xerrors.Errorf("error in Get method: %w", err)
 	}
 
+	// The after middleware get their own old, read again from the snapshot, which the before middleware cannot change.
+	var afterOld *Booking
+	if repo.hasAfterMiddleware() {
+		afterOld = new(Booking)
+		if err = snapShot.DataTo(&afterOld); err != nil {
+			return xerrors.Errorf("error in DataTo method: %w", err)
+		}
+		afterOld.Reservation = snapShot.Ref.ID
+	}
+
 	if err := repo.beforeUpdate(ctx, old, subject); err != nil {
 		return xerrors.Errorf("before update error: %w", err)
 	}
 
-	return repo.update(ctx, subject)
+	if err := repo.update(ctx, subject); err != nil {
+		return err
+	}
+
+	if err := repo.afterUpdate(ctx, afterOld, subject); err != nil {
+		return xerrors.Errorf("after update error: %w", err)
+	}
+
+	return nil
 }
 
 // StrictUpdate - strict update of `Booking`
@@ -242,15 +385,60 @@ func (repo *bookingRepository) StrictUpdate(ctx context.Context, id string, para
 }
 
 // Delete - delete of `Booking`
+// When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *bookingRepository) Delete(ctx context.Context, subject *Booking, opts ...DeleteOption) (err error) {
-	if err := repo.beforeDelete(ctx, subject, opts...); err != nil {
-		return xerrors.Errorf("before delete error: %w", err)
+	if _, err := repo.deleteSubject(ctx, subject, opts...); err != nil {
+		return err
 	}
 
-	return repo.deleteByReservation(ctx, subject.Reservation)
+	if err := repo.afterDelete(ctx, subject, opts...); err != nil {
+		return xerrors.Errorf("after delete error: %w", err)
+	}
+
+	return nil
+}
+
+// deleteSubjectBy is Delete for DeleteBy: the after middleware of DeleteBy get the key of the document deleted.
+func (repo *bookingRepository) deleteSubjectBy(ctx context.Context, subject *Booking, opts ...DeleteOption) error {
+	key, err := repo.deleteSubject(ctx, subject, opts...)
+	if err != nil {
+		return err
+	}
+
+	return repo.afterDeleteAndBy(ctx, subject, key, opts...)
+}
+
+// afterDeleteAndBy calls the after middleware of a delete by key. The key is read before the call: AfterDelete can
+// change the subject.
+func (repo *bookingRepository) afterDeleteAndBy(ctx context.Context, subject *Booking, key string, opts ...DeleteOption) error {
+	if err := repo.afterDelete(ctx, subject, opts...); err != nil {
+		return xerrors.Errorf("after delete error: %w", err)
+	}
+
+	if err := repo.afterDeleteOneByReservation(ctx, key, opts...); err != nil {
+		return xerrors.Errorf("after delete by key error: %w", err)
+	}
+
+	return nil
+}
+
+// deleteSubject runs the before middleware and deletes the document of the key that the subject has then. It
+// returns that key, which the after middleware can not change.
+func (repo *bookingRepository) deleteSubject(ctx context.Context, subject *Booking, opts ...DeleteOption) (string, error) {
+	if err := repo.beforeDelete(ctx, subject, opts...); err != nil {
+		return "", xerrors.Errorf("before delete error: %w", err)
+	}
+
+	key := subject.Reservation
+	if err := repo.deleteByReservation(ctx, key); err != nil {
+		return "", err
+	}
+
+	return key, nil
 }
 
 // DeleteByReservation - delete `Booking` by `Booking.Reservation`
+// When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *bookingRepository) DeleteByReservation(ctx context.Context, reservation string, opts ...DeleteOption) (err error) {
 	subject, err := repo.Get(ctx, reservation)
 	if err != nil {
@@ -261,7 +449,8 @@ func (repo *bookingRepository) DeleteByReservation(ctx context.Context, reservat
 		return xerrors.Errorf("before delete error: %w", err)
 	}
 
-	return repo.Delete(ctx, subject, opts...)
+	// The before middleware runs again here, as it did when this called Delete.
+	return repo.deleteSubjectBy(ctx, subject, opts...)
 }
 
 // GetMulti - get `Booking` in bulk by array of `Booking.Reservation`
@@ -270,9 +459,16 @@ func (repo *bookingRepository) GetMulti(ctx context.Context, reservations []stri
 }
 
 // InsertMulti - bulk insert of `Booking`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned with the ids, and the data stays inserted.
 func (repo *bookingRepository) InsertMulti(ctx context.Context, subjects []*Booking) (_ []string, er error) {
 
-	reservations := make([]string, 0, len(subjects))
+	// The locals of the generated code have fixed names: a name made from the key, such as a key named AfterSubject,
+	// could be the name of one of them.
+	ids := make([]string, 0, len(subjects))
+	// The after middleware get the subjects that were written, not what the slice holds after the commit.
+	hasAfter := repo.hasAfterMiddleware()
+	var afterSubjects []*Booking
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -294,7 +490,10 @@ func (repo *bookingRepository) InsertMulti(ctx context.Context, subjects []*Book
 		}
 
 		batch.Set(ref, subject)
-		reservations = append(reservations, ref.ID)
+		ids = append(ids, ref.ID)
+		if hasAfter {
+			afterSubjects = append(afterSubjects, subject)
+		}
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -309,12 +508,25 @@ func (repo *bookingRepository) InsertMulti(ctx context.Context, subjects []*Book
 		}
 	}
 
-	return reservations, nil
+	for i, subject := range afterSubjects {
+		// The document written is the one chosen before the before middleware, which can change the key.
+		if err := repo.afterInsert(ctx, repo.withKey(subject, ids[i])); err != nil {
+			return ids, xerrors.Errorf("after insert error(%d) [%v]: %w", i, ids[i], err)
+		}
+	}
+
+	return ids, nil
 }
 
 // UpdateMulti - bulk update of `Booking`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays updated.
 func (repo *bookingRepository) UpdateMulti(ctx context.Context, subjects []*Booking) (er error) {
 
+	// The after middleware get the subjects that were written, not what the slice holds after the commit.
+	hasAfter := repo.hasAfterMiddleware()
+	var afterSubjects, olds []*Booking
+	var written []string
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -334,11 +546,26 @@ func (repo *bookingRepository) UpdateMulti(ctx context.Context, subjects []*Book
 			return xerrors.Errorf("error in DataTo method: %w", err)
 		}
 
+		// The after middleware get their own old, read again from the snapshot, which the before middleware cannot change.
+		var afterOld *Booking
+		if hasAfter {
+			afterOld = new(Booking)
+			if err = snapShot.DataTo(&afterOld); err != nil {
+				return xerrors.Errorf("error in DataTo method: %w", err)
+			}
+			afterOld.Reservation = ref.ID
+		}
+
 		if err := repo.beforeUpdate(ctx, old, subject); err != nil {
 			return xerrors.Errorf("before update error(%d) [%v]: %w", i, subject.Reservation, err)
 		}
 
 		batch.Set(ref, subject)
+		if hasAfter {
+			afterSubjects = append(afterSubjects, subject)
+			olds = append(olds, afterOld)
+			written = append(written, ref.ID)
+		}
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -353,12 +580,26 @@ func (repo *bookingRepository) UpdateMulti(ctx context.Context, subjects []*Book
 		}
 	}
 
+	for i, subject := range afterSubjects {
+		// The after middleware get the key of the document written, which the before middleware can have changed in subject.
+		if err := repo.afterUpdate(ctx, olds[i], repo.withKey(subject, written[i])); err != nil {
+			return xerrors.Errorf("after update error(%d) [%v]: %w", i, written[i], err)
+		}
+	}
+
 	return nil
 }
 
 // DeleteMulti - bulk delete of `Booking`
+// The after middleware are called for each subject once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *bookingRepository) DeleteMulti(ctx context.Context, subjects []*Booking, opts ...DeleteOption) (er error) {
 
+	// The after middleware get the subjects that were written, not what the slice holds after the commit.
+	hasAfter := repo.hasAfterMiddleware()
+	var afterSubjects []*Booking
+	var afterOpts [][]DeleteOption
+	var written []string
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
@@ -378,6 +619,13 @@ func (repo *bookingRepository) DeleteMulti(ctx context.Context, subjects []*Book
 
 		batch.Delete(ref)
 
+		if hasAfter {
+			afterSubjects = append(afterSubjects, subject)
+			// The before middleware can change opts for each subject, and the mode is read from it just above. The
+			// after middleware get the values that were used for the subject.
+			afterOpts = append(afterOpts, append([]DeleteOption(nil), opts...))
+			written = append(written, ref.ID)
+		}
 		i++
 		if (i%500) == 0 && len(subjects) != i {
 			batches = append(batches, batch)
@@ -392,10 +640,19 @@ func (repo *bookingRepository) DeleteMulti(ctx context.Context, subjects []*Book
 		}
 	}
 
+	for i, subject := range afterSubjects {
+		// The document written is the one chosen before the before middleware, which can change the key.
+		if err := repo.afterDelete(ctx, repo.withKey(subject, written[i]), afterOpts[i]...); err != nil {
+			return xerrors.Errorf("after delete error(%d) [%v]: %w", i, written[i], err)
+		}
+	}
+
 	return nil
 }
 
 // DeleteMultiByReservations - delete `Booking` in bulk by array of `Booking.Reservation`
+// The after middleware are called once all the batches are committed.
+// When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *bookingRepository) DeleteMultiByReservations(ctx context.Context, reservations []string, opts ...DeleteOption) (er error) {
 	subjects := make([]*Booking, len(reservations))
 
@@ -411,7 +668,25 @@ func (repo *bookingRepository) DeleteMultiByReservations(ctx context.Context, re
 		subjects[i] = subject
 	}
 
-	return repo.DeleteMulti(ctx, subjects, opts...)
+	return repo.deleteMultiByKeys(ctx, subjects, reservations, opts...)
+}
+
+// deleteMultiByKeys is DeleteMulti for DeleteMultiByReservations: the after middleware of DeleteMultiByReservations
+// get a copy of the keys that were used, taken before the delete.
+func (repo *bookingRepository) deleteMultiByKeys(ctx context.Context, subjects []*Booking, keys []string, opts ...DeleteOption) error {
+	written := append([]string(nil), keys...)
+	// The before middleware can change opts while the subjects are deleted. The after middleware get the request.
+	writtenOpts := append([]DeleteOption(nil), opts...)
+
+	if err := repo.DeleteMulti(ctx, subjects, opts...); err != nil {
+		return err
+	}
+
+	if err := repo.afterDeleteByReservation(ctx, written, writtenOpts...); err != nil {
+		return xerrors.Errorf("after delete by keys error: %w", err)
+	}
+
+	return nil
 }
 
 // SearchWithTx - search documents in transaction
@@ -604,6 +879,13 @@ func (repo *bookingRepository) DeleteMultiByReservationsWithTx(ctx context.Conte
 }
 
 func (repo *bookingRepository) get(v interface{}, doc *firestore.DocumentRef, _ ...GetOption) (*Booking, error) {
+	subject, _, err := repo.getWithSnapshot(v, doc)
+
+	return subject, err
+}
+
+// getWithSnapshot is get that returns the snapshot too, from which the data can be read again.
+func (repo *bookingRepository) getWithSnapshot(v interface{}, doc *firestore.DocumentRef, _ ...GetOption) (*Booking, *firestore.DocumentSnapshot, error) {
 	var (
 		snapShot *firestore.DocumentSnapshot
 		err      error
@@ -615,24 +897,24 @@ func (repo *bookingRepository) get(v interface{}, doc *firestore.DocumentRef, _ 
 	case context.Context:
 		snapShot, err = doc.Get(x)
 	default:
-		return nil, xerrors.Errorf("invalid type: %v", x)
+		return nil, nil, xerrors.Errorf("invalid type: %v", x)
 	}
 
 	if err != nil {
 		if status.Code(err) == codes.NotFound {
-			return nil, ErrNotFound
+			return nil, nil, ErrNotFound
 		}
-		return nil, xerrors.Errorf("error in Get method: %w", err)
+		return nil, nil, xerrors.Errorf("error in Get method: %w", err)
 	}
 
 	subject := new(Booking)
 	if err := snapShot.DataTo(&subject); err != nil {
-		return nil, xerrors.Errorf("error in DataTo method: %w", err)
+		return nil, nil, xerrors.Errorf("error in DataTo method: %w", err)
 	}
 
 	subject.Reservation = snapShot.Ref.ID
 
-	return subject, nil
+	return subject, snapShot, nil
 }
 
 func (repo *bookingRepository) getMulti(v interface{}, reservations []string, _ ...GetOption) ([]*Booking, error) {
