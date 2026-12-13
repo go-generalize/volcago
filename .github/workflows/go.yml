@@ -324,10 +324,14 @@ jobs:
           # The version, the parts and the commit of each release tag, which every job requires: a tag
           # pushed meanwhile would otherwise go uncompared. Whether each release is published, which
           # decides what is compared, asks GitHub: it is checked once more after every part ran.
+          plan="$(API_COMPAT_PRINT_PLAN=local scripts/api_compat.sh)"
+          states="$(API_COMPAT_PRINT_PLAN=1 scripts/api_compat.sh)"
+          test -n "$plan"
+          test -n "$states"
           {
             echo "parts=$parts"
-            echo "plan=$(API_COMPAT_PRINT_PLAN=local scripts/api_compat.sh)"
-            echo "states=$(API_COMPAT_PRINT_PLAN=1 scripts/api_compat.sh)"
+            echo "plan=$plan"
+            echo "states=$states"
           } >>"$GITHUB_OUTPUT"
 
   api-compat-check:

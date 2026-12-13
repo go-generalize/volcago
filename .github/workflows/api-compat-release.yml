@@ -173,12 +173,16 @@ jobs:
             split(" ") | {goos: .[0], goarch: .[1], archive: .[2], os: .[3],
               root: (if .[0] == "linux" and .[1] == "amd64" then "1" else "0" end)} |
             . + {part: $parts[]}] | {include: .}')"
+          # What every part requires, so that none compares other releases than the build found;
+          # whether each release is published asks GitHub and is checked once after the parts.
+          plan="$(API_COMPAT_PRINT_PLAN=local scripts/api_compat.sh)"
+          states="$(API_COMPAT_PRINT_PLAN=1 scripts/api_compat.sh)"
+          test -n "$plan"
+          test -n "$states"
           {
             echo "matrix=$matrix"
-            # What every part requires, so that none compares other releases than the build found;
-            # whether each release is published asks GitHub and is checked once after the parts.
-            echo "plan=$(API_COMPAT_PRINT_PLAN=local scripts/api_compat.sh)"
-            echo "states=$(API_COMPAT_PRINT_PLAN=1 scripts/api_compat.sh)"
+            echo "plan=$plan"
+            echo "states=$states"
           } >>"$GITHUB_OUTPUT"
 
       - id: upload
