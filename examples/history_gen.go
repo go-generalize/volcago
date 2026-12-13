@@ -271,8 +271,7 @@ func (repo *historyRepository) afterDelete(ctx context.Context, afters []History
 	return nil
 }
 
-// afterDeleteOneByID is afterDeleteByID for a key. The caller does not need the name of the type, which a
-// parameter of the same name, such as a key named String, hides.
+// afterDeleteOneByID is afterDeleteByID for a key.
 func (repo *historyRepository) afterDeleteOneByID(ctx context.Context, afters []HistoryRepositoryAfterMiddleware, key string, opts ...DeleteOption) error {
 	return repo.afterDeleteByID(ctx, afters, []string{key}, opts...)
 }
@@ -517,7 +516,7 @@ func (repo *historyRepository) DeleteByID(ctx context.Context, id string, opts .
 	if repo.collectionGroup != nil {
 		return ErrNotAvailableCG
 	}
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
+	// The after middleware are taken before anything is read.
 	return repo.deleteWithAfters(ctx, repo.afterMiddlewares(), id, opts...)
 }
 
@@ -791,7 +790,7 @@ func (repo *historyRepository) DeleteMultiByIDs(ctx context.Context, ids []strin
 	if repo.collectionGroup != nil {
 		return ErrNotAvailableCG
 	}
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
+	// The after middleware are taken before anything is read.
 	return repo.deleteMultiByKeys(ctx, repo.afterMiddlewares(), ids, opts...)
 }
 

@@ -17,33 +17,33 @@ import (
 // BookingRepository - Repository of Booking
 type BookingRepository interface {
 	// Single
-	Get(ctx context.Context, reservation string, opts ...GetOption) (*Booking, error)
+	Get(ctx context.Context, id string, opts ...GetOption) (*Booking, error)
 	GetWithDoc(ctx context.Context, doc *firestore.DocumentRef, opts ...GetOption) (*Booking, error)
 	Insert(ctx context.Context, subject *Booking) (_ string, err error)
 	Update(ctx context.Context, subject *Booking) (err error)
 	StrictUpdate(ctx context.Context, id string, param *BookingUpdateParam, opts ...firestore.Precondition) error
 	Delete(ctx context.Context, subject *Booking, opts ...DeleteOption) (err error)
-	DeleteByReservation(ctx context.Context, reservation string, opts ...DeleteOption) (err error)
+	DeleteByReservation(ctx context.Context, id string, opts ...DeleteOption) (err error)
 	// Multiple
-	GetMulti(ctx context.Context, reservations []string, opts ...GetOption) ([]*Booking, error)
+	GetMulti(ctx context.Context, ids []string, opts ...GetOption) ([]*Booking, error)
 	InsertMulti(ctx context.Context, subjects []*Booking) (_ []string, er error)
 	UpdateMulti(ctx context.Context, subjects []*Booking) (er error)
 	DeleteMulti(ctx context.Context, subjects []*Booking, opts ...DeleteOption) (er error)
-	DeleteMultiByReservations(ctx context.Context, reservations []string, opts ...DeleteOption) (er error)
+	DeleteMultiByReservations(ctx context.Context, ids []string, opts ...DeleteOption) (er error)
 	// Single(Transaction)
-	GetWithTx(tx *firestore.Transaction, reservation string, opts ...GetOption) (*Booking, error)
+	GetWithTx(tx *firestore.Transaction, id string, opts ...GetOption) (*Booking, error)
 	GetWithDocWithTx(tx *firestore.Transaction, doc *firestore.DocumentRef, opts ...GetOption) (*Booking, error)
 	InsertWithTx(ctx context.Context, tx *firestore.Transaction, subject *Booking) (_ string, err error)
 	UpdateWithTx(ctx context.Context, tx *firestore.Transaction, subject *Booking) (err error)
 	StrictUpdateWithTx(tx *firestore.Transaction, id string, param *BookingUpdateParam, opts ...firestore.Precondition) error
 	DeleteWithTx(ctx context.Context, tx *firestore.Transaction, subject *Booking, opts ...DeleteOption) (err error)
-	DeleteByReservationWithTx(ctx context.Context, tx *firestore.Transaction, reservation string, opts ...DeleteOption) (err error)
+	DeleteByReservationWithTx(ctx context.Context, tx *firestore.Transaction, id string, opts ...DeleteOption) (err error)
 	// Multiple(Transaction)
-	GetMultiWithTx(tx *firestore.Transaction, reservations []string, opts ...GetOption) ([]*Booking, error)
+	GetMultiWithTx(tx *firestore.Transaction, ids []string, opts ...GetOption) ([]*Booking, error)
 	InsertMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*Booking) (_ []string, er error)
 	UpdateMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*Booking) (er error)
 	DeleteMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*Booking, opts ...DeleteOption) (er error)
-	DeleteMultiByReservationsWithTx(ctx context.Context, tx *firestore.Transaction, reservations []string, opts ...DeleteOption) (er error)
+	DeleteMultiByReservationsWithTx(ctx context.Context, tx *firestore.Transaction, ids []string, opts ...DeleteOption) (er error)
 	// Search
 	Search(ctx context.Context, param *BookingSearchParam, q *firestore.Query) ([]*Booking, error)
 	SearchWithTx(tx *firestore.Transaction, param *BookingSearchParam, q *firestore.Query) ([]*Booking, error)
@@ -52,7 +52,7 @@ type BookingRepository interface {
 	// misc
 	GetCollection() *firestore.CollectionRef
 	GetCollectionName() string
-	GetDocRef(reservation string) *firestore.DocumentRef
+	GetDocRef(id string) *firestore.DocumentRef
 	RunInTransaction() func(ctx context.Context, f func(context.Context, *firestore.Transaction) error, opts ...firestore.TransactionOption) (err error)
 }
 
@@ -61,7 +61,7 @@ type BookingRepositoryMiddleware interface {
 	BeforeInsert(ctx context.Context, subject *Booking) (bool, error)
 	BeforeUpdate(ctx context.Context, old, subject *Booking) (bool, error)
 	BeforeDelete(ctx context.Context, subject *Booking, opts ...DeleteOption) (bool, error)
-	BeforeDeleteByReservation(ctx context.Context, reservations []string, opts ...DeleteOption) (bool, error)
+	BeforeDeleteByReservation(ctx context.Context, ids []string, opts ...DeleteOption) (bool, error)
 }
 
 // BookingRepositoryAfterMiddleware - after middleware of BookingRepository
@@ -257,8 +257,7 @@ func (repo *bookingRepository) afterDelete(ctx context.Context, afters []Booking
 	return nil
 }
 
-// afterDeleteOneByReservation is afterDeleteByReservation for a key. The caller does not need the name of the type, which a
-// parameter of the same name, such as a key named String, hides.
+// afterDeleteOneByReservation is afterDeleteByReservation for a key.
 func (repo *bookingRepository) afterDeleteOneByReservation(ctx context.Context, afters []BookingRepositoryAfterMiddleware, key string, opts ...DeleteOption) error {
 	return repo.afterDeleteByReservation(ctx, afters, []string{key}, opts...)
 }
@@ -285,8 +284,8 @@ func (repo *bookingRepository) GetCollectionName() string {
 }
 
 // GetDocRef - *firestore.DocumentRef getter
-func (repo *bookingRepository) GetDocRef(reservation string) *firestore.DocumentRef {
-	return repo.GetCollection().Doc(reservation)
+func (repo *bookingRepository) GetDocRef(id string) *firestore.DocumentRef {
+	return repo.GetCollection().Doc(id)
 }
 
 // RunInTransaction - (*firestore.Client).RunTransaction getter
@@ -320,8 +319,8 @@ func (repo *bookingRepository) SearchByParam(ctx context.Context, param *Booking
 }
 
 // Get - get `Booking` by `Booking.Reservation`
-func (repo *bookingRepository) Get(ctx context.Context, reservation string, opts ...GetOption) (*Booking, error) {
-	doc := repo.GetDocRef(reservation)
+func (repo *bookingRepository) Get(ctx context.Context, id string, opts ...GetOption) (*Booking, error) {
+	doc := repo.GetDocRef(id)
 	return repo.get(ctx, doc, opts...)
 }
 
@@ -453,9 +452,9 @@ func (repo *bookingRepository) deleteSubject(ctx context.Context, subject *Booki
 
 // DeleteByReservation - delete `Booking` by `Booking.Reservation`
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
-func (repo *bookingRepository) DeleteByReservation(ctx context.Context, reservation string, opts ...DeleteOption) (err error) {
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
-	return repo.deleteWithAfters(ctx, repo.afterMiddlewares(), reservation, opts...)
+func (repo *bookingRepository) DeleteByReservation(ctx context.Context, id string, opts ...DeleteOption) (err error) {
+	// The after middleware are taken before anything is read.
+	return repo.deleteWithAfters(ctx, repo.afterMiddlewares(), id, opts...)
 }
 
 // deleteWithAfters is DeleteByReservation with the after middleware that the caller took when it started.
@@ -477,8 +476,8 @@ func (repo *bookingRepository) deleteWithAfters(ctx context.Context, afters []Bo
 }
 
 // GetMulti - get `Booking` in bulk by array of `Booking.Reservation`
-func (repo *bookingRepository) GetMulti(ctx context.Context, reservations []string, opts ...GetOption) ([]*Booking, error) {
-	return repo.getMulti(ctx, reservations, opts...)
+func (repo *bookingRepository) GetMulti(ctx context.Context, ids []string, opts ...GetOption) ([]*Booking, error) {
+	return repo.getMulti(ctx, ids, opts...)
 }
 
 // InsertMulti - bulk insert of `Booking`
@@ -712,9 +711,9 @@ func (repo *bookingRepository) deleteMulti(ctx context.Context, afters []Booking
 // DeleteMultiByReservations - delete `Booking` in bulk by array of `Booking.Reservation`
 // The after middleware are called once all the batches are committed.
 // When one of them returns an error, the error is returned, and the data stays deleted.
-func (repo *bookingRepository) DeleteMultiByReservations(ctx context.Context, reservations []string, opts ...DeleteOption) (er error) {
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
-	return repo.deleteMultiByKeys(ctx, repo.afterMiddlewares(), reservations, opts...)
+func (repo *bookingRepository) DeleteMultiByReservations(ctx context.Context, ids []string, opts ...DeleteOption) (er error) {
+	// The after middleware are taken before anything is read.
+	return repo.deleteMultiByKeys(ctx, repo.afterMiddlewares(), ids, opts...)
 }
 
 // deleteMultiByKeys is DeleteMultiByReservations with the after middleware that the caller took when it started.
@@ -765,8 +764,8 @@ func (repo *bookingRepository) SearchByParamWithTx(tx *firestore.Transaction, pa
 }
 
 // GetWithTx - get `Booking` by `Booking.Reservation` in transaction
-func (repo *bookingRepository) GetWithTx(tx *firestore.Transaction, reservation string, opts ...GetOption) (*Booking, error) {
-	doc := repo.GetDocRef(reservation)
+func (repo *bookingRepository) GetWithTx(tx *firestore.Transaction, id string, opts ...GetOption) (*Booking, error) {
+	doc := repo.GetDocRef(id)
 	return repo.get(tx, doc, opts...)
 }
 
@@ -808,8 +807,8 @@ func (repo *bookingRepository) DeleteWithTx(ctx context.Context, tx *firestore.T
 }
 
 // DeleteByReservationWithTx - delete `Booking` by `Booking.Reservation` in transaction
-func (repo *bookingRepository) DeleteByReservationWithTx(ctx context.Context, tx *firestore.Transaction, reservation string, opts ...DeleteOption) (err error) {
-	subject, err := repo.Get(context.Background(), reservation)
+func (repo *bookingRepository) DeleteByReservationWithTx(ctx context.Context, tx *firestore.Transaction, id string, opts ...DeleteOption) (err error) {
+	subject, err := repo.Get(context.Background(), id)
 	if err != nil {
 		return xerrors.Errorf("error in Get method: %w", err)
 	}
@@ -818,12 +817,12 @@ func (repo *bookingRepository) DeleteByReservationWithTx(ctx context.Context, tx
 		return xerrors.Errorf("before delete error: %w", err)
 	}
 
-	return repo.deleteByReservation(tx, reservation)
+	return repo.deleteByReservation(tx, id)
 }
 
 // GetMultiWithTx - get `Booking` in bulk by array of `Booking.Reservation` in transaction
-func (repo *bookingRepository) GetMultiWithTx(tx *firestore.Transaction, reservations []string, opts ...GetOption) ([]*Booking, error) {
-	return repo.getMulti(tx, reservations, opts...)
+func (repo *bookingRepository) GetMultiWithTx(tx *firestore.Transaction, ids []string, opts ...GetOption) ([]*Booking, error) {
+	return repo.getMulti(tx, ids, opts...)
 }
 
 // InsertMultiWithTx - bulk insert of `Booking` in transaction
@@ -847,21 +846,21 @@ func (repo *bookingRepository) InsertMultiWithTx(ctx context.Context, tx *firest
 		next[tx] = make(map[string]*Unique)
 		ctx = context.WithValue(ctx, struct{ uniqueReservations struct{} }{}, next)
 	}
-	reservations := make([]string, len(subjects))
+	ids := make([]string, len(subjects))
 
 	for i := range subjects {
 		if err := repo.beforeInsert(ctx, subjects[i]); err != nil {
 			return nil, xerrors.Errorf("before insert error(%d) [%v]: %w", i, subjects[i].Reservation, err)
 		}
 
-		reservation, err := repo.insert(tx, subjects[i])
+		id, err := repo.insert(tx, subjects[i])
 		if err != nil {
 			return nil, xerrors.Errorf("error in insert method(%d) [%v]: %w", i, subjects[i].Reservation, err)
 		}
-		reservations[i] = reservation
+		ids[i] = id
 	}
 
-	return reservations, nil
+	return ids, nil
 }
 
 // UpdateMultiWithTx - bulk update of `Booking` in transaction
@@ -917,16 +916,16 @@ func (repo *bookingRepository) DeleteMultiWithTx(ctx context.Context, tx *firest
 }
 
 // DeleteMultiByReservationWithTx - delete `Booking` in bulk by array of `Booking.Reservation` in transaction
-func (repo *bookingRepository) DeleteMultiByReservationsWithTx(ctx context.Context, tx *firestore.Transaction, reservations []string, opts ...DeleteOption) (er error) {
+func (repo *bookingRepository) DeleteMultiByReservationsWithTx(ctx context.Context, tx *firestore.Transaction, ids []string, opts ...DeleteOption) (er error) {
 
-	for i := range reservations {
-		dr := repo.GetDocRef(reservations[i])
+	for i := range ids {
+		dr := repo.GetDocRef(ids[i])
 		subject, err := repo.get(context.Background(), dr)
 		if err != nil {
 			if status.Code(err) == codes.NotFound {
-				return xerrors.Errorf("not found(%d) [%v]", i, reservations[i])
+				return xerrors.Errorf("not found(%d) [%v]", i, ids[i])
 			}
-			return xerrors.Errorf("error in get method(%d) [%v]: %w", i, reservations[i], err)
+			return xerrors.Errorf("error in get method(%d) [%v]: %w", i, ids[i], err)
 		}
 
 		if err := repo.beforeDelete(context.WithValue(ctx, transactionInProgressKey{}, tx), subject, opts...); err != nil {
@@ -934,9 +933,9 @@ func (repo *bookingRepository) DeleteMultiByReservationsWithTx(ctx context.Conte
 		}
 	}
 
-	for i := range reservations {
-		if err := repo.deleteByReservation(tx, reservations[i]); err != nil {
-			return xerrors.Errorf("error in delete method(%d) [%v]: %w", i, reservations[i], err)
+	for i := range ids {
+		if err := repo.deleteByReservation(tx, ids[i]); err != nil {
+			return xerrors.Errorf("error in delete method(%d) [%v]: %w", i, ids[i], err)
 		}
 	}
 
@@ -982,16 +981,16 @@ func (repo *bookingRepository) getWithSnapshot(v interface{}, doc *firestore.Doc
 	return subject, snapShot, nil
 }
 
-func (repo *bookingRepository) getMulti(v interface{}, reservations []string, _ ...GetOption) ([]*Booking, error) {
+func (repo *bookingRepository) getMulti(v interface{}, ids []string, _ ...GetOption) ([]*Booking, error) {
 	var (
 		snapShots []*firestore.DocumentSnapshot
 		err       error
 		collect   = repo.GetCollection()
-		drs       = make([]*firestore.DocumentRef, len(reservations))
+		drs       = make([]*firestore.DocumentRef, len(ids))
 	)
 
-	for i, reservation := range reservations {
-		ref := collect.Doc(reservation)
+	for i, id := range ids {
+		ref := collect.Doc(id)
 		drs[i] = ref
 	}
 
@@ -1008,7 +1007,7 @@ func (repo *bookingRepository) getMulti(v interface{}, reservations []string, _ 
 		return nil, xerrors.Errorf("error in GetAll method: %w", err)
 	}
 
-	subjects := make([]*Booking, 0, len(reservations))
+	subjects := make([]*Booking, 0, len(ids))
 	mErr := NewMultiErrors()
 	for i, snapShot := range snapShots {
 		if !snapShot.Exists() {
@@ -1105,8 +1104,8 @@ func (repo *bookingRepository) strictUpdate(v interface{}, id string, param *Boo
 	return nil
 }
 
-func (repo *bookingRepository) deleteByReservation(v interface{}, reservation string) error {
-	dr := repo.GetDocRef(reservation)
+func (repo *bookingRepository) deleteByReservation(v interface{}, id string) error {
+	dr := repo.GetDocRef(id)
 	var err error
 
 	switch x := v.(type) {

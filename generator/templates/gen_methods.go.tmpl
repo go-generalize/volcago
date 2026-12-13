@@ -207,7 +207,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteByFunc" . }} {
 		return ErrNotAvailableCG
 	}
 {{- end }}
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
+	// The after middleware are taken before anything is read.
 	return repo.deleteWithAfters(ctx, repo.afterMiddlewares(), {{ .KeyValueName }}, opts...)
 }
 
@@ -525,7 +525,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiByFunc" . }} {
 		return ErrNotAvailableCG
 	}
 {{- end }}
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
+	// The after middleware are taken before anything is read.
 	return repo.deleteMultiByKeys(ctx, repo.afterMiddlewares(), {{ PluralForm .KeyValueName }}, opts...)
 }
 

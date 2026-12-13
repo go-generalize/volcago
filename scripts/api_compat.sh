@@ -24,6 +24,16 @@
 #   API_COMPAT_CLI            the release build of the CLI for this platform; else a stand-in is built
 #   API_COMPAT_PRINT_VERSION  1 prints the version to be released and stops
 #   API_COMPAT_ROOT           0 leaves out the comparison of the root module
+#   API_COMPAT_PART           runs some parts of the check, separated by commas, to run them in
+#                             parallel: a release (that release with the fixtures of its tag, and the
+#                             root module with it), head (the fixtures of HEAD with the last release)
+#                             or all (every fixture of HEAD with the CLI of the checkout); else every
+#                             part
+#   API_COMPAT_PRINT_PARTS    1 prints the parts, one per line, and stops
+#   API_COMPAT_PRINT_PLAN     1 prints on one line what the parts depend on, the version, the parts,
+#                             and the commit of each release with whether it is published, built or
+#                             skipped, and stops: each part of a run in parallel requires the same;
+#                             local leaves out whether they are published, which asks GitHub
 set -euo pipefail
 unset CDPATH TAR_OPTIONS
 # awk compares the strings as bytes.
@@ -190,6 +200,36 @@ if [ "${API_COMPAT_PRINT_VERSION:-}" = 1 ]; then
 	printf '%s\n' "$candidate"
 	exit 0
 fi
+# Every part runs the same setup and compares a share of what a run without a part compares; together
+# they compare all of it.
+parts=(${releases[@]+"${releases[@]}"})
+if [ "${#releases[@]}" -gt 0 ]; then
+	parts+=(head)
+fi
+parts+=(all)
+if [ "${API_COMPAT_PRINT_PARTS:-}" = 1 ]; then
+	printf '%s\n' "${parts[@]}"
+	exit 0
+fi
+part="${API_COMPAT_PART:-}"
+selected=()
+if [ -n "$part" ]; then
+	IFS=, read -r -a selected <<<"$part"
+	for p in ${selected[@]+"${selected[@]}"}; do
+		if ! printf '%s\n' "${parts[@]}" | grep -qxF -- "$p"; then
+			echo "API_COMPAT_PART lists $p, not one of the parts: ${parts[*]}" >&2
+			exit 1
+		fi
+	done
+	if [ "${#selected[@]}" -eq 0 ]; then
+		echo "API_COMPAT_PART lists no part" >&2
+		exit 1
+	fi
+fi
+# runs PART tells whether this run runs PART.
+runs() {
+	[ -z "$part" ] || printf '%s\n' "${selected[@]}" | grep -qxF -- "$1"
+}
 for v in ${releases[@]+"${releases[@]}"}; do
 	if ! git rev-parse -q --verify "refs/tags/$v^{commit}" >/dev/null; then
 		echo "tag $v is not in the repository; run git fetch --tags" >&2
@@ -227,8 +267,6 @@ install_mockgen() {
 	build_tool "$1/mockgen$exe" go.uber.org/mock "$version" go.uber.org/mock/mockgen
 }
 
-echo "The generators run for $(go env GOOS)/$(go env GOARCH)"
-mkdir "$tmp/current"
 # Without API_COMPAT_CLI, the CLI of the checkout is built as cmd/volcago/.goreleaser.yml builds a
 # release, with the candidate version set at link time. The released CLIs are the published ones.
 release_ldflags() {
@@ -316,6 +354,30 @@ unreleased() {
 	echo "${line#* }"
 }
 
+if [ "${API_COMPAT_PRINT_PLAN:-}" = 1 ] || [ "${API_COMPAT_PRINT_PLAN:-}" = local ]; then
+	plan=("$candidate")
+	for p in "${parts[@]}"; do
+		if [ "$p" = head ] || [ "$p" = all ]; then
+			plan+=("$p")
+			continue
+		fi
+		if [ "$API_COMPAT_PRINT_PLAN" = local ]; then
+			plan+=("$p=$(git rev-parse "refs/tags/$p^{commit}")")
+			continue
+		fi
+		action="$(unreleased "$p")" || exit 1
+		if [ -z "$action" ]; then
+			action=missing
+			if release_published "$p"; then
+				action=published
+			fi
+		fi
+		plan+=("$p=$(git rev-parse "refs/tags/$p^{commit}"):$action")
+	done
+	printf '%s\n' "${plan[*]}"
+	exit 0
+fi
+
 # release_digest VERSION ARCHIVE prints the SHA-256 that GitHub records for ARCHIVE of the release
 # VERSION, and fails unless the release is immutable.
 release_digest() {
@@ -384,6 +446,8 @@ released_cli() {
 	check_cli "$dir/volcago$exe" "$version"
 }
 
+echo "The generators run for $(go env GOOS)/$(go env GOARCH)"
+mkdir "$tmp/current"
 if [ -n "${API_COMPAT_CLI:-}" ]; then
 	# The release workflow checks the CLI that GoReleaser built for this platform, which it publishes.
 	echo "The CLI of the checkout is $API_COMPAT_CLI"
@@ -3634,11 +3698,13 @@ usable=()
 for v in ${releases[@]+"${releases[@]}"}; do
 	# The root module is compared for every platform in each run; API_COMPAT_ROOT=0 leaves it out
 	# of a run for another platform of the generators.
-	if [ "${API_COMPAT_ROOT:-1}" != 0 ]; then
+	if [ "${API_COMPAT_ROOT:-1}" != 0 ] && runs "$v"; then
 		compare_root "$v"
 	fi
 	if skipped_release "$v"; then
-		echo "The generated API is not compared with $v, which scripts/api_compat_unreleased.txt lists to skip"
+		if runs "$v"; then
+			echo "The generated API is not compared with $v, which scripts/api_compat_unreleased.txt lists to skip"
+		fi
 		continue
 	fi
 	usable+=("$v")
@@ -3646,12 +3712,14 @@ for v in ${releases[@]+"${releases[@]}"}; do
 	if [ -z "$action" ]; then
 		published="$v"
 	fi
-	compare "$v" "refs/tags/$v" "$v"
+	if runs "$v"; then
+		compare "$v" "refs/tags/$v" "$v"
+	fi
 done
 # The fixtures of HEAD cover the cases added since the last release. They run with the last release
 # that is not skipped and, when that one has no release on GitHub, also with the last published one:
 # a tag built from source can share a change of the candidate that breaks what users received.
-if [ "${#usable[@]}" -gt 0 ]; then
+if [ "${#usable[@]}" -gt 0 ] && runs head; then
 	last="${usable[${#usable[@]}-1]}"
 	compare HEAD HEAD "$last" "$last"
 	if [ -n "${published:-}" ] && [ "$published" != "$last" ]; then
@@ -3663,6 +3731,12 @@ fi
 # release, and with a development build of it, whose output TestGolden compares with the committed
 # files. Apart from the version in the header, the two must write the same files, mocks included,
 # and the output must compile, tests included.
+if ! runs all; then
+	if [ "$status" -eq 0 ]; then
+		echo "The generated API is compatible in part $part"
+	fi
+	exit "$status"
+fi
 echo "Generating every fixture of HEAD with volcago $candidate and with a development build"
 mkdir "$tmp/devel"
 go build -buildvcs=false -o "$tmp/devel/volcago$exe" ./cmd/volcago
@@ -3709,7 +3783,9 @@ done
 generate HEAD-all HEAD installed
 compare_installed HEAD-all
 
-if [ "$status" -eq 0 ] && [ "${#releases[@]}" -gt 0 ]; then
+if [ "$status" -eq 0 ] && [ -n "$part" ]; then
+	echo "The generated API is compatible in part $part"
+elif [ "$status" -eq 0 ] && [ "${#releases[@]}" -gt 0 ]; then
 	echo "The generated API is compatible with ${releases[*]}"
 fi
 exit "$status"

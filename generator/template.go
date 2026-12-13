@@ -34,24 +34,26 @@ type UniqueInfo struct {
 }
 
 type templateParameter struct {
-	AppVersion        string
-	PackageName       string
-	CollectionName    string
-	ImportName        string
-	GeneratedFileName string
-	FileName          string
-	StructName        string
-	StructNameRef     string
-	ModelImportPath   string
-	MockGenPath       string
-	MockOutputPath    string
+	AppVersion     string
+	PackageName    string
+	CollectionName string
+	// UniqueCollectionName is empty for the default collection, which unique_gen.go names.
+	UniqueCollectionName string
+	ImportName           string
+	GeneratedFileName    string
+	FileName             string
+	StructName           string
+	StructNameRef        string
+	ModelImportPath      string
+	MockGenPath          string
+	MockOutputPath       string
 
 	RepositoryStructName    string
 	RepositoryInterfaceName string
 
 	KeyFieldName string
 	KeyFieldType string
-	KeyValueName string // lower camel case
+	KeyValueName string // always keyValueName, whatever the name of the key field
 
 	FieldInfos  []*FieldInfo
 	UniqueInfos []*UniqueInfo

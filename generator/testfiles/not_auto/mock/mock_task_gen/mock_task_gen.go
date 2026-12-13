@@ -62,9 +62,9 @@ func (mr *MockTaskRepositoryMockRecorder) Delete(ctx, subject any, opts ...any) 
 }
 
 // DeleteByIdentity mocks base method.
-func (m *MockTaskRepository) DeleteByIdentity(ctx context.Context, identity string, opts ...model.DeleteOption) error {
+func (m *MockTaskRepository) DeleteByIdentity(ctx context.Context, id string, opts ...model.DeleteOption) error {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, identity}
+	varargs := []any{ctx, id}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -74,16 +74,16 @@ func (m *MockTaskRepository) DeleteByIdentity(ctx context.Context, identity stri
 }
 
 // DeleteByIdentity indicates an expected call of DeleteByIdentity.
-func (mr *MockTaskRepositoryMockRecorder) DeleteByIdentity(ctx, identity any, opts ...any) *gomock.Call {
+func (mr *MockTaskRepositoryMockRecorder) DeleteByIdentity(ctx, id any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, identity}, opts...)
+	varargs := append([]any{ctx, id}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteByIdentity", reflect.TypeOf((*MockTaskRepository)(nil).DeleteByIdentity), varargs...)
 }
 
 // DeleteByIdentityWithTx mocks base method.
-func (m *MockTaskRepository) DeleteByIdentityWithTx(ctx context.Context, tx *firestore.Transaction, identity string, opts ...model.DeleteOption) error {
+func (m *MockTaskRepository) DeleteByIdentityWithTx(ctx context.Context, tx *firestore.Transaction, id string, opts ...model.DeleteOption) error {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, tx, identity}
+	varargs := []any{ctx, tx, id}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -93,9 +93,9 @@ func (m *MockTaskRepository) DeleteByIdentityWithTx(ctx context.Context, tx *fir
 }
 
 // DeleteByIdentityWithTx indicates an expected call of DeleteByIdentityWithTx.
-func (mr *MockTaskRepositoryMockRecorder) DeleteByIdentityWithTx(ctx, tx, identity any, opts ...any) *gomock.Call {
+func (mr *MockTaskRepositoryMockRecorder) DeleteByIdentityWithTx(ctx, tx, id any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, tx, identity}, opts...)
+	varargs := append([]any{ctx, tx, id}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteByIdentityWithTx", reflect.TypeOf((*MockTaskRepository)(nil).DeleteByIdentityWithTx), varargs...)
 }
 
@@ -119,9 +119,9 @@ func (mr *MockTaskRepositoryMockRecorder) DeleteMulti(ctx, subjects any, opts ..
 }
 
 // DeleteMultiByIdentities mocks base method.
-func (m *MockTaskRepository) DeleteMultiByIdentities(ctx context.Context, identities []string, opts ...model.DeleteOption) error {
+func (m *MockTaskRepository) DeleteMultiByIdentities(ctx context.Context, ids []string, opts ...model.DeleteOption) error {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, identities}
+	varargs := []any{ctx, ids}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -131,16 +131,16 @@ func (m *MockTaskRepository) DeleteMultiByIdentities(ctx context.Context, identi
 }
 
 // DeleteMultiByIdentities indicates an expected call of DeleteMultiByIdentities.
-func (mr *MockTaskRepositoryMockRecorder) DeleteMultiByIdentities(ctx, identities any, opts ...any) *gomock.Call {
+func (mr *MockTaskRepositoryMockRecorder) DeleteMultiByIdentities(ctx, ids any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, identities}, opts...)
+	varargs := append([]any{ctx, ids}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteMultiByIdentities", reflect.TypeOf((*MockTaskRepository)(nil).DeleteMultiByIdentities), varargs...)
 }
 
 // DeleteMultiByIdentitiesWithTx mocks base method.
-func (m *MockTaskRepository) DeleteMultiByIdentitiesWithTx(ctx context.Context, tx *firestore.Transaction, identities []string, opts ...model.DeleteOption) error {
+func (m *MockTaskRepository) DeleteMultiByIdentitiesWithTx(ctx context.Context, tx *firestore.Transaction, ids []string, opts ...model.DeleteOption) error {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, tx, identities}
+	varargs := []any{ctx, tx, ids}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -150,9 +150,9 @@ func (m *MockTaskRepository) DeleteMultiByIdentitiesWithTx(ctx context.Context, 
 }
 
 // DeleteMultiByIdentitiesWithTx indicates an expected call of DeleteMultiByIdentitiesWithTx.
-func (mr *MockTaskRepositoryMockRecorder) DeleteMultiByIdentitiesWithTx(ctx, tx, identities any, opts ...any) *gomock.Call {
+func (mr *MockTaskRepositoryMockRecorder) DeleteMultiByIdentitiesWithTx(ctx, tx, ids any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, tx, identities}, opts...)
+	varargs := append([]any{ctx, tx, ids}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteMultiByIdentitiesWithTx", reflect.TypeOf((*MockTaskRepository)(nil).DeleteMultiByIdentitiesWithTx), varargs...)
 }
 
@@ -195,9 +195,9 @@ func (mr *MockTaskRepositoryMockRecorder) DeleteWithTx(ctx, tx, subject any, opt
 }
 
 // Get mocks base method.
-func (m *MockTaskRepository) Get(ctx context.Context, identity string, opts ...model.GetOption) (*model.Task, error) {
+func (m *MockTaskRepository) Get(ctx context.Context, id string, opts ...model.GetOption) (*model.Task, error) {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, identity}
+	varargs := []any{ctx, id}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -208,40 +208,40 @@ func (m *MockTaskRepository) Get(ctx context.Context, identity string, opts ...m
 }
 
 // Get indicates an expected call of Get.
-func (mr *MockTaskRepositoryMockRecorder) Get(ctx, identity any, opts ...any) *gomock.Call {
+func (mr *MockTaskRepositoryMockRecorder) Get(ctx, id any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, identity}, opts...)
+	varargs := append([]any{ctx, id}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockTaskRepository)(nil).Get), varargs...)
 }
 
 // GetByDesc mocks base method.
-func (m *MockTaskRepository) GetByDesc(ctx context.Context, description string) (*model.Task, error) {
+func (m *MockTaskRepository) GetByDesc(ctx context.Context, value string) (*model.Task, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetByDesc", ctx, description)
+	ret := m.ctrl.Call(m, "GetByDesc", ctx, value)
 	ret0, _ := ret[0].(*model.Task)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // GetByDesc indicates an expected call of GetByDesc.
-func (mr *MockTaskRepositoryMockRecorder) GetByDesc(ctx, description any) *gomock.Call {
+func (mr *MockTaskRepositoryMockRecorder) GetByDesc(ctx, value any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByDesc", reflect.TypeOf((*MockTaskRepository)(nil).GetByDesc), ctx, description)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByDesc", reflect.TypeOf((*MockTaskRepository)(nil).GetByDesc), ctx, value)
 }
 
 // GetByDescWithTx mocks base method.
-func (m *MockTaskRepository) GetByDescWithTx(tx *firestore.Transaction, description string) (*model.Task, error) {
+func (m *MockTaskRepository) GetByDescWithTx(tx *firestore.Transaction, value string) (*model.Task, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetByDescWithTx", tx, description)
+	ret := m.ctrl.Call(m, "GetByDescWithTx", tx, value)
 	ret0, _ := ret[0].(*model.Task)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // GetByDescWithTx indicates an expected call of GetByDescWithTx.
-func (mr *MockTaskRepositoryMockRecorder) GetByDescWithTx(tx, description any) *gomock.Call {
+func (mr *MockTaskRepositoryMockRecorder) GetByDescWithTx(tx, value any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByDescWithTx", reflect.TypeOf((*MockTaskRepository)(nil).GetByDescWithTx), tx, description)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByDescWithTx", reflect.TypeOf((*MockTaskRepository)(nil).GetByDescWithTx), tx, value)
 }
 
 // GetCollection mocks base method.
@@ -273,23 +273,23 @@ func (mr *MockTaskRepositoryMockRecorder) GetCollectionName() *gomock.Call {
 }
 
 // GetDocRef mocks base method.
-func (m *MockTaskRepository) GetDocRef(identity string) *firestore.DocumentRef {
+func (m *MockTaskRepository) GetDocRef(id string) *firestore.DocumentRef {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetDocRef", identity)
+	ret := m.ctrl.Call(m, "GetDocRef", id)
 	ret0, _ := ret[0].(*firestore.DocumentRef)
 	return ret0
 }
 
 // GetDocRef indicates an expected call of GetDocRef.
-func (mr *MockTaskRepositoryMockRecorder) GetDocRef(identity any) *gomock.Call {
+func (mr *MockTaskRepositoryMockRecorder) GetDocRef(id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetDocRef", reflect.TypeOf((*MockTaskRepository)(nil).GetDocRef), identity)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetDocRef", reflect.TypeOf((*MockTaskRepository)(nil).GetDocRef), id)
 }
 
 // GetMulti mocks base method.
-func (m *MockTaskRepository) GetMulti(ctx context.Context, identities []string, opts ...model.GetOption) ([]*model.Task, error) {
+func (m *MockTaskRepository) GetMulti(ctx context.Context, ids []string, opts ...model.GetOption) ([]*model.Task, error) {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, identities}
+	varargs := []any{ctx, ids}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -300,16 +300,16 @@ func (m *MockTaskRepository) GetMulti(ctx context.Context, identities []string, 
 }
 
 // GetMulti indicates an expected call of GetMulti.
-func (mr *MockTaskRepositoryMockRecorder) GetMulti(ctx, identities any, opts ...any) *gomock.Call {
+func (mr *MockTaskRepositoryMockRecorder) GetMulti(ctx, ids any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, identities}, opts...)
+	varargs := append([]any{ctx, ids}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMulti", reflect.TypeOf((*MockTaskRepository)(nil).GetMulti), varargs...)
 }
 
 // GetMultiWithTx mocks base method.
-func (m *MockTaskRepository) GetMultiWithTx(tx *firestore.Transaction, identities []string, opts ...model.GetOption) ([]*model.Task, error) {
+func (m *MockTaskRepository) GetMultiWithTx(tx *firestore.Transaction, ids []string, opts ...model.GetOption) ([]*model.Task, error) {
 	m.ctrl.T.Helper()
-	varargs := []any{tx, identities}
+	varargs := []any{tx, ids}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -320,9 +320,9 @@ func (m *MockTaskRepository) GetMultiWithTx(tx *firestore.Transaction, identitie
 }
 
 // GetMultiWithTx indicates an expected call of GetMultiWithTx.
-func (mr *MockTaskRepositoryMockRecorder) GetMultiWithTx(tx, identities any, opts ...any) *gomock.Call {
+func (mr *MockTaskRepositoryMockRecorder) GetMultiWithTx(tx, ids any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{tx, identities}, opts...)
+	varargs := append([]any{tx, ids}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMultiWithTx", reflect.TypeOf((*MockTaskRepository)(nil).GetMultiWithTx), varargs...)
 }
 
@@ -367,9 +367,9 @@ func (mr *MockTaskRepositoryMockRecorder) GetWithDocWithTx(tx, doc any, opts ...
 }
 
 // GetWithTx mocks base method.
-func (m *MockTaskRepository) GetWithTx(tx *firestore.Transaction, identity string, opts ...model.GetOption) (*model.Task, error) {
+func (m *MockTaskRepository) GetWithTx(tx *firestore.Transaction, id string, opts ...model.GetOption) (*model.Task, error) {
 	m.ctrl.T.Helper()
-	varargs := []any{tx, identity}
+	varargs := []any{tx, id}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -380,9 +380,9 @@ func (m *MockTaskRepository) GetWithTx(tx *firestore.Transaction, identity strin
 }
 
 // GetWithTx indicates an expected call of GetWithTx.
-func (mr *MockTaskRepositoryMockRecorder) GetWithTx(tx, identity any, opts ...any) *gomock.Call {
+func (mr *MockTaskRepositoryMockRecorder) GetWithTx(tx, id any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{tx, identity}, opts...)
+	varargs := append([]any{tx, id}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWithTx", reflect.TypeOf((*MockTaskRepository)(nil).GetWithTx), varargs...)
 }
 
@@ -661,9 +661,9 @@ func (mr *MockTaskRepositoryMiddlewareMockRecorder) BeforeDelete(ctx, subject an
 }
 
 // BeforeDeleteByIdentity mocks base method.
-func (m *MockTaskRepositoryMiddleware) BeforeDeleteByIdentity(ctx context.Context, identities []string, opts ...model.DeleteOption) (bool, error) {
+func (m *MockTaskRepositoryMiddleware) BeforeDeleteByIdentity(ctx context.Context, ids []string, opts ...model.DeleteOption) (bool, error) {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, identities}
+	varargs := []any{ctx, ids}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -674,9 +674,9 @@ func (m *MockTaskRepositoryMiddleware) BeforeDeleteByIdentity(ctx context.Contex
 }
 
 // BeforeDeleteByIdentity indicates an expected call of BeforeDeleteByIdentity.
-func (mr *MockTaskRepositoryMiddlewareMockRecorder) BeforeDeleteByIdentity(ctx, identities any, opts ...any) *gomock.Call {
+func (mr *MockTaskRepositoryMiddlewareMockRecorder) BeforeDeleteByIdentity(ctx, ids any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, identities}, opts...)
+	varargs := append([]any{ctx, ids}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BeforeDeleteByIdentity", reflect.TypeOf((*MockTaskRepositoryMiddleware)(nil).BeforeDeleteByIdentity), varargs...)
 }
 

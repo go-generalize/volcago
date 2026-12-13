@@ -58,10 +58,10 @@ type LockRepository interface {
 	GetDocRef(id string) *firestore.DocumentRef
 	RunInTransaction() func(ctx context.Context, f func(context.Context, *firestore.Transaction) error, opts ...firestore.TransactionOption) (err error)
 	// get by unique field
-	GetByText(ctx context.Context, text string, opts ...GetOption) (*model.Lock, error)
-	GetByTextWithTx(tx *firestore.Transaction, text string, opts ...GetOption) (*model.Lock, error)
-	GetByEmail(ctx context.Context, email string, opts ...GetOption) (*model.Lock, error)
-	GetByEmailWithTx(tx *firestore.Transaction, email string, opts ...GetOption) (*model.Lock, error)
+	GetByText(ctx context.Context, value string, opts ...GetOption) (*model.Lock, error)
+	GetByTextWithTx(tx *firestore.Transaction, value string, opts ...GetOption) (*model.Lock, error)
+	GetByEmail(ctx context.Context, value string, opts ...GetOption) (*model.Lock, error)
+	GetByEmailWithTx(tx *firestore.Transaction, value string, opts ...GetOption) (*model.Lock, error)
 }
 
 // LockRepositoryMiddleware - middleware of LockRepository
@@ -298,8 +298,7 @@ func (repo *lockRepository) afterDelete(ctx context.Context, afters []LockReposi
 	return nil
 }
 
-// afterDeleteOneByID is afterDeleteByID for a key. The caller does not need the name of the type, which a
-// parameter of the same name, such as a key named String, hides.
+// afterDeleteOneByID is afterDeleteByID for a key.
 func (repo *lockRepository) afterDeleteOneByID(ctx context.Context, afters []LockRepositoryAfterMiddleware, key string, opts ...DeleteOption) error {
 	return repo.afterDeleteByID(ctx, afters, []string{key}, opts...)
 }
@@ -545,7 +544,7 @@ func (repo *lockRepository) deleteSubject(ctx context.Context, subject *model.Lo
 // DeleteByID - delete `Lock` by `Lock.ID`
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *lockRepository) DeleteByID(ctx context.Context, id string, opts ...DeleteOption) (err error) {
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
+	// The after middleware are taken before anything is read.
 	return repo.deleteWithAfters(ctx, repo.afterMiddlewares(), id, opts...)
 }
 
@@ -824,7 +823,7 @@ func (repo *lockRepository) deleteMulti(ctx context.Context, afters []LockReposi
 // The after middleware are called once all the batches are committed.
 // When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *lockRepository) DeleteMultiByIDs(ctx context.Context, ids []string, opts ...DeleteOption) (er error) {
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
+	// The after middleware are taken before anything is read.
 	return repo.deleteMultiByKeys(ctx, repo.afterMiddlewares(), ids, opts...)
 }
 
@@ -1579,23 +1578,23 @@ func (repo *lockRepository) search(v interface{}, param *LockSearchParam, q *fir
 }
 
 // GetByText - get by Text
-func (repo *lockRepository) GetByText(ctx context.Context, text string, opts ...GetOption) (*model.Lock, error) {
-	return repo.getByXXX(ctx, "text", text, opts...)
+func (repo *lockRepository) GetByText(ctx context.Context, value string, opts ...GetOption) (*model.Lock, error) {
+	return repo.getByXXX(ctx, "text", value, opts...)
 }
 
 // GetByTextWithTx - get by Text in transaction
-func (repo *lockRepository) GetByTextWithTx(tx *firestore.Transaction, text string, opts ...GetOption) (*model.Lock, error) {
-	return repo.getByXXX(tx, "text", text, opts...)
+func (repo *lockRepository) GetByTextWithTx(tx *firestore.Transaction, value string, opts ...GetOption) (*model.Lock, error) {
+	return repo.getByXXX(tx, "text", value, opts...)
 }
 
 // GetByEmail - get by Email
-func (repo *lockRepository) GetByEmail(ctx context.Context, email string, opts ...GetOption) (*model.Lock, error) {
-	return repo.getByXXX(ctx, "Email", email, opts...)
+func (repo *lockRepository) GetByEmail(ctx context.Context, value string, opts ...GetOption) (*model.Lock, error) {
+	return repo.getByXXX(ctx, "Email", value, opts...)
 }
 
 // GetByEmailWithTx - get by Email in transaction
-func (repo *lockRepository) GetByEmailWithTx(tx *firestore.Transaction, email string, opts ...GetOption) (*model.Lock, error) {
-	return repo.getByXXX(tx, "Email", email, opts...)
+func (repo *lockRepository) GetByEmailWithTx(tx *firestore.Transaction, value string, opts ...GetOption) (*model.Lock, error) {
+	return repo.getByXXX(tx, "Email", value, opts...)
 }
 
 func (repo *lockRepository) getByXXX(v interface{}, field, value string, opts ...GetOption) (*model.Lock, error) {

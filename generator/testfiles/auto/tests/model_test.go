@@ -2214,6 +2214,155 @@ func TestJSONIgnoredFields(t *testing.T) {
 	}
 }
 
+// TestCustomUniqueCollection checks that a model generated with -unique-collection records its unique constraints
+// in that collection, not in Unique, and that the constraint holds.
+func TestCustomUniqueCollection(t *testing.T) {
+	client := initFirestoreClient(t)
+	repo := model.NewCustomUniqueRepository(client)
+	ctx := context.Background()
+
+	count := func(collection, value string) int {
+		t.Helper()
+
+		docs, err := client.Collection(collection).Where("Value", "==", value).Documents(ctx).GetAll()
+		if err != nil {
+			t.Fatalf("%+v", err)
+		}
+
+		return len(docs)
+	}
+
+	// The emulator keeps its data, so every run uses its own value.
+	email := fmt.Sprintf("custom-unique-%d@example.com", time.Now().UnixNano())
+
+	id, err := repo.Insert(ctx, &model.CustomUnique{Email: email})
+	if err != nil {
+		t.Fatalf("%+v", err)
+	}
+	deleted := false
+	defer func() {
+		if !deleted {
+			if err := repo.DeleteByID(ctx, id); err != nil {
+				t.Fatalf("%+v", err)
+			}
+		}
+	}()
+
+	if got := count("CustomUniqueRecords", email); got != 1 {
+		t.Errorf("records in CustomUniqueRecords = %d, want 1", got)
+	}
+	if got := count("Unique", email); got != 0 {
+		t.Errorf("records in Unique = %d, want 0", got)
+	}
+
+	if _, err := repo.Insert(ctx, &model.CustomUnique{Email: email}); !xerrors.Is(err, model.ErrUniqueConstraint) {
+		t.Errorf("want ErrUniqueConstraint, got %+v", err)
+	}
+
+	if err := repo.DeleteByID(ctx, id); err != nil {
+		t.Fatalf("%+v", err)
+	}
+	deleted = true
+
+	if got := count("CustomUniqueRecords", email); got != 0 {
+		t.Errorf("records in CustomUniqueRecords after the delete = %d, want 0", got)
+	}
+
+	// The value is free again.
+	id, err = repo.Insert(ctx, &model.CustomUnique{Email: email})
+	if err != nil {
+		t.Fatalf("%+v", err)
+	}
+	deleted = false
+}
+
+// insertFirstCustomUnique is a middleware of CustomUnique that runs insert when it gets the first subject, with the
+// context of the call, which carries the unique records written in its transaction.
+type insertFirstCustomUnique struct {
+	insert func(ctx context.Context) error
+	done   bool
+}
+
+func (m *insertFirstCustomUnique) BeforeInsert(ctx context.Context, _ *model.CustomUnique) (bool, error) {
+	if m.done {
+		return true, nil
+	}
+	m.done = true
+	return true, m.insert(ctx)
+}
+
+func (m *insertFirstCustomUnique) BeforeUpdate(context.Context, *model.CustomUnique, *model.CustomUnique) (bool, error) {
+	return true, nil
+}
+
+func (m *insertFirstCustomUnique) BeforeDelete(context.Context, *model.CustomUnique, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *insertFirstCustomUnique) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+// TestInsertMultiWithTxCustomUniqueCollections checks that the unique records written in a transaction are told
+// apart by collection: two models with the same collection and unique value give their records the same ID, and keep
+// them in different collections.
+func TestInsertMultiWithTxCustomUniqueCollections(t *testing.T) {
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+
+	t.Run("other unique collection", func(t *testing.T) {
+		email := "custom unique twin " + suffix
+		twinRepo := model.NewCustomUniqueTwinRepository(client)
+		var twinIDs []string
+		m := &insertFirstCustomUnique{}
+		repo := model.NewCustomUniqueRepository(client, m)
+		var ids []string
+		err := client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+			m.done = false
+			m.insert = func(cx context.Context) error {
+				var err error
+				twinIDs, err = twinRepo.InsertMultiWithTx(cx, tx, []*model.CustomUniqueTwin{{Email: email}})
+				return err
+			}
+			var err error
+			ids, err = repo.InsertMultiWithTx(ctx, tx, []*model.CustomUnique{{Email: email}})
+			return err
+		})
+		if err != nil {
+			t.Fatalf("want both inserted, got %+v", err)
+		}
+		if err := repo.DeleteMultiByIDs(ctx, ids); err != nil {
+			t.Fatalf("%+v", err)
+		}
+		if err := twinRepo.DeleteMultiByIDs(ctx, twinIDs); err != nil {
+			t.Fatalf("%+v", err)
+		}
+	})
+
+	t.Run("same unique collection", func(t *testing.T) {
+		email := "custom unique same " + suffix
+		other := model.NewCustomUniqueRepository(client)
+		m := &insertFirstCustomUnique{}
+		repo := model.NewCustomUniqueRepository(client, m)
+		err := client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+			m.done = false
+			m.insert = func(cx context.Context) error {
+				_, err := other.InsertMultiWithTx(cx, tx, []*model.CustomUnique{{Email: email}})
+				return err
+			}
+			_, err := repo.InsertMultiWithTx(ctx, tx, []*model.CustomUnique{{Email: email}})
+			return err
+		})
+		if !xerrors.Is(err, model.ErrUniqueConstraint) {
+			t.Fatalf("want ErrUniqueConstraint, got %+v", err)
+		}
+	})
+}
+
 // afterAccount is a middleware of Account that records the calls of its after middleware, with the state of the
 // account in the database that the call sees.
 type afterAccount struct {
