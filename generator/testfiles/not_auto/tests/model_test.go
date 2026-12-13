@@ -1275,27 +1275,39 @@ func TestInsertDuplicatedAndEmptyIdentity(t *testing.T) {
 	})
 
 	t.Run("EmptyIdentityWithTx", func(t *testing.T) {
-		// The error is returned by the call, not by the commit of the transaction.
+		// A transaction is left to its commit: the calls return no error, and the commit fails with what it holds,
+		// the unique records of the before middleware included.
 		empty := newTask("ew1")
 		empty.Identity = ""
 		var got error
-		_ = client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+		err := client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
 			_, got = taskRepo.InsertWithTx(cx, tx, empty)
 			return got
 		})
-		if got == nil {
-			t.Errorf("InsertWithTx: want an error, got nil")
+		if got != nil || err == nil {
+			t.Errorf("InsertWithTx: want no error from the call and an error from the commit, got %+v and %+v", got, err)
 		}
 
 		emptyMulti := newTask("ew2")
 		emptyMulti.Identity = ""
 		got = nil
-		_ = client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+		err = client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
 			_, got = taskRepo.InsertMultiWithTx(cx, tx, []*model.Task{emptyMulti})
 			return got
 		})
-		if got == nil {
-			t.Errorf("InsertMultiWithTx: want an error, got nil")
+		if got != nil || err == nil {
+			t.Errorf("InsertMultiWithTx: want no error from the call and an error from the commit, got %+v and %+v", got, err)
+		}
+
+		// Nothing of the failed transactions is left.
+		for _, tk := range []*model.Task{empty, emptyMulti} {
+			again := *tk
+			again.Identity = "InsertDuplicated_" + tk.Desc + "_again"
+			if _, err := taskRepo.Insert(ctx, &again); err != nil {
+				t.Errorf("%s: the unique value is left: %+v", tk.Desc, err)
+				continue
+			}
+			written = append(written, again.Identity)
 		}
 	})
 }

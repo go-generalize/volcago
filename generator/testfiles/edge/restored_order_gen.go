@@ -1042,16 +1042,16 @@ func (repo *restoredOrderRepository) insert(v interface{}, subject *RestoredOrde
 		err error
 	)
 
-	// The key is checked here, after the before middleware that can set it: the server rejects a document without an
-	// ID only when the write is sent, and for a transaction when it commits.
-	if subject.ID == "" {
-		return "", xerrors.New("the key of the document is empty")
-	}
-
 	switch x := v.(type) {
 	case *firestore.Transaction:
 		err = x.Create(dr, subject)
 	case context.Context:
+		// The key is checked here, after the before middleware that can set it: the server rejects a document without
+		// an ID only when the write is sent. A transaction is left to its commit, as the unique records that the
+		// before middleware wrote in it would be committed if the caller dropped the error.
+		if subject.ID == "" {
+			return "", xerrors.New("the key of the document is empty")
+		}
 		_, err = dr.Create(x, subject)
 	default:
 		return "", xerrors.Errorf("invalid type: %v", v)
