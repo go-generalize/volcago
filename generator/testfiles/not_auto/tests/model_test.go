@@ -1255,6 +1255,14 @@ func TestInsertDuplicatedAndEmptyIdentity(t *testing.T) {
 		if _, err := taskRepo.Get(ctx, first.Identity); !xerrors.Is(err, model.ErrNotFound) {
 			t.Errorf("want ErrNotFound, got %+v", err)
 		}
+		// The unique value of the first subject is not reserved by the call that failed.
+		retry := newTask("im3")
+		retry.Identity = newTask("im5").Identity
+		if _, err := taskRepo.Insert(ctx, retry); err != nil {
+			t.Errorf("the unique value is left: %+v", err)
+		} else {
+			written = append(written, retry.Identity)
+		}
 	})
 
 	t.Run("EmptyIdentity", func(t *testing.T) {

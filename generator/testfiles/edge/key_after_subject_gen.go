@@ -496,8 +496,24 @@ func (repo *keyAfterSubjectRepository) InsertMulti(ctx context.Context, subjects
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
-	// The documents of the call that have a given key: a second subject for one of them would overwrite the first one.
+
+	// The keys given are checked before the before middleware runs for any subject, which reserves the unique values:
+	// a call that fails here leaves nothing reserved. A second subject for a document would overwrite the first one.
+	// A subject without a key gets a new ID in the loop below, and is not checked.
 	given := make(map[string]struct{}, len(subjects))
+	for _, subject := range subjects {
+		if subject.AfterSubject == "" {
+			continue
+		}
+		ref := collect.Doc(subject.AfterSubject)
+		if _, ok := given[ref.ID]; ok {
+			return nil, xerrors.Errorf("already exists [%v]: %w", subject.AfterSubject, ErrAlreadyExists)
+		}
+		given[ref.ID] = struct{}{}
+		if _, err := ref.Get(ctx); err == nil {
+			return nil, xerrors.Errorf("already exists [%v]: %w", subject.AfterSubject, ErrAlreadyExists)
+		}
+	}
 
 	for i, subject := range subjects {
 		var ref *firestore.DocumentRef
@@ -506,15 +522,6 @@ func (repo *keyAfterSubjectRepository) InsertMulti(ctx context.Context, subjects
 			subject.AfterSubject = ref.ID
 		} else {
 			ref = collect.Doc(subject.AfterSubject)
-			if _, err := ref.Get(ctx); err == nil {
-				return nil, xerrors.Errorf("already exists [%v]: %w", subject.AfterSubject, ErrAlreadyExists)
-			}
-			// The document written is the one chosen here, so it is checked before the before middleware runs for it,
-			// which leaves nothing reserved for this subject.
-			if _, ok := given[ref.ID]; ok {
-				return nil, xerrors.Errorf("already exists [%v]: %w", subject.AfterSubject, ErrAlreadyExists)
-			}
-			given[ref.ID] = struct{}{}
 		}
 
 		if err := repo.beforeInsert(ctx, subject); err != nil {
