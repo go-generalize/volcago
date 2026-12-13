@@ -159,7 +159,12 @@ jobs:
           done
           echo "files=$files" >>"$GITHUB_OUTPUT"
           # Each target runs each part of scripts/api_compat.sh in a job of its own, in parallel.
-          parts="$(API_COMPAT_PRINT_PARTS=1 scripts/api_compat.sh | jq -R -s -c 'split("\n") | map(select(. != ""))')"
+          # At most six groups of parts, whatever the number of releases: a matrix has at most 256 jobs.
+          # The parts of HEAD first, then the releases from the newest, spread over the groups in turn.
+          parts="$(API_COMPAT_PRINT_PARTS=1 scripts/api_compat.sh | jq -R -s -c 'split("\n") | map(select(. != "")) |
+            ([.[] | select(. == "all" or . == "head")] + ([.[] | select(. != "all" and . != "head")] | reverse)) |
+            . as $p | ([6, length] | min) as $n |
+            [range($n) as $i | [$p | to_entries[] | select(.key % $n == $i) | .value] | join(",")]')"
           if [ "$(jq length <<<"$parts")" -eq 0 ]; then
             echo "scripts/api_compat.sh printed no parts" >&2
             exit 1
@@ -310,7 +315,7 @@ jobs:
       - name: Regenerate the samples with a development build of the CLI
         # The output must match the committed files and every mock that TestGolden expects, on this
         # platform; the part all below then requires the release build to write the same.
-        if: matrix.part == 'all'
+        if: contains(format(',{0},', matrix.part), ',all,')
         env:
           GOARCH: ${{ matrix.goarch }}
         run: scripts/regen_with_cli.sh "$GOARCH"
