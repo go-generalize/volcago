@@ -55,6 +55,8 @@ jobs:
       artifact: ${{ steps.upload.outputs.artifact-id }}
       tags: ${{ steps.version.outputs.tags }}
       matrix: ${{ steps.targets.outputs.matrix }}
+      plan: ${{ steps.targets.outputs.plan }}
+      states: ${{ steps.targets.outputs.states }}
       files: ${{ steps.targets.outputs.files }}
     steps:
       - uses: actions/checkout@v7
@@ -125,6 +127,10 @@ jobs:
         id: targets
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          # As the checks run the script, so that they find the same parts.
+          API_COMPAT_VERSION: ${{ inputs.version }}
+          # scripts/api_compat.sh asks the GitHub API which tags have a release.
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           git diff --exit-code
           want="$(grep -v '^#' scripts/release_targets.txt | awk '{ print $1, $2, $3 }' | sort)"
@@ -152,10 +158,32 @@ jobs:
             cp "cmd/volcago/dist/$f" "$stage/"
           done
           echo "files=$files" >>"$GITHUB_OUTPUT"
-          matrix="$(grep -v '^#' scripts/release_targets.txt | jq -R -s -c '[split("\n")[] | select(. != "") |
+          # Each target runs each part of scripts/api_compat.sh in a job of its own, in parallel.
+          # At most six groups of parts, whatever the number of releases: a matrix has at most 256 jobs.
+          # The parts of HEAD first, then the releases from the newest, spread over the groups in turn.
+          parts="$(API_COMPAT_PRINT_PARTS=1 scripts/api_compat.sh | jq -R -s -c 'split("\n") | map(select(. != "")) |
+            ([.[] | select(. == "all" or . == "head")] + ([.[] | select(. != "all" and . != "head")] | reverse)) |
+            . as $p | ([6, length] | min) as $n |
+            [range($n) as $i | [$p | to_entries[] | select(.key % $n == $i) | .value] | join(",")]')"
+          if [ "$(jq length <<<"$parts")" -eq 0 ]; then
+            echo "scripts/api_compat.sh printed no parts" >&2
+            exit 1
+          fi
+          matrix="$(grep -v '^#' scripts/release_targets.txt | jq -R -s -c --argjson parts "$parts" '[split("\n")[] | select(. != "") |
             split(" ") | {goos: .[0], goarch: .[1], archive: .[2], os: .[3],
-              root: (if .[0] == "linux" and .[1] == "amd64" then "1" else "0" end)}] | {include: .}')"
-          echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
+              root: (if .[0] == "linux" and .[1] == "amd64" then "1" else "0" end)} |
+            . + {part: $parts[]}] | {include: .}')"
+          # What every part requires, so that none compares other releases than the build found;
+          # whether each release is published asks GitHub and is checked once after the parts.
+          plan="$(API_COMPAT_PRINT_PLAN=local scripts/api_compat.sh)"
+          states="$(API_COMPAT_PRINT_PLAN=1 scripts/api_compat.sh)"
+          test -n "$plan"
+          test -n "$states"
+          {
+            echo "matrix=$matrix"
+            echo "plan=$plan"
+            echo "states=$states"
+          } >>"$GITHUB_OUTPUT"
 
       - id: upload
         uses: actions/upload-artifact@v7
@@ -212,7 +240,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
 
-    name: check (${{ matrix.goos }}, ${{ matrix.goarch }})
+    name: check (${{ matrix.goos }}, ${{ matrix.goarch }}, ${{ matrix.part }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 140
 
@@ -269,6 +297,18 @@ jobs:
           *) tar -xzf "$ARCHIVE" -C "$CLI_DIR" ;;
           esac
 
+      - name: Require the plan of the parts
+        env:
+          API_COMPAT_VERSION: ${{ inputs.version }}
+          PLAN: ${{ needs.build.outputs.plan }}
+        run: |
+          got="$(API_COMPAT_PRINT_PLAN=local scripts/api_compat.sh)"
+          if [ "$got" != "$PLAN" ]; then
+            echo "The releases changed since the build; run the workflow again" >&2
+            diff <(tr ' ' '\n' <<<"$PLAN") <(tr ' ' '\n' <<<"$got") >&2 || true
+            exit 1
+          fi
+
       - name: Install mockgen
         # Before GOARCH is set: go install cannot put a binary for another architecture into GOBIN.
         # The checkout can have CRLF line endings.
@@ -278,7 +318,8 @@ jobs:
 
       - name: Regenerate the samples with a development build of the CLI
         # The output must match the committed files and every mock that TestGolden expects, on this
-        # platform; the check below then requires the release build to write the same.
+        # platform; the part all below then requires the release build to write the same.
+        if: contains(format(',{0},', matrix.part), ',all,')
         env:
           GOARCH: ${{ matrix.goarch }}
         run: scripts/regen_with_cli.sh "$GOARCH"
@@ -289,6 +330,7 @@ jobs:
           # build did, and the version it computes must be that of the CLI.
           API_COMPAT_VERSION: ${{ inputs.version }}
           API_COMPAT_CLI: ${{ runner.temp }}/cli/volcago${{ matrix.goos == 'windows' && '.exe' || '' }}
+          API_COMPAT_PART: ${{ matrix.part }}
           GOARCH: ${{ matrix.goarch }}
           API_COMPAT_ROOT: ${{ matrix.root }}
           # scripts/api_compat.sh asks the GitHub API which tags have a release.
@@ -309,16 +351,60 @@ jobs:
           # build did, and the version it computes must be that of the CLI.
           API_COMPAT_VERSION: ${{ inputs.version }}
           API_COMPAT_CLI: ${{ runner.temp }}/cli/volcago${{ matrix.goos == 'windows' && '.exe' || '' }}
+          API_COMPAT_PART: ${{ matrix.part }}
           GOARCH: ${{ matrix.goarch }}
           API_COMPAT_ROOT: "0"
           GITHUB_TOKEN: ${{ github.token }}
         run: scripts/api_compat.sh
 
+      - name: Require the plan again
+        env:
+          API_COMPAT_VERSION: ${{ inputs.version }}
+          PLAN: ${{ needs.build.outputs.plan }}
+        run: |
+          got="$(API_COMPAT_PRINT_PLAN=local scripts/api_compat.sh)"
+          if [ "$got" != "$PLAN" ]; then
+            echo "The releases changed while the part ran; run the workflow again" >&2
+            diff <(tr ' ' '\n' <<<"$PLAN") <(tr ' ' '\n' <<<"$got") >&2 || true
+            exit 1
+          fi
+
+  states:
+    # Whether each release is published, as the build found: a release published while the parts ran
+    # could have been compared by some of them and not by others.
+    needs: [build, check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # scripts/api_compat.sh lists the release tags.
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - name: Require the release states of the build
+        env:
+          API_COMPAT_VERSION: ${{ inputs.version }}
+          STATES: ${{ needs.build.outputs.states }}
+          # scripts/api_compat.sh asks the GitHub API which tags have a release.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          got="$(API_COMPAT_PRINT_PLAN=1 scripts/api_compat.sh)"
+          if [ "$got" != "$STATES" ]; then
+            echo "The releases changed while the parts ran; run the workflow again" >&2
+            diff <(tr ' ' '\n' <<<"$STATES") <(tr ' ' '\n' <<<"$got") >&2 || true
+            exit 1
+          fi
+
   order:
     # The tags of the major again, once every check passed, from the repository on GitHub: a release
     # tagged meanwhile was not checked with this one. A version that is not tagged yet must stay the
     # highest of its major until it is tagged, which follows this run.
-    needs: [build, oldstable, check]
+    needs: [build, oldstable, check, states]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
