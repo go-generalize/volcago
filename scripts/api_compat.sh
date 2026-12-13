@@ -31,7 +31,8 @@
 #   API_COMPAT_PRINT_PARTS    1 prints the parts, one per line, and stops
 #   API_COMPAT_PRINT_PLAN     1 prints on one line what the parts depend on, the version, the parts,
 #                             and the commit of each release with whether it is published, built or
-#                             skipped, and stops: each part of a run in parallel requires the same
+#                             skipped, and stops: each part of a run in parallel requires the same;
+#                             local leaves out whether they are published, which asks GitHub
 set -euo pipefail
 unset CDPATH TAR_OPTIONS
 # awk compares the strings as bytes.
@@ -342,11 +343,15 @@ unreleased() {
 	echo "${line#* }"
 }
 
-if [ "${API_COMPAT_PRINT_PLAN:-}" = 1 ]; then
+if [ "${API_COMPAT_PRINT_PLAN:-}" = 1 ] || [ "${API_COMPAT_PRINT_PLAN:-}" = local ]; then
 	plan=("$candidate")
 	for p in "${parts[@]}"; do
 		if [ "$p" = head ] || [ "$p" = all ]; then
 			plan+=("$p")
+			continue
+		fi
+		if [ "$API_COMPAT_PRINT_PLAN" = local ]; then
+			plan+=("$p=$(git rev-parse "refs/tags/$p^{commit}")")
 			continue
 		fi
 		action="$(unreleased "$p")" || exit 1
