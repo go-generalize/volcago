@@ -257,8 +257,7 @@ func (repo *bookingRepository) afterDelete(ctx context.Context, afters []Booking
 	return nil
 }
 
-// afterDeleteOneByReservation is afterDeleteByReservation for a key. The caller does not need the name of the type, which a
-// parameter of the same name, such as a key named String, hides.
+// afterDeleteOneByReservation is afterDeleteByReservation for a key.
 func (repo *bookingRepository) afterDeleteOneByReservation(ctx context.Context, afters []BookingRepositoryAfterMiddleware, key string, opts ...DeleteOption) error {
 	return repo.afterDeleteByReservation(ctx, afters, []string{key}, opts...)
 }
@@ -454,7 +453,7 @@ func (repo *bookingRepository) deleteSubject(ctx context.Context, subject *Booki
 // DeleteByReservation - delete `Booking` by `Booking.Reservation`
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *bookingRepository) DeleteByReservation(ctx context.Context, id string, opts ...DeleteOption) (err error) {
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
+	// The after middleware are taken before anything is read.
 	return repo.deleteWithAfters(ctx, repo.afterMiddlewares(), id, opts...)
 }
 
@@ -698,7 +697,7 @@ func (repo *bookingRepository) deleteMulti(ctx context.Context, afters []Booking
 // The after middleware are called once all the batches are committed.
 // When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *bookingRepository) DeleteMultiByReservations(ctx context.Context, ids []string, opts ...DeleteOption) (er error) {
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
+	// The after middleware are taken before anything is read.
 	return repo.deleteMultiByKeys(ctx, repo.afterMiddlewares(), ids, opts...)
 }
 

@@ -257,8 +257,7 @@ func (repo *keyCtxRepository) afterDelete(ctx context.Context, afters []KeyCtxRe
 	return nil
 }
 
-// afterDeleteOneByCtx is afterDeleteByCtx for a key. The caller does not need the name of the type, which a
-// parameter of the same name, such as a key named String, hides.
+// afterDeleteOneByCtx is afterDeleteByCtx for a key.
 func (repo *keyCtxRepository) afterDeleteOneByCtx(ctx context.Context, afters []KeyCtxRepositoryAfterMiddleware, key string, opts ...DeleteOption) error {
 	return repo.afterDeleteByCtx(ctx, afters, []string{key}, opts...)
 }
@@ -454,7 +453,7 @@ func (repo *keyCtxRepository) deleteSubject(ctx context.Context, subject *KeyCtx
 // DeleteByCtx - delete `KeyCtx` by `KeyCtx.Ctx`
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *keyCtxRepository) DeleteByCtx(ctx context.Context, id string, opts ...DeleteOption) (err error) {
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
+	// The after middleware are taken before anything is read.
 	return repo.deleteWithAfters(ctx, repo.afterMiddlewares(), id, opts...)
 }
 
@@ -698,7 +697,7 @@ func (repo *keyCtxRepository) deleteMulti(ctx context.Context, afters []KeyCtxRe
 // The after middleware are called once all the batches are committed.
 // When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *keyCtxRepository) DeleteMultiByCtxes(ctx context.Context, ids []string, opts ...DeleteOption) (er error) {
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
+	// The after middleware are taken before anything is read.
 	return repo.deleteMultiByKeys(ctx, repo.afterMiddlewares(), ids, opts...)
 }
 

@@ -338,8 +338,7 @@ func (repo *{{ .RepositoryStructName }}) afterDelete(ctx context.Context, afters
 	return nil
 }
 
-// afterDeleteOneBy{{ .KeyFieldName }} is afterDeleteBy{{ .KeyFieldName }} for a key. The caller does not need the name of the type, which a
-// parameter of the same name, such as a key named String, hides.
+// afterDeleteOneBy{{ .KeyFieldName }} is afterDeleteBy{{ .KeyFieldName }} for a key.
 func (repo *{{ .RepositoryStructName }}) afterDeleteOneBy{{ .KeyFieldName }}(ctx context.Context, afters []{{ $afterMiddlewareName }}, key {{ .KeyFieldType }}, opts ...DeleteOption) error {
 	return repo.afterDeleteBy{{ .KeyFieldName }}(ctx, afters, []{{ .KeyFieldType }}{key}, opts...)
 }
