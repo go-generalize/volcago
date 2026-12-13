@@ -29,6 +29,9 @@
 #                             head (the fixtures of HEAD with the last release) or all (every fixture
 #                             of HEAD with the CLI of the checkout); else every part
 #   API_COMPAT_PRINT_PARTS    1 prints the parts, one per line, and stops
+#   API_COMPAT_PRINT_PLAN     1 prints on one line what the parts depend on, the version, the parts,
+#                             and the commit of each release with whether it is published, built or
+#                             skipped, and stops: each part of a run in parallel requires the same
 set -euo pipefail
 unset CDPATH TAR_OPTIONS
 # awk compares the strings as bytes.
@@ -252,8 +255,6 @@ install_mockgen() {
 	build_tool "$1/mockgen$exe" go.uber.org/mock "$version" go.uber.org/mock/mockgen
 }
 
-echo "The generators run for $(go env GOOS)/$(go env GOARCH)"
-mkdir "$tmp/current"
 # Without API_COMPAT_CLI, the CLI of the checkout is built as cmd/volcago/.goreleaser.yml builds a
 # release, with the candidate version set at link time. The released CLIs are the published ones.
 release_ldflags() {
@@ -341,6 +342,26 @@ unreleased() {
 	echo "${line#* }"
 }
 
+if [ "${API_COMPAT_PRINT_PLAN:-}" = 1 ]; then
+	plan=("$candidate")
+	for p in "${parts[@]}"; do
+		if [ "$p" = head ] || [ "$p" = all ]; then
+			plan+=("$p")
+			continue
+		fi
+		action="$(unreleased "$p")" || exit 1
+		if [ -z "$action" ]; then
+			action=missing
+			if release_published "$p"; then
+				action=published
+			fi
+		fi
+		plan+=("$p=$(git rev-parse "refs/tags/$p^{commit}"):$action")
+	done
+	printf '%s\n' "${plan[*]}"
+	exit 0
+fi
+
 # release_digest VERSION ARCHIVE prints the SHA-256 that GitHub records for ARCHIVE of the release
 # VERSION, and fails unless the release is immutable.
 release_digest() {
@@ -409,6 +430,8 @@ released_cli() {
 	check_cli "$dir/volcago$exe" "$version"
 }
 
+echo "The generators run for $(go env GOOS)/$(go env GOARCH)"
+mkdir "$tmp/current"
 if [ -n "${API_COMPAT_CLI:-}" ]; then
 	# The release workflow checks the CLI that GoReleaser built for this platform, which it publishes.
 	echo "The CLI of the checkout is $API_COMPAT_CLI"
