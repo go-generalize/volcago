@@ -1225,6 +1225,12 @@ func TestInsertDuplicatedAndEmptyIdentity(t *testing.T) {
 		}
 	}()
 
+	// fromServer tells whether the error is the one that the server returned, which means that the write was sent.
+	fromServer := func(err error) bool {
+		var s interface{ GRPCStatus() *status.Status }
+		return xerrors.As(err, &s)
+	}
+
 	t.Run("InsertMultiAlreadyExists", func(t *testing.T) {
 		existing := newTask("im1")
 		if _, err := taskRepo.Insert(ctx, existing); err != nil {
@@ -1236,6 +1242,40 @@ func TestInsertDuplicatedAndEmptyIdentity(t *testing.T) {
 		again.Identity = existing.Identity
 		if _, err := taskRepo.InsertMulti(ctx, []*model.Task{again}); !xerrors.Is(err, model.ErrAlreadyExists) {
 			t.Errorf("want ErrAlreadyExists, got %+v", err)
+		}
+	})
+
+	t.Run("EmptyIdentity", func(t *testing.T) {
+		empty := newTask("ei1")
+		empty.Identity = ""
+		id, err := taskRepo.Insert(ctx, empty)
+		if err == nil || fromServer(err) {
+			t.Errorf("Insert: want an error before the write, got id=%q err=%+v", id, err)
+		}
+	})
+
+	t.Run("EmptyIdentityWithTx", func(t *testing.T) {
+		// The error is returned by the call, not by the commit of the transaction.
+		empty := newTask("ew1")
+		empty.Identity = ""
+		var got error
+		_ = client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+			_, got = taskRepo.InsertWithTx(cx, tx, empty)
+			return got
+		})
+		if got == nil {
+			t.Errorf("InsertWithTx: want an error, got nil")
+		}
+
+		emptyMulti := newTask("ew2")
+		emptyMulti.Identity = ""
+		got = nil
+		_ = client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+			_, got = taskRepo.InsertMultiWithTx(cx, tx, []*model.Task{emptyMulti})
+			return got
+		})
+		if got == nil {
+			t.Errorf("InsertMultiWithTx: want an error, got nil")
 		}
 	})
 }

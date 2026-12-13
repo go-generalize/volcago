@@ -1080,6 +1080,12 @@ func (repo *restoredLabelsSpillRepository) insert(v interface{}, subject *Restor
 		err error
 	)
 
+	// The key is checked here, after the before middleware that can set it: the server rejects a document without an
+	// ID only when the write is sent, and for a transaction when it commits.
+	if subject.ID == "" {
+		return "", xerrors.New("the key of the document is empty")
+	}
+
 	switch x := v.(type) {
 	case *firestore.Transaction:
 		err = x.Create(dr, subject)
