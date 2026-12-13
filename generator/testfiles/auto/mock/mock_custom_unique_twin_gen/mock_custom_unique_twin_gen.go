@@ -215,33 +215,33 @@ func (mr *MockCustomUniqueTwinRepositoryMockRecorder) Get(ctx, id any, opts ...a
 }
 
 // GetByEmail mocks base method.
-func (m *MockCustomUniqueTwinRepository) GetByEmail(ctx context.Context, email string) (*model.CustomUniqueTwin, error) {
+func (m *MockCustomUniqueTwinRepository) GetByEmail(ctx context.Context, value string) (*model.CustomUniqueTwin, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetByEmail", ctx, email)
+	ret := m.ctrl.Call(m, "GetByEmail", ctx, value)
 	ret0, _ := ret[0].(*model.CustomUniqueTwin)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // GetByEmail indicates an expected call of GetByEmail.
-func (mr *MockCustomUniqueTwinRepositoryMockRecorder) GetByEmail(ctx, email any) *gomock.Call {
+func (mr *MockCustomUniqueTwinRepositoryMockRecorder) GetByEmail(ctx, value any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByEmail", reflect.TypeOf((*MockCustomUniqueTwinRepository)(nil).GetByEmail), ctx, email)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByEmail", reflect.TypeOf((*MockCustomUniqueTwinRepository)(nil).GetByEmail), ctx, value)
 }
 
 // GetByEmailWithTx mocks base method.
-func (m *MockCustomUniqueTwinRepository) GetByEmailWithTx(tx *firestore.Transaction, email string) (*model.CustomUniqueTwin, error) {
+func (m *MockCustomUniqueTwinRepository) GetByEmailWithTx(tx *firestore.Transaction, value string) (*model.CustomUniqueTwin, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetByEmailWithTx", tx, email)
+	ret := m.ctrl.Call(m, "GetByEmailWithTx", tx, value)
 	ret0, _ := ret[0].(*model.CustomUniqueTwin)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // GetByEmailWithTx indicates an expected call of GetByEmailWithTx.
-func (mr *MockCustomUniqueTwinRepositoryMockRecorder) GetByEmailWithTx(tx, email any) *gomock.Call {
+func (mr *MockCustomUniqueTwinRepositoryMockRecorder) GetByEmailWithTx(tx, value any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByEmailWithTx", reflect.TypeOf((*MockCustomUniqueTwinRepository)(nil).GetByEmailWithTx), tx, email)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByEmailWithTx", reflect.TypeOf((*MockCustomUniqueTwinRepository)(nil).GetByEmailWithTx), tx, value)
 }
 
 // GetCollection mocks base method.
