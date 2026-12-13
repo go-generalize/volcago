@@ -45,14 +45,10 @@ Add the argument `-unique-collection` followed by a collection name to store the
 The name applies to that model only, so models of one package may use different collections.
 Do not give it the collection of a model: the records would then be read with its documents.  
 
-The existing records are not moved when you add, change or remove the argument, so the constraint does not hold across the
-change. For a model that already has data, stop the writes and make the records of that model in the new collection
-match the ones in the collection in use: copy them with the same document IDs, and delete the ones of that model that
-the collection in use does not have, such as a value freed since an earlier change. The records of a model are those
-whose `Collection` is the collection of the model; leave the others alone. `Collection` tells models apart only when no
-other model has the same collection name, such as a model of another package or a subcollection of the same name: when
-one does, move all of them together, or keep the records of the models that stay in that collection. Resume the writes
-only when every writer runs the newly generated code. Do the same to go back.  
+The existing records are not moved when you add, change or remove the argument, and volcago has no way to move them, so
+do not change it for a model that already has data unless you move the records yourself. Records of models whose
+collections have the same name, such as models of other packages or subcollections, have the same document IDs for the
+same value, so do not let such models share a collection of records unless they should share their unique values.  
 
 If you want to use Meta information (such as CreatedAt and Version used in optimistic exclusive lock) together,
 you can invalidate it by removing the argument `-disable-meta`.  
