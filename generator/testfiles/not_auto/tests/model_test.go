@@ -1242,6 +1242,18 @@ func TestInsertDuplicatedAndEmptyIdentity(t *testing.T) {
 		if _, err := taskRepo.InsertMulti(ctx, []*model.Task{again, nil}); !xerrors.Is(err, model.ErrAlreadyExists) {
 			t.Errorf("want ErrAlreadyExists before the nil subject, got %+v", err)
 		}
+		// Keys given twice after a nil subject are not reached either: the nil subject fails first, as before the
+		// check of the keys given twice.
+		func() {
+			twice := newTask("im6")
+			defer func() {
+				if recover() == nil {
+					t.Errorf("want the panic of the nil subject before the keys given twice")
+				}
+			}()
+			_, err := taskRepo.InsertMulti(ctx, []*model.Task{nil, twice, twice})
+			t.Errorf("want the panic of the nil subject, got %+v", err)
+		}()
 	})
 
 	t.Run("InsertMultiSameIdentityTwice", func(t *testing.T) {
