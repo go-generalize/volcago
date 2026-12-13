@@ -142,7 +142,10 @@ jobs:
           fi
 
       - name: Check the generated API against the releases with the macOS CLI
-        # The api-compat job compares the root module for every platform already.
+        # The api-compat job compares the root module for every platform already. On master only: on a
+        # pull request, the steps above require the macOS CLI to write the files of the Linux CLI, whose
+        # API the api-compat job compares.
+        if: github.event_name != 'pull_request'
         env:
           # scripts/api_compat.sh asks the GitHub API which tags have a release.
           GITHUB_TOKEN: ${{ github.token }}
@@ -216,10 +219,12 @@ jobs:
         env:
           # scripts/api_compat.sh asks the GitHub API which tags have a release.
           GITHUB_TOKEN: ${{ github.token }}
-        # Once, with stable Go for amd64: the api-compat-release check runs the CLIs of every Windows
-        # architecture of the release on master, on a pull request that changes the release files and
-        # before a release, and the Go workflow tests oldstable elsewhere.
-        if: matrix.go == 'stable'
+        # Once, with stable Go for amd64, on master: the api-compat-release check runs the CLIs of every
+        # Windows architecture of the release on master, on a pull request that changes the release
+        # files and before a release, and the Go workflow tests oldstable elsewhere. On a pull request,
+        # the steps above require the Windows CLI to write the files of the Linux CLI, whose API the
+        # api-compat job compares.
+        if: matrix.go == 'stable' && github.event_name != 'pull_request'
         run: API_COMPAT_ROOT=0 GOARCH=amd64 scripts/api_compat.sh
 
   api-compat:
@@ -283,13 +288,20 @@ jobs:
           go run golang.org/x/exp/cmd/gorelease@v0.0.0-20261113113407-e3970619a1a4 -base="$base"
 
       - name: Check the generated API and the root module against the releases
+        # On a pull request with stable Go only, the check that takes the longest. The step above
+        # requires the CLI to write the same files for 386 and with oldstable, and gorelease compares
+        # the root module with oldstable; master runs every combination.
+        if: matrix.go == 'stable' || github.event_name != 'pull_request'
         env:
           # scripts/api_compat.sh asks the GitHub API which tags have a release.
           GITHUB_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
         run: |
           scripts/api_compat.sh
           # The generators again for 386; the root module was compared for every platform above.
-          API_COMPAT_ROOT=0 GOARCH=386 scripts/api_compat.sh
+          if [ "$PULL_REQUEST" != true ]; then
+            API_COMPAT_ROOT=0 GOARCH=386 scripts/api_compat.sh
+          fi
 
   release-files:
     # Whether the change touches what the release check depends on. A release and its tag are checked
@@ -317,6 +329,9 @@ jobs:
             # newline in a path can only add a match. When the paths cannot be read, the check runs.
             if git diff --no-renames --ignore-submodules=none --name-only -z "$BASE"..."$HEAD_SHA" >"$RUNNER_TEMP/paths"; then
               if ! tr '\0' '\n' <"$RUNNER_TEMP/paths" |
+                # The digests of published archives are data that the check reads when it runs a
+                # released CLI, on master too; they change nothing that a release builds.
+                { grep -vxF 'scripts/release_digests.txt' || [ "$?" -eq 1 ]; } |
                 grep -qE '^(\.github/workflows/|scripts/|Makefile$|cmd/volcago/\.goreleaser\.yml$)|(^|/)go\.(mod|sum)$'; then
                 changed=false
               fi
