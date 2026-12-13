@@ -42,6 +42,7 @@ the update parameters and the labels, all but one. Add the argument `-json-colli
 
 The records of the `unique` constraints are stored in the collection `Unique`.
 Add the argument `-unique-collection` followed by a collection name to store the records of that model elsewhere.
+Like every argument, it goes before the name of the model, as in `//go:generate volcago -unique-collection TaskRecords Task`: arguments after the name are ignored.
 The name applies to that model only, so models of one package may use different collections.
 Do not give it the collection of a model: the records would then be read with its documents.  
 
