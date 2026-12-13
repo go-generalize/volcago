@@ -467,8 +467,9 @@ jobs:
 
       - name: Check the release digests against the releases
         # A change of the digests alone leaves out the release check, which would find a wrong line for
-        # another platform only on master. A line of the base stays as it is, and a new line must be
-        # the digest that GitHub records for the archive of an immutable release, once.
+        # another platform only on master. The file of the base stays as it is, lines are only appended,
+        # and a new line must be the digest that GitHub records for the archive of an immutable
+        # release, once.
         if: github.event_name == 'pull_request'
         env:
           GH_REPO: ${{ github.repository }}
@@ -491,25 +492,26 @@ jobs:
               exit 1
             fi
           done
-          git show "$BASE:$file" | { grep -avE '^(#|$)' || [ "$?" -eq 1 ]; } | sort >"$RUNNER_TEMP/base"
+          git show "$BASE:$file" >"$RUNNER_TEMP/base-file"
           git show "$HEAD_SHA:$file" >"$RUNNER_TEMP/file"
           bad="$(grep -anvE '^(#.*|v[0-9]+\.[0-9]+\.[0-9]+ [A-Za-z0-9_.-]+ [0-9a-f]{64})?$' "$RUNNER_TEMP/file" || [ "$?" -eq 1 ])"
           if [ -n "$bad" ]; then
             echo "::error::$file has lines that are not a version, an archive and a digest: $bad"
             exit 1
           fi
-          { grep -avE '^(#|$)' "$RUNNER_TEMP/file" || [ "$?" -eq 1 ]; } | sort >"$RUNNER_TEMP/head"
-          gone="$(comm -23 "$RUNNER_TEMP/base" "$RUNNER_TEMP/head")"
-          if [ -n "$gone" ]; then
-            echo "::error::scripts/release_digests.txt changes or drops these lines: $gone"
-            status=1
+          # The file of the base, byte for byte, then the new lines: two changes that each moved a line
+          # could otherwise merge into a duplicate.
+          size="$(wc -c <"$RUNNER_TEMP/base-file")"
+          if ! head -c "$size" "$RUNNER_TEMP/file" | cmp -s - "$RUNNER_TEMP/base-file"; then
+            echo "::error::$file changes the lines of the base; add lines at its end only"
+            exit 1
           fi
-          dups="$(awk '{ print $1, $2 }' "$RUNNER_TEMP/head" | sort | uniq -d)"
+          tail -c "+$((size + 1))" "$RUNNER_TEMP/file" | { grep -avE '^(#|$)' || [ "$?" -eq 1 ]; } >"$RUNNER_TEMP/new"
+          dups="$({ grep -avE '^(#|$)' "$RUNNER_TEMP/file" || [ "$?" -eq 1 ]; } | awk '{ print $1, $2 }' | sort | uniq -d)"
           if [ -n "$dups" ]; then
-            echo "::error::scripts/release_digests.txt lists these archives more than once: $dups"
+            echo "::error::$file lists these archives more than once: $dups"
             status=1
           fi
-          comm -13 "$RUNNER_TEMP/base" "$RUNNER_TEMP/head" >"$RUNNER_TEMP/new"
           for v in $(awk '{ print $1 }' "$RUNNER_TEMP/new" | sort -u); do
             gh api "repos/$GH_REPO/releases/tags/$v" \
               --jq '(if .immutable then "" else "mutable\n" end) + ([.assets[] | select(.state == "uploaded") | "\(.name) \(.digest)"] | join("\n"))' \
