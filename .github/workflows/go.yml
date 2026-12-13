@@ -344,9 +344,10 @@ jobs:
       - name: Check the release digests against the releases
         # A change of the digests alone leaves out the release check, which would find a wrong line for
         # another platform only on master: every line must be the digest that GitHub records for the
-        # archive of an immutable release, once.
+        # archive of an immutable release, once, and no line of the base may go.
         if: github.event_name == 'pull_request'
         env:
+          BASE: ${{ github.event.pull_request.base.sha }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -357,6 +358,13 @@ jobs:
             exit 1
           fi
           status=0
+          git show "$BASE:scripts/release_digests.txt" | tr -d '\r' | { grep -vE '^(#|$)' || [ "$?" -eq 1 ]; } |
+            awk '{ print $1, $2 }' | sort -u >"$RUNNER_TEMP/base"
+          removed="$(awk '{ print $1, $2 }' <<<"$lines" | sort -u | comm -23 "$RUNNER_TEMP/base" -)"
+          if [ -n "$removed" ]; then
+            echo "::error::scripts/release_digests.txt no longer lists these archives: $removed"
+            status=1
+          fi
           for v in $(awk '{ print $1 }' <<<"$lines" | sort -u); do
             gh api "repos/$GH_REPO/releases/tags/$v" \
               --jq '.assets[] | select(.state == "uploaded") | "\(.name) \(.digest)"' >"$RUNNER_TEMP/assets"
