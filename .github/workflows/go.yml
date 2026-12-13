@@ -488,8 +488,8 @@ jobs:
           # The merge commit that the checkout makes, against master as it merges: what master would get.
           BASE="$(git rev-parse HEAD^1)"
           HEAD_SHA="$(git rev-parse HEAD)"
-          # The file of each commit as Git stores it: a regular file, each line of it a comment, empty,
-          # or the version, the archive and the digest separated by single spaces.
+          # The file of each commit as Git stores it: a regular file, each line of it a comment of
+          # printable ASCII, empty, or the version, the archive and the digest separated by single spaces.
           for c in "$BASE" "$HEAD_SHA"; do
             if [ "$(git ls-tree "$c" -- "$file" | cut -d ' ' -f 1)" != 100644 ]; then
               echo "::error::$file is not a regular file in $c"
@@ -498,7 +498,7 @@ jobs:
           done
           git show "$BASE:$file" >"$RUNNER_TEMP/base-file"
           git show "$HEAD_SHA:$file" >"$RUNNER_TEMP/file"
-          bad="$(grep -anvE '^(#.*|v[0-9]+\.[0-9]+\.[0-9]+ [A-Za-z0-9_.-]+ [0-9a-f]{64})?$' "$RUNNER_TEMP/file" || [ "$?" -eq 1 ])"
+          bad="$(grep -anvE '^(#[ -~]*|v[0-9]+\.[0-9]+\.[0-9]+ [A-Za-z0-9_.-]+ [0-9a-f]{64})?$' "$RUNNER_TEMP/file" || [ "$?" -eq 1 ])"
           if [ -n "$bad" ]; then
             echo "::error::$file has lines that are not a version, an archive and a digest: $bad"
             exit 1
