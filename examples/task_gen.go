@@ -57,14 +57,14 @@ type TaskRepository interface {
 	GetDocRef(id string) *firestore.DocumentRef
 	RunInTransaction() func(ctx context.Context, f func(context.Context, *firestore.Transaction) error, opts ...firestore.TransactionOption) (err error)
 	// get by unique field
-	GetByInnerCode(ctx context.Context, innerCode string) (*Task, error)
-	GetByInnerCodeWithTx(tx *firestore.Transaction, innerCode string) (*Task, error)
-	GetByInnerEmail(ctx context.Context, innerEmail string) (*Task, error)
-	GetByInnerEmailWithTx(tx *firestore.Transaction, innerEmail string) (*Task, error)
-	GetByInnerRefCode(ctx context.Context, innerRefCode string) (*Task, error)
-	GetByInnerRefCodeWithTx(tx *firestore.Transaction, innerRefCode string) (*Task, error)
-	GetByInnerRefEmail(ctx context.Context, innerRefEmail string) (*Task, error)
-	GetByInnerRefEmailWithTx(tx *firestore.Transaction, innerRefEmail string) (*Task, error)
+	GetByInnerCode(ctx context.Context, value string) (*Task, error)
+	GetByInnerCodeWithTx(tx *firestore.Transaction, value string) (*Task, error)
+	GetByInnerEmail(ctx context.Context, value string) (*Task, error)
+	GetByInnerEmailWithTx(tx *firestore.Transaction, value string) (*Task, error)
+	GetByInnerRefCode(ctx context.Context, value string) (*Task, error)
+	GetByInnerRefCodeWithTx(tx *firestore.Transaction, value string) (*Task, error)
+	GetByInnerRefEmail(ctx context.Context, value string) (*Task, error)
+	GetByInnerRefEmailWithTx(tx *firestore.Transaction, value string) (*Task, error)
 }
 
 // TaskRepositoryMiddleware - middleware of TaskRepository
@@ -1783,43 +1783,43 @@ func (repo *taskRepository) search(v interface{}, param *TaskSearchParam, q *fir
 }
 
 // GetByInnerCode - get by InnerCode
-func (repo *taskRepository) GetByInnerCode(ctx context.Context, innerCode string) (*Task, error) {
-	return repo.getByXXX(ctx, "inner.code", innerCode)
+func (repo *taskRepository) GetByInnerCode(ctx context.Context, value string) (*Task, error) {
+	return repo.getByXXX(ctx, "inner.code", value)
 }
 
 // GetByInnerCodeWithTx - get by InnerCode in transaction
-func (repo *taskRepository) GetByInnerCodeWithTx(tx *firestore.Transaction, innerCode string) (*Task, error) {
-	return repo.getByXXX(tx, "inner.code", innerCode)
+func (repo *taskRepository) GetByInnerCodeWithTx(tx *firestore.Transaction, value string) (*Task, error) {
+	return repo.getByXXX(tx, "inner.code", value)
 }
 
 // GetByInnerEmail - get by InnerEmail
-func (repo *taskRepository) GetByInnerEmail(ctx context.Context, innerEmail string) (*Task, error) {
-	return repo.getByXXX(ctx, "inner.Email", innerEmail)
+func (repo *taskRepository) GetByInnerEmail(ctx context.Context, value string) (*Task, error) {
+	return repo.getByXXX(ctx, "inner.Email", value)
 }
 
 // GetByInnerEmailWithTx - get by InnerEmail in transaction
-func (repo *taskRepository) GetByInnerEmailWithTx(tx *firestore.Transaction, innerEmail string) (*Task, error) {
-	return repo.getByXXX(tx, "inner.Email", innerEmail)
+func (repo *taskRepository) GetByInnerEmailWithTx(tx *firestore.Transaction, value string) (*Task, error) {
+	return repo.getByXXX(tx, "inner.Email", value)
 }
 
 // GetByInnerRefCode - get by InnerRefCode
-func (repo *taskRepository) GetByInnerRefCode(ctx context.Context, innerRefCode string) (*Task, error) {
-	return repo.getByXXX(ctx, "innerRef.code", innerRefCode)
+func (repo *taskRepository) GetByInnerRefCode(ctx context.Context, value string) (*Task, error) {
+	return repo.getByXXX(ctx, "innerRef.code", value)
 }
 
 // GetByInnerRefCodeWithTx - get by InnerRefCode in transaction
-func (repo *taskRepository) GetByInnerRefCodeWithTx(tx *firestore.Transaction, innerRefCode string) (*Task, error) {
-	return repo.getByXXX(tx, "innerRef.code", innerRefCode)
+func (repo *taskRepository) GetByInnerRefCodeWithTx(tx *firestore.Transaction, value string) (*Task, error) {
+	return repo.getByXXX(tx, "innerRef.code", value)
 }
 
 // GetByInnerRefEmail - get by InnerRefEmail
-func (repo *taskRepository) GetByInnerRefEmail(ctx context.Context, innerRefEmail string) (*Task, error) {
-	return repo.getByXXX(ctx, "innerRef.Email", innerRefEmail)
+func (repo *taskRepository) GetByInnerRefEmail(ctx context.Context, value string) (*Task, error) {
+	return repo.getByXXX(ctx, "innerRef.Email", value)
 }
 
 // GetByInnerRefEmailWithTx - get by InnerRefEmail in transaction
-func (repo *taskRepository) GetByInnerRefEmailWithTx(tx *firestore.Transaction, innerRefEmail string) (*Task, error) {
-	return repo.getByXXX(tx, "innerRef.Email", innerRefEmail)
+func (repo *taskRepository) GetByInnerRefEmailWithTx(tx *firestore.Transaction, value string) (*Task, error) {
+	return repo.getByXXX(tx, "innerRef.Email", value)
 }
 
 func (repo *taskRepository) getByXXX(v interface{}, field, value string) (*Task, error) {

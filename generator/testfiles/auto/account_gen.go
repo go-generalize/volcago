@@ -55,10 +55,10 @@ type AccountRepository interface {
 	GetDocRef(id string) *firestore.DocumentRef
 	RunInTransaction() func(ctx context.Context, f func(context.Context, *firestore.Transaction) error, opts ...firestore.TransactionOption) (err error)
 	// get by unique field
-	GetByEmail(ctx context.Context, email string) (*Account, error)
-	GetByEmailWithTx(tx *firestore.Transaction, email string) (*Account, error)
-	GetByHandle(ctx context.Context, handle string) (*Account, error)
-	GetByHandleWithTx(tx *firestore.Transaction, handle string) (*Account, error)
+	GetByEmail(ctx context.Context, value string) (*Account, error)
+	GetByEmailWithTx(tx *firestore.Transaction, value string) (*Account, error)
+	GetByHandle(ctx context.Context, value string) (*Account, error)
+	GetByHandleWithTx(tx *firestore.Transaction, value string) (*Account, error)
 }
 
 // AccountRepositoryMiddleware - middleware of AccountRepository
@@ -1270,23 +1270,23 @@ func (repo *accountRepository) search(v interface{}, param *AccountSearchParam, 
 }
 
 // GetByEmail - get by Email
-func (repo *accountRepository) GetByEmail(ctx context.Context, email string) (*Account, error) {
-	return repo.getByXXX(ctx, "email", email)
+func (repo *accountRepository) GetByEmail(ctx context.Context, value string) (*Account, error) {
+	return repo.getByXXX(ctx, "email", value)
 }
 
 // GetByEmailWithTx - get by Email in transaction
-func (repo *accountRepository) GetByEmailWithTx(tx *firestore.Transaction, email string) (*Account, error) {
-	return repo.getByXXX(tx, "email", email)
+func (repo *accountRepository) GetByEmailWithTx(tx *firestore.Transaction, value string) (*Account, error) {
+	return repo.getByXXX(tx, "email", value)
 }
 
 // GetByHandle - get by Handle
-func (repo *accountRepository) GetByHandle(ctx context.Context, handle string) (*Account, error) {
-	return repo.getByXXX(ctx, "handle", handle)
+func (repo *accountRepository) GetByHandle(ctx context.Context, value string) (*Account, error) {
+	return repo.getByXXX(ctx, "handle", value)
 }
 
 // GetByHandleWithTx - get by Handle in transaction
-func (repo *accountRepository) GetByHandleWithTx(tx *firestore.Transaction, handle string) (*Account, error) {
-	return repo.getByXXX(tx, "handle", handle)
+func (repo *accountRepository) GetByHandleWithTx(tx *firestore.Transaction, value string) (*Account, error) {
+	return repo.getByXXX(tx, "handle", value)
 }
 
 func (repo *accountRepository) getByXXX(v interface{}, field, value string) (*Account, error) {

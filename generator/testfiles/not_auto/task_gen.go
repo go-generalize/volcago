@@ -55,8 +55,8 @@ type TaskRepository interface {
 	GetDocRef(id string) *firestore.DocumentRef
 	RunInTransaction() func(ctx context.Context, f func(context.Context, *firestore.Transaction) error, opts ...firestore.TransactionOption) (err error)
 	// get by unique field
-	GetByDesc(ctx context.Context, description string) (*Task, error)
-	GetByDescWithTx(tx *firestore.Transaction, description string) (*Task, error)
+	GetByDesc(ctx context.Context, value string) (*Task, error)
+	GetByDescWithTx(tx *firestore.Transaction, value string) (*Task, error)
 }
 
 // TaskRepositoryMiddleware - middleware of TaskRepository
@@ -1390,13 +1390,13 @@ func (repo *taskRepository) search(v interface{}, param *TaskSearchParam, q *fir
 }
 
 // GetByDesc - get by Desc
-func (repo *taskRepository) GetByDesc(ctx context.Context, description string) (*Task, error) {
-	return repo.getByXXX(ctx, "description", description)
+func (repo *taskRepository) GetByDesc(ctx context.Context, value string) (*Task, error) {
+	return repo.getByXXX(ctx, "description", value)
 }
 
 // GetByDescWithTx - get by Desc in transaction
-func (repo *taskRepository) GetByDescWithTx(tx *firestore.Transaction, description string) (*Task, error) {
-	return repo.getByXXX(tx, "description", description)
+func (repo *taskRepository) GetByDescWithTx(tx *firestore.Transaction, value string) (*Task, error) {
+	return repo.getByXXX(tx, "description", value)
 }
 
 func (repo *taskRepository) getByXXX(v interface{}, field, value string) (*Task, error) {

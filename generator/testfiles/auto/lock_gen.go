@@ -56,8 +56,8 @@ type LockRepository interface {
 	GetDocRef(id string) *firestore.DocumentRef
 	RunInTransaction() func(ctx context.Context, f func(context.Context, *firestore.Transaction) error, opts ...firestore.TransactionOption) (err error)
 	// get by unique field
-	GetByText2(ctx context.Context, text2 string, opts ...GetOption) (*Lock, error)
-	GetByText2WithTx(tx *firestore.Transaction, text2 string, opts ...GetOption) (*Lock, error)
+	GetByText2(ctx context.Context, value string, opts ...GetOption) (*Lock, error)
+	GetByText2WithTx(tx *firestore.Transaction, value string, opts ...GetOption) (*Lock, error)
 }
 
 // LockRepositoryMiddleware - middleware of LockRepository
@@ -1485,13 +1485,13 @@ func (repo *lockRepository) search(v interface{}, param *LockSearchParam, q *fir
 }
 
 // GetByText2 - get by Text2
-func (repo *lockRepository) GetByText2(ctx context.Context, text2 string, opts ...GetOption) (*Lock, error) {
-	return repo.getByXXX(ctx, "text2", text2, opts...)
+func (repo *lockRepository) GetByText2(ctx context.Context, value string, opts ...GetOption) (*Lock, error) {
+	return repo.getByXXX(ctx, "text2", value, opts...)
 }
 
 // GetByText2WithTx - get by Text2 in transaction
-func (repo *lockRepository) GetByText2WithTx(tx *firestore.Transaction, text2 string, opts ...GetOption) (*Lock, error) {
-	return repo.getByXXX(tx, "text2", text2, opts...)
+func (repo *lockRepository) GetByText2WithTx(tx *firestore.Transaction, value string, opts ...GetOption) (*Lock, error) {
+	return repo.getByXXX(tx, "text2", value, opts...)
 }
 
 func (repo *lockRepository) getByXXX(v interface{}, field, value string, opts ...GetOption) (*Lock, error) {

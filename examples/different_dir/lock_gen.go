@@ -58,10 +58,10 @@ type LockRepository interface {
 	GetDocRef(id string) *firestore.DocumentRef
 	RunInTransaction() func(ctx context.Context, f func(context.Context, *firestore.Transaction) error, opts ...firestore.TransactionOption) (err error)
 	// get by unique field
-	GetByText(ctx context.Context, text string, opts ...GetOption) (*model.Lock, error)
-	GetByTextWithTx(tx *firestore.Transaction, text string, opts ...GetOption) (*model.Lock, error)
-	GetByEmail(ctx context.Context, email string, opts ...GetOption) (*model.Lock, error)
-	GetByEmailWithTx(tx *firestore.Transaction, email string, opts ...GetOption) (*model.Lock, error)
+	GetByText(ctx context.Context, value string, opts ...GetOption) (*model.Lock, error)
+	GetByTextWithTx(tx *firestore.Transaction, value string, opts ...GetOption) (*model.Lock, error)
+	GetByEmail(ctx context.Context, value string, opts ...GetOption) (*model.Lock, error)
+	GetByEmailWithTx(tx *firestore.Transaction, value string, opts ...GetOption) (*model.Lock, error)
 }
 
 // LockRepositoryMiddleware - middleware of LockRepository
@@ -1564,23 +1564,23 @@ func (repo *lockRepository) search(v interface{}, param *LockSearchParam, q *fir
 }
 
 // GetByText - get by Text
-func (repo *lockRepository) GetByText(ctx context.Context, text string, opts ...GetOption) (*model.Lock, error) {
-	return repo.getByXXX(ctx, "text", text, opts...)
+func (repo *lockRepository) GetByText(ctx context.Context, value string, opts ...GetOption) (*model.Lock, error) {
+	return repo.getByXXX(ctx, "text", value, opts...)
 }
 
 // GetByTextWithTx - get by Text in transaction
-func (repo *lockRepository) GetByTextWithTx(tx *firestore.Transaction, text string, opts ...GetOption) (*model.Lock, error) {
-	return repo.getByXXX(tx, "text", text, opts...)
+func (repo *lockRepository) GetByTextWithTx(tx *firestore.Transaction, value string, opts ...GetOption) (*model.Lock, error) {
+	return repo.getByXXX(tx, "text", value, opts...)
 }
 
 // GetByEmail - get by Email
-func (repo *lockRepository) GetByEmail(ctx context.Context, email string, opts ...GetOption) (*model.Lock, error) {
-	return repo.getByXXX(ctx, "Email", email, opts...)
+func (repo *lockRepository) GetByEmail(ctx context.Context, value string, opts ...GetOption) (*model.Lock, error) {
+	return repo.getByXXX(ctx, "Email", value, opts...)
 }
 
 // GetByEmailWithTx - get by Email in transaction
-func (repo *lockRepository) GetByEmailWithTx(tx *firestore.Transaction, email string, opts ...GetOption) (*model.Lock, error) {
-	return repo.getByXXX(tx, "Email", email, opts...)
+func (repo *lockRepository) GetByEmailWithTx(tx *firestore.Transaction, value string, opts ...GetOption) (*model.Lock, error) {
+	return repo.getByXXX(tx, "Email", value, opts...)
 }
 
 func (repo *lockRepository) getByXXX(v interface{}, field, value string, opts ...GetOption) (*model.Lock, error) {

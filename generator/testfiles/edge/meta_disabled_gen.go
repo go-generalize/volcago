@@ -55,8 +55,8 @@ type MetaDisabledRepository interface {
 	GetDocRef(id string) *firestore.DocumentRef
 	RunInTransaction() func(ctx context.Context, f func(context.Context, *firestore.Transaction) error, opts ...firestore.TransactionOption) (err error)
 	// get by unique field
-	GetByEmail(ctx context.Context, email string) (*MetaDisabled, error)
-	GetByEmailWithTx(tx *firestore.Transaction, email string) (*MetaDisabled, error)
+	GetByEmail(ctx context.Context, value string) (*MetaDisabled, error)
+	GetByEmailWithTx(tx *firestore.Transaction, value string) (*MetaDisabled, error)
 }
 
 // MetaDisabledRepositoryMiddleware - middleware of MetaDisabledRepository
@@ -1346,13 +1346,13 @@ func (repo *metaDisabledRepository) search(v interface{}, param *MetaDisabledSea
 }
 
 // GetByEmail - get by Email
-func (repo *metaDisabledRepository) GetByEmail(ctx context.Context, email string) (*MetaDisabled, error) {
-	return repo.getByXXX(ctx, "email", email)
+func (repo *metaDisabledRepository) GetByEmail(ctx context.Context, value string) (*MetaDisabled, error) {
+	return repo.getByXXX(ctx, "email", value)
 }
 
 // GetByEmailWithTx - get by Email in transaction
-func (repo *metaDisabledRepository) GetByEmailWithTx(tx *firestore.Transaction, email string) (*MetaDisabled, error) {
-	return repo.getByXXX(tx, "email", email)
+func (repo *metaDisabledRepository) GetByEmailWithTx(tx *firestore.Transaction, value string) (*MetaDisabled, error) {
+	return repo.getByXXX(tx, "email", value)
 }
 
 func (repo *metaDisabledRepository) getByXXX(v interface{}, field, value string) (*MetaDisabled, error) {

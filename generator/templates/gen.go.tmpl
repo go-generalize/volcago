@@ -79,8 +79,8 @@ type {{ .RepositoryInterfaceName }} interface {
 	// get by unique field
 {{- $metaFiledsEnabled := .MetaFieldsEnabled }}
 {{-     range $ui := .UniqueInfos }}
-	GetBy{{ ToCamel $ui.Field }}(ctx context.Context, {{ ToLowerCamel $ui.FsTag }} string{{ if $metaFiledsEnabled }}, opts ...GetOption{{ end }}) (*{{ $structNameRef }}, error)
-	GetBy{{ ToCamel $ui.Field }}WithTx(tx *firestore.Transaction, {{ ToLowerCamel $ui.FsTag }} string{{ if $metaFiledsEnabled }}, opts ...GetOption{{ end }}) (*{{ $structNameRef }}, error)
+	GetBy{{ ToCamel $ui.Field }}(ctx context.Context, value string{{ if $metaFiledsEnabled }}, opts ...GetOption{{ end }}) (*{{ $structNameRef }}, error)
+	GetBy{{ ToCamel $ui.Field }}WithTx(tx *firestore.Transaction, value string{{ if $metaFiledsEnabled }}, opts ...GetOption{{ end }}) (*{{ $structNameRef }}, error)
 {{-     end }}
 {{- end }}
 }
