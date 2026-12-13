@@ -287,12 +287,61 @@ jobs:
           fi
           go run golang.org/x/exp/cmd/gorelease@v0.0.0-20261113113407-e3970619a1a4 -base="$base"
 
+  api-compat-parts:
+    # The parts of scripts/api_compat.sh, which the jobs below run in parallel.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # scripts/api_compat.sh lists the release tags.
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - id: parts
+        run: |
+          parts="$(API_COMPAT_PRINT_PARTS=1 scripts/api_compat.sh | jq -R -s -c 'split("\n") | map(select(. != ""))')"
+          if [ "$(jq length <<<"$parts")" -eq 0 ]; then
+            echo "scripts/api_compat.sh printed no parts" >&2
+            exit 1
+          fi
+          echo "parts=$parts" >>"$GITHUB_OUTPUT"
+
+  api-compat-check:
+    # scripts/api_compat.sh, one part per job. On a pull request with stable Go only, for Linux amd64:
+    # the api-compat job requires the CLI to write the same files for 386 and with oldstable, and
+    # gorelease compares the root module with oldstable; master runs every combination.
+    needs: api-compat-parts
+    name: api-compat-check (${{ matrix.go }}, ${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ${{ fromJSON(github.event_name == 'pull_request' && '["stable"]' || '["oldstable", "stable"]') }}
+        part: ${{ fromJSON(needs.api-compat-parts.outputs.parts) }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # scripts/api_compat.sh generates the fixtures of the release tags.
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go }}
+
       - name: Check the generated API and the root module against the releases
-        # On a pull request with stable Go only, the check that takes the longest. The step above
-        # requires the CLI to write the same files for 386 and with oldstable, and gorelease compares
-        # the root module with oldstable; master runs every combination.
-        if: matrix.go == 'stable' || github.event_name != 'pull_request'
         env:
+          API_COMPAT_PART: ${{ matrix.part }}
           # scripts/api_compat.sh asks the GitHub API which tags have a release.
           GITHUB_TOKEN: ${{ github.token }}
           PULL_REQUEST: ${{ github.event_name == 'pull_request' }}

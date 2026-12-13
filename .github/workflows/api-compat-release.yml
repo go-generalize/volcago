@@ -125,6 +125,8 @@ jobs:
         id: targets
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          # As the checks run the script, so that they find the same parts.
+          API_COMPAT_VERSION: ${{ inputs.version }}
         run: |
           git diff --exit-code
           want="$(grep -v '^#' scripts/release_targets.txt | awk '{ print $1, $2, $3 }' | sort)"
@@ -152,9 +154,16 @@ jobs:
             cp "cmd/volcago/dist/$f" "$stage/"
           done
           echo "files=$files" >>"$GITHUB_OUTPUT"
-          matrix="$(grep -v '^#' scripts/release_targets.txt | jq -R -s -c '[split("\n")[] | select(. != "") |
+          # Each target runs each part of scripts/api_compat.sh in a job of its own, in parallel.
+          parts="$(API_COMPAT_PRINT_PARTS=1 scripts/api_compat.sh | jq -R -s -c 'split("\n") | map(select(. != ""))')"
+          if [ "$(jq length <<<"$parts")" -eq 0 ]; then
+            echo "scripts/api_compat.sh printed no parts" >&2
+            exit 1
+          fi
+          matrix="$(grep -v '^#' scripts/release_targets.txt | jq -R -s -c --argjson parts "$parts" '[split("\n")[] | select(. != "") |
             split(" ") | {goos: .[0], goarch: .[1], archive: .[2], os: .[3],
-              root: (if .[0] == "linux" and .[1] == "amd64" then "1" else "0" end)}] | {include: .}')"
+              root: (if .[0] == "linux" and .[1] == "amd64" then "1" else "0" end)} |
+            . + {part: $parts[]}] | {include: .}')"
           echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
 
       - id: upload
@@ -212,7 +221,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.build.outputs.matrix) }}
 
-    name: check (${{ matrix.goos }}, ${{ matrix.goarch }})
+    name: check (${{ matrix.goos }}, ${{ matrix.goarch }}, ${{ matrix.part }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 140
 
@@ -278,7 +287,8 @@ jobs:
 
       - name: Regenerate the samples with a development build of the CLI
         # The output must match the committed files and every mock that TestGolden expects, on this
-        # platform; the check below then requires the release build to write the same.
+        # platform; the part all below then requires the release build to write the same.
+        if: matrix.part == 'all'
         env:
           GOARCH: ${{ matrix.goarch }}
         run: scripts/regen_with_cli.sh "$GOARCH"
@@ -289,6 +299,7 @@ jobs:
           # build did, and the version it computes must be that of the CLI.
           API_COMPAT_VERSION: ${{ inputs.version }}
           API_COMPAT_CLI: ${{ runner.temp }}/cli/volcago${{ matrix.goos == 'windows' && '.exe' || '' }}
+          API_COMPAT_PART: ${{ matrix.part }}
           GOARCH: ${{ matrix.goarch }}
           API_COMPAT_ROOT: ${{ matrix.root }}
           # scripts/api_compat.sh asks the GitHub API which tags have a release.
@@ -309,6 +320,7 @@ jobs:
           # build did, and the version it computes must be that of the CLI.
           API_COMPAT_VERSION: ${{ inputs.version }}
           API_COMPAT_CLI: ${{ runner.temp }}/cli/volcago${{ matrix.goos == 'windows' && '.exe' || '' }}
+          API_COMPAT_PART: ${{ matrix.part }}
           GOARCH: ${{ matrix.goarch }}
           API_COMPAT_ROOT: "0"
           GITHUB_TOKEN: ${{ github.token }}
