@@ -53,7 +53,7 @@ jobs:
         # Before regenerating: make gen_samples could recreate an ignored output that the commit lacks.
         run: |
           make bootstrap
-          go test ./generator -run '^TestGolden$' -count=1 -v -require-mocks | tee "$RUNNER_TEMP/golden.log"
+          go test ./generator -run '^TestGolden$' -count=1 -timeout 30m -v -require-mocks | tee "$RUNNER_TEMP/golden.log"
           grep -q '^--- PASS: TestGolden ' "$RUNNER_TEMP/golden.log"
 
       - name: Build the fixtures as committed
@@ -92,7 +92,8 @@ jobs:
   golden-macos:
     # The generated samples must not depend on the platform that generates them.
     runs-on: macos-latest
-    timeout-minutes: 30
+    # About 28 minutes on master: the API check against every release on master takes 16 to 18.
+    timeout-minutes: 45
 
     strategy:
       fail-fast: false
@@ -117,7 +118,7 @@ jobs:
       - name: Compare the committed samples with the generator output
         run: |
           make bootstrap
-          go test ./generator -run '^TestGolden$' -count=1 -v -require-mocks | tee "$RUNNER_TEMP/golden.log"
+          go test ./generator -run '^TestGolden$' -count=1 -timeout 30m -v -require-mocks | tee "$RUNNER_TEMP/golden.log"
           grep -q '^--- PASS: TestGolden ' "$RUNNER_TEMP/golden.log"
 
       - name: Build the fixtures as committed
@@ -184,13 +185,13 @@ jobs:
 
       - name: Compare the committed samples with the generator output
         run: |
-          go test ./generator -run '^TestGolden$' -count=1 -v -require-mocks -mocks-file "$RUNNER_TEMP/mocks.txt" |
+          go test ./generator -run '^TestGolden$' -count=1 -timeout 30m -v -require-mocks -mocks-file "$RUNNER_TEMP/mocks.txt" |
             tee "$RUNNER_TEMP/golden.log"
           grep -q '^--- PASS: TestGolden ' "$RUNNER_TEMP/golden.log"
 
       - name: Run the tests without the emulator
         run: |
-          go test ./... -count=1
+          go test ./... -count=1 -timeout 30m
           # A fixture module can be left without Go files, as in make test.
           for m in examples generator/testfiles; do
             (cd "$m" && { [ -z "$(find . -name '*.go' -print -quit)" ] || go test ./... -count=1; }) || exit 1
@@ -211,7 +212,7 @@ jobs:
           done <"$RUNNER_TEMP/mocks.txt"
           # The mocks of examples now exist: they must compile, and TestGolden compares them too.
           for m in examples generator/testfiles; do (cd "$m" && go build ./...) || exit 1; done
-          go test ./generator -run '^TestGolden$' -count=1 -v -require-mocks | tee "$RUNNER_TEMP/golden2.log"
+          go test ./generator -run '^TestGolden$' -count=1 -timeout 30m -v -require-mocks | tee "$RUNNER_TEMP/golden2.log"
           grep -q '^--- PASS: TestGolden ' "$RUNNER_TEMP/golden2.log"
 
       - name: Check the generated API against the releases with the Windows CLI
@@ -259,7 +260,7 @@ jobs:
           make bootstrap
           scripts/regen_with_cli.sh amd64 386
           for m in examples generator/testfiles; do (cd "$m" && go build ./...) || exit 1; done
-          go test ./generator -run '^TestGolden$' -count=1 -v -require-mocks -mocks-file "$RUNNER_TEMP/mocks.txt" |
+          go test ./generator -run '^TestGolden$' -count=1 -timeout 30m -v -require-mocks -mocks-file "$RUNNER_TEMP/mocks.txt" |
             tee "$RUNNER_TEMP/golden.log"
           grep -q '^--- PASS: TestGolden ' "$RUNNER_TEMP/golden.log"
           test -s "$RUNNER_TEMP/mocks.txt"

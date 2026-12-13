@@ -56,7 +56,7 @@ for arch in "$@"; do
 	# architecture runs.
 	log="$(mktemp)"
 	mocks="$(mktemp)"
-	go test ./generator -run '^TestGolden$' -count=1 -v -require-mocks -mocks-file "$mocks" >"$log" 2>&1 ||
+	go test ./generator -run '^TestGolden$' -count=1 -timeout 30m -v -require-mocks -mocks-file "$mocks" >"$log" 2>&1 ||
 		{ cat "$log"; exit 1; }
 	if ! grep -q '^--- PASS: TestGolden ' "$log"; then
 		cat "$log"
