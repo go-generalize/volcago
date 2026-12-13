@@ -294,6 +294,7 @@ jobs:
     outputs:
       parts: ${{ steps.parts.outputs.parts }}
       plan: ${{ steps.parts.outputs.plan }}
+      states: ${{ steps.parts.outputs.states }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -316,11 +317,12 @@ jobs:
             exit 1
           fi
           # The version, the parts and the commit of each release tag, which every job requires: a tag
-          # pushed meanwhile would otherwise go uncompared.
-          plan="$(API_COMPAT_PRINT_PLAN=1 scripts/api_compat.sh)"
+          # pushed meanwhile would otherwise go uncompared. Whether each release is published, which
+          # decides what is compared, asks GitHub: it is checked once more after every part ran.
           {
             echo "parts=$parts"
-            echo "plan=$plan"
+            echo "plan=$(API_COMPAT_PRINT_PLAN=local scripts/api_compat.sh)"
+            echo "states=$(API_COMPAT_PRINT_PLAN=1 scripts/api_compat.sh)"
           } >>"$GITHUB_OUTPUT"
 
   api-compat-check:
@@ -352,10 +354,8 @@ jobs:
       - name: Require the plan of the parts
         env:
           PLAN: ${{ needs.api-compat-parts.outputs.plan }}
-          # scripts/api_compat.sh asks the GitHub API which tags have a release.
-          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          got="$(API_COMPAT_PRINT_PLAN=1 scripts/api_compat.sh)"
+          got="$(API_COMPAT_PRINT_PLAN=local scripts/api_compat.sh)"
           if [ "$got" != "$PLAN" ]; then
             echo "The releases changed since the parts were listed; run the workflow again" >&2
             diff <(tr ' ' '\n' <<<"$PLAN") <(tr ' ' '\n' <<<"$got") >&2 || true
@@ -378,13 +378,41 @@ jobs:
       - name: Require the plan again
         env:
           PLAN: ${{ needs.api-compat-parts.outputs.plan }}
+        run: |
+          got="$(API_COMPAT_PRINT_PLAN=local scripts/api_compat.sh)"
+          if [ "$got" != "$PLAN" ]; then
+            echo "The releases changed while the part ran; run the workflow again" >&2
+            diff <(tr ' ' '\n' <<<"$PLAN") <(tr ' ' '\n' <<<"$got") >&2 || true
+            exit 1
+          fi
+
+  api-compat-states:
+    # Whether each release is published, as when the parts were listed: a release published while
+    # they ran could have been compared by some parts and not by others.
+    needs: [api-compat-parts, api-compat-check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # scripts/api_compat.sh lists the release tags.
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - name: Require the release states of the parts
+        env:
+          STATES: ${{ needs.api-compat-parts.outputs.states }}
           # scripts/api_compat.sh asks the GitHub API which tags have a release.
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           got="$(API_COMPAT_PRINT_PLAN=1 scripts/api_compat.sh)"
-          if [ "$got" != "$PLAN" ]; then
-            echo "The releases changed while the part ran; run the workflow again" >&2
-            diff <(tr ' ' '\n' <<<"$PLAN") <(tr ' ' '\n' <<<"$got") >&2 || true
+          if [ "$got" != "$STATES" ]; then
+            echo "The releases changed while the parts ran; run the workflow again" >&2
+            diff <(tr ' ' '\n' <<<"$STATES") <(tr ' ' '\n' <<<"$got") >&2 || true
             exit 1
           fi
 
