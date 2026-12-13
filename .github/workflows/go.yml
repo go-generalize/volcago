@@ -348,14 +348,15 @@ jobs:
         # the digest that GitHub records for the archive of an immutable release, once.
         if: github.event_name == 'pull_request'
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
           file=scripts/release_digests.txt
           status=0
+          # The merge commit that the checkout makes, against master as it merges: what master would get.
+          BASE="$(git rev-parse HEAD^1)"
+          HEAD_SHA="$(git rev-parse HEAD)"
           # The file of each commit as Git stores it: a regular file, each line of it a comment, empty,
           # or the version, the archive and the digest separated by single spaces.
           for c in "$BASE" "$HEAD_SHA"; do
