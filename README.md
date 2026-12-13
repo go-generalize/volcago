@@ -40,6 +40,17 @@ When used in SubCollection, add the argument `-sub-collection`.
 Fields whose JSON name another field also has, such as two fields tagged `json:"-"`, are left out of
 the update parameters and the labels, all but one. Add the argument `-json-colliding-fields` to keep them.  
 
+The records of the `unique` constraints are stored in the collection `Unique`.
+Add the argument `-unique-collection` followed by a collection name to store the records of that model elsewhere.
+Like every argument, it goes before the name of the model, as in `//go:generate volcago -unique-collection TaskRecords Task`: arguments after the name are ignored.
+The name applies to that model only, so models of one package may use different collections.
+Do not give it the collection of a model: the records would then be read with its documents.  
+
+The existing records are not moved when you add, change or remove the argument, and volcago has no way to move them, so
+do not change it for a model that already has data unless you move the records yourself. Records of models whose
+collections have the same name, such as models of other packages or subcollections, have the same document IDs for the
+same value, so do not let such models share a collection of records unless they should share their unique values.  
+
 If you want to use Meta information (such as CreatedAt and Version used in optimistic exclusive lock) together,
 you can invalidate it by removing the argument `-disable-meta`.  
 
