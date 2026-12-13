@@ -49,8 +49,10 @@ The existing records are not moved when you add, change or remove the argument, 
 change. For a model that already has data, stop the writes and make the records of that model in the new collection
 match the ones in the collection in use: copy them with the same document IDs, and delete the ones of that model that
 the collection in use does not have, such as a value freed since an earlier change. The records of a model are those
-whose `Collection` is the collection of the model; leave the others alone. Resume the writes only when every writer runs
-the newly generated code. Do the same to go back.  
+whose `Collection` is the collection of the model; leave the others alone. `Collection` tells models apart only when no
+other model has the same collection name, such as a model of another package or a subcollection of the same name: when
+one does, move all of them together, or keep the records of the models that stay in that collection. Resume the writes
+only when every writer runs the newly generated code. Do the same to go back.  
 
 If you want to use Meta information (such as CreatedAt and Version used in optimistic exclusive lock) together,
 you can invalidate it by removing the argument `-disable-meta`.  
