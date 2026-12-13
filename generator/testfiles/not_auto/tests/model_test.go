@@ -1201,6 +1201,45 @@ func TestInsertMultiWithTx(t *testing.T) {
 	})
 }
 
+// TestInsertDuplicatedAndEmptyIdentity checks the errors of the insert methods of a model whose identities are given.
+func TestInsertDuplicatedAndEmptyIdentity(t *testing.T) {
+	client := initFirestoreClient(t)
+	taskRepo := model.NewTaskRepository(client)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	// The suffix keeps the documents and the unique constraints of a run, failed or not, apart from the next run.
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	newTask := func(name string) *model.Task {
+		return &model.Task{
+			Identity: "InsertDuplicated_" + name + "_" + suffix,
+			Desc:     "InsertDuplicated " + name + " " + suffix,
+			Created:  time.Unix(0, time.Now().UnixNano()),
+		}
+	}
+	var written []string
+	defer func() {
+		if err := taskRepo.DeleteMultiByIdentities(ctx, written); err != nil {
+			t.Errorf("failed to delete: %+v", err)
+		}
+	}()
+
+	t.Run("InsertMultiAlreadyExists", func(t *testing.T) {
+		existing := newTask("im1")
+		if _, err := taskRepo.Insert(ctx, existing); err != nil {
+			t.Fatalf("failed to insert: %+v", err)
+		}
+		written = append(written, existing.Identity)
+
+		again := newTask("im2")
+		again.Identity = existing.Identity
+		if _, err := taskRepo.InsertMulti(ctx, []*model.Task{again}); !xerrors.Is(err, model.ErrAlreadyExists) {
+			t.Errorf("want ErrAlreadyExists, got %+v", err)
+		}
+	})
+}
+
 // afterTask is a middleware of Task that records the calls of its after middleware, with the state of the task in
 // the database that the call sees.
 type afterTask struct {

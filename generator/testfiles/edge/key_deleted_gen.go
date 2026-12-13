@@ -504,8 +504,8 @@ func (repo *keyDeletedRepository) InsertMulti(ctx context.Context, subjects []*K
 			subject.Deleted = ref.ID
 		} else {
 			ref = collect.Doc(subject.Deleted)
-			if s, err := ref.Get(ctx); err == nil {
-				return nil, xerrors.Errorf("already exists [%v]: %#v", subject.Deleted, s)
+			if _, err := ref.Get(ctx); err == nil {
+				return nil, xerrors.Errorf("already exists [%v]: %w", subject.Deleted, ErrAlreadyExists)
 			}
 		}
 

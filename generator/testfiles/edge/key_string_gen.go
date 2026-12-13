@@ -504,8 +504,8 @@ func (repo *keyStringRepository) InsertMulti(ctx context.Context, subjects []*Ke
 			subject.String = ref.ID
 		} else {
 			ref = collect.Doc(subject.String)
-			if s, err := ref.Get(ctx); err == nil {
-				return nil, xerrors.Errorf("already exists [%v]: %#v", subject.String, s)
+			if _, err := ref.Get(ctx); err == nil {
+				return nil, xerrors.Errorf("already exists [%v]: %w", subject.String, ErrAlreadyExists)
 			}
 		}
 

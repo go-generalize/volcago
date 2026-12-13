@@ -504,8 +504,8 @@ func (repo *shadowNamesRepository) InsertMulti(ctx context.Context, subjects []*
 			subject.Key = ref.ID
 		} else {
 			ref = collect.Doc(subject.Key)
-			if s, err := ref.Get(ctx); err == nil {
-				return nil, xerrors.Errorf("already exists [%v]: %#v", subject.Key, s)
+			if _, err := ref.Get(ctx); err == nil {
+				return nil, xerrors.Errorf("already exists [%v]: %w", subject.Key, ErrAlreadyExists)
 			}
 		}
 

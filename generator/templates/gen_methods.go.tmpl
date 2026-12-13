@@ -278,8 +278,8 @@ func (repo *{{ .RepositoryStructName }}) {{ template "InsertMultiFunc" . }} {
 			subject.{{ .KeyFieldName }} = ref.ID
 		} else {
 			ref = collect.Doc(subject.{{ .KeyFieldName }})
-			if s, err := ref.Get(ctx); err == nil {
-				return nil, xerrors.Errorf("already exists [%v]: %#v", subject.{{ .KeyFieldName }}, s)
+			if _, err := ref.Get(ctx); err == nil {
+				return nil, xerrors.Errorf("already exists [%v]: %w", subject.{{ .KeyFieldName }}, ErrAlreadyExists)
 			}
 		}
 

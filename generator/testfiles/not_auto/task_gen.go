@@ -530,8 +530,8 @@ func (repo *taskRepository) InsertMulti(ctx context.Context, subjects []*Task) (
 			subject.Identity = ref.ID
 		} else {
 			ref = collect.Doc(subject.Identity)
-			if s, err := ref.Get(ctx); err == nil {
-				return nil, xerrors.Errorf("already exists [%v]: %#v", subject.Identity, s)
+			if _, err := ref.Get(ctx); err == nil {
+				return nil, xerrors.Errorf("already exists [%v]: %w", subject.Identity, ErrAlreadyExists)
 			}
 		}
 

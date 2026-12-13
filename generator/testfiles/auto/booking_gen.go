@@ -504,8 +504,8 @@ func (repo *bookingRepository) InsertMulti(ctx context.Context, subjects []*Book
 			subject.Reservation = ref.ID
 		} else {
 			ref = collect.Doc(subject.Reservation)
-			if s, err := ref.Get(ctx); err == nil {
-				return nil, xerrors.Errorf("already exists [%v]: %#v", subject.Reservation, s)
+			if _, err := ref.Get(ctx); err == nil {
+				return nil, xerrors.Errorf("already exists [%v]: %w", subject.Reservation, ErrAlreadyExists)
 			}
 		}
 

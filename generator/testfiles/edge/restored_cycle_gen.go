@@ -504,8 +504,8 @@ func (repo *restoredCycleRepository) InsertMulti(ctx context.Context, subjects [
 			subject.ID = ref.ID
 		} else {
 			ref = collect.Doc(subject.ID)
-			if s, err := ref.Get(ctx); err == nil {
-				return nil, xerrors.Errorf("already exists [%v]: %#v", subject.ID, s)
+			if _, err := ref.Get(ctx); err == nil {
+				return nil, xerrors.Errorf("already exists [%v]: %w", subject.ID, ErrAlreadyExists)
 			}
 		}
 
