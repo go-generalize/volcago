@@ -499,10 +499,11 @@ func (repo *restoredEmbedCycleRepository) InsertMulti(ctx context.Context, subje
 
 	// A key given twice is checked before the before middleware runs for any subject, which reserves the unique
 	// values: a call that fails here leaves nothing reserved. A second subject for a document would overwrite the
-	// first one. A subject without a key gets a new ID in the loop below, and is not checked.
+	// first one. A subject without a key gets a new ID in the loop below, and is not checked. A nil subject is left
+	// to the loop, which reaches the subjects before it first, as without this check.
 	given := make(map[string]struct{}, len(subjects))
 	for _, subject := range subjects {
-		if subject.ID == "" {
+		if subject == nil || subject.ID == "" {
 			continue
 		}
 		if _, ok := given[subject.ID]; ok {
