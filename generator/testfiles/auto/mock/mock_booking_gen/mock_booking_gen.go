@@ -62,9 +62,9 @@ func (mr *MockBookingRepositoryMockRecorder) Delete(ctx, subject any, opts ...an
 }
 
 // DeleteByReservation mocks base method.
-func (m *MockBookingRepository) DeleteByReservation(ctx context.Context, reservation string, opts ...model.DeleteOption) error {
+func (m *MockBookingRepository) DeleteByReservation(ctx context.Context, id string, opts ...model.DeleteOption) error {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, reservation}
+	varargs := []any{ctx, id}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -74,16 +74,16 @@ func (m *MockBookingRepository) DeleteByReservation(ctx context.Context, reserva
 }
 
 // DeleteByReservation indicates an expected call of DeleteByReservation.
-func (mr *MockBookingRepositoryMockRecorder) DeleteByReservation(ctx, reservation any, opts ...any) *gomock.Call {
+func (mr *MockBookingRepositoryMockRecorder) DeleteByReservation(ctx, id any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, reservation}, opts...)
+	varargs := append([]any{ctx, id}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteByReservation", reflect.TypeOf((*MockBookingRepository)(nil).DeleteByReservation), varargs...)
 }
 
 // DeleteByReservationWithTx mocks base method.
-func (m *MockBookingRepository) DeleteByReservationWithTx(ctx context.Context, tx *firestore.Transaction, reservation string, opts ...model.DeleteOption) error {
+func (m *MockBookingRepository) DeleteByReservationWithTx(ctx context.Context, tx *firestore.Transaction, id string, opts ...model.DeleteOption) error {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, tx, reservation}
+	varargs := []any{ctx, tx, id}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -93,9 +93,9 @@ func (m *MockBookingRepository) DeleteByReservationWithTx(ctx context.Context, t
 }
 
 // DeleteByReservationWithTx indicates an expected call of DeleteByReservationWithTx.
-func (mr *MockBookingRepositoryMockRecorder) DeleteByReservationWithTx(ctx, tx, reservation any, opts ...any) *gomock.Call {
+func (mr *MockBookingRepositoryMockRecorder) DeleteByReservationWithTx(ctx, tx, id any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, tx, reservation}, opts...)
+	varargs := append([]any{ctx, tx, id}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteByReservationWithTx", reflect.TypeOf((*MockBookingRepository)(nil).DeleteByReservationWithTx), varargs...)
 }
 
@@ -119,9 +119,9 @@ func (mr *MockBookingRepositoryMockRecorder) DeleteMulti(ctx, subjects any, opts
 }
 
 // DeleteMultiByReservations mocks base method.
-func (m *MockBookingRepository) DeleteMultiByReservations(ctx context.Context, reservations []string, opts ...model.DeleteOption) error {
+func (m *MockBookingRepository) DeleteMultiByReservations(ctx context.Context, ids []string, opts ...model.DeleteOption) error {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, reservations}
+	varargs := []any{ctx, ids}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -131,16 +131,16 @@ func (m *MockBookingRepository) DeleteMultiByReservations(ctx context.Context, r
 }
 
 // DeleteMultiByReservations indicates an expected call of DeleteMultiByReservations.
-func (mr *MockBookingRepositoryMockRecorder) DeleteMultiByReservations(ctx, reservations any, opts ...any) *gomock.Call {
+func (mr *MockBookingRepositoryMockRecorder) DeleteMultiByReservations(ctx, ids any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, reservations}, opts...)
+	varargs := append([]any{ctx, ids}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteMultiByReservations", reflect.TypeOf((*MockBookingRepository)(nil).DeleteMultiByReservations), varargs...)
 }
 
 // DeleteMultiByReservationsWithTx mocks base method.
-func (m *MockBookingRepository) DeleteMultiByReservationsWithTx(ctx context.Context, tx *firestore.Transaction, reservations []string, opts ...model.DeleteOption) error {
+func (m *MockBookingRepository) DeleteMultiByReservationsWithTx(ctx context.Context, tx *firestore.Transaction, ids []string, opts ...model.DeleteOption) error {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, tx, reservations}
+	varargs := []any{ctx, tx, ids}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -150,9 +150,9 @@ func (m *MockBookingRepository) DeleteMultiByReservationsWithTx(ctx context.Cont
 }
 
 // DeleteMultiByReservationsWithTx indicates an expected call of DeleteMultiByReservationsWithTx.
-func (mr *MockBookingRepositoryMockRecorder) DeleteMultiByReservationsWithTx(ctx, tx, reservations any, opts ...any) *gomock.Call {
+func (mr *MockBookingRepositoryMockRecorder) DeleteMultiByReservationsWithTx(ctx, tx, ids any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, tx, reservations}, opts...)
+	varargs := append([]any{ctx, tx, ids}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteMultiByReservationsWithTx", reflect.TypeOf((*MockBookingRepository)(nil).DeleteMultiByReservationsWithTx), varargs...)
 }
 
@@ -195,9 +195,9 @@ func (mr *MockBookingRepositoryMockRecorder) DeleteWithTx(ctx, tx, subject any, 
 }
 
 // Get mocks base method.
-func (m *MockBookingRepository) Get(ctx context.Context, reservation string, opts ...model.GetOption) (*model.Booking, error) {
+func (m *MockBookingRepository) Get(ctx context.Context, id string, opts ...model.GetOption) (*model.Booking, error) {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, reservation}
+	varargs := []any{ctx, id}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -208,9 +208,9 @@ func (m *MockBookingRepository) Get(ctx context.Context, reservation string, opt
 }
 
 // Get indicates an expected call of Get.
-func (mr *MockBookingRepositoryMockRecorder) Get(ctx, reservation any, opts ...any) *gomock.Call {
+func (mr *MockBookingRepositoryMockRecorder) Get(ctx, id any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, reservation}, opts...)
+	varargs := append([]any{ctx, id}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockBookingRepository)(nil).Get), varargs...)
 }
 
@@ -243,23 +243,23 @@ func (mr *MockBookingRepositoryMockRecorder) GetCollectionName() *gomock.Call {
 }
 
 // GetDocRef mocks base method.
-func (m *MockBookingRepository) GetDocRef(reservation string) *firestore.DocumentRef {
+func (m *MockBookingRepository) GetDocRef(id string) *firestore.DocumentRef {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetDocRef", reservation)
+	ret := m.ctrl.Call(m, "GetDocRef", id)
 	ret0, _ := ret[0].(*firestore.DocumentRef)
 	return ret0
 }
 
 // GetDocRef indicates an expected call of GetDocRef.
-func (mr *MockBookingRepositoryMockRecorder) GetDocRef(reservation any) *gomock.Call {
+func (mr *MockBookingRepositoryMockRecorder) GetDocRef(id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetDocRef", reflect.TypeOf((*MockBookingRepository)(nil).GetDocRef), reservation)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetDocRef", reflect.TypeOf((*MockBookingRepository)(nil).GetDocRef), id)
 }
 
 // GetMulti mocks base method.
-func (m *MockBookingRepository) GetMulti(ctx context.Context, reservations []string, opts ...model.GetOption) ([]*model.Booking, error) {
+func (m *MockBookingRepository) GetMulti(ctx context.Context, ids []string, opts ...model.GetOption) ([]*model.Booking, error) {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, reservations}
+	varargs := []any{ctx, ids}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -270,16 +270,16 @@ func (m *MockBookingRepository) GetMulti(ctx context.Context, reservations []str
 }
 
 // GetMulti indicates an expected call of GetMulti.
-func (mr *MockBookingRepositoryMockRecorder) GetMulti(ctx, reservations any, opts ...any) *gomock.Call {
+func (mr *MockBookingRepositoryMockRecorder) GetMulti(ctx, ids any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, reservations}, opts...)
+	varargs := append([]any{ctx, ids}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMulti", reflect.TypeOf((*MockBookingRepository)(nil).GetMulti), varargs...)
 }
 
 // GetMultiWithTx mocks base method.
-func (m *MockBookingRepository) GetMultiWithTx(tx *firestore.Transaction, reservations []string, opts ...model.GetOption) ([]*model.Booking, error) {
+func (m *MockBookingRepository) GetMultiWithTx(tx *firestore.Transaction, ids []string, opts ...model.GetOption) ([]*model.Booking, error) {
 	m.ctrl.T.Helper()
-	varargs := []any{tx, reservations}
+	varargs := []any{tx, ids}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -290,9 +290,9 @@ func (m *MockBookingRepository) GetMultiWithTx(tx *firestore.Transaction, reserv
 }
 
 // GetMultiWithTx indicates an expected call of GetMultiWithTx.
-func (mr *MockBookingRepositoryMockRecorder) GetMultiWithTx(tx, reservations any, opts ...any) *gomock.Call {
+func (mr *MockBookingRepositoryMockRecorder) GetMultiWithTx(tx, ids any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{tx, reservations}, opts...)
+	varargs := append([]any{tx, ids}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMultiWithTx", reflect.TypeOf((*MockBookingRepository)(nil).GetMultiWithTx), varargs...)
 }
 
@@ -337,9 +337,9 @@ func (mr *MockBookingRepositoryMockRecorder) GetWithDocWithTx(tx, doc any, opts 
 }
 
 // GetWithTx mocks base method.
-func (m *MockBookingRepository) GetWithTx(tx *firestore.Transaction, reservation string, opts ...model.GetOption) (*model.Booking, error) {
+func (m *MockBookingRepository) GetWithTx(tx *firestore.Transaction, id string, opts ...model.GetOption) (*model.Booking, error) {
 	m.ctrl.T.Helper()
-	varargs := []any{tx, reservation}
+	varargs := []any{tx, id}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -350,9 +350,9 @@ func (m *MockBookingRepository) GetWithTx(tx *firestore.Transaction, reservation
 }
 
 // GetWithTx indicates an expected call of GetWithTx.
-func (mr *MockBookingRepositoryMockRecorder) GetWithTx(tx, reservation any, opts ...any) *gomock.Call {
+func (mr *MockBookingRepositoryMockRecorder) GetWithTx(tx, id any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{tx, reservation}, opts...)
+	varargs := append([]any{tx, id}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWithTx", reflect.TypeOf((*MockBookingRepository)(nil).GetWithTx), varargs...)
 }
 
@@ -631,9 +631,9 @@ func (mr *MockBookingRepositoryMiddlewareMockRecorder) BeforeDelete(ctx, subject
 }
 
 // BeforeDeleteByReservation mocks base method.
-func (m *MockBookingRepositoryMiddleware) BeforeDeleteByReservation(ctx context.Context, reservations []string, opts ...model.DeleteOption) (bool, error) {
+func (m *MockBookingRepositoryMiddleware) BeforeDeleteByReservation(ctx context.Context, ids []string, opts ...model.DeleteOption) (bool, error) {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, reservations}
+	varargs := []any{ctx, ids}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -644,9 +644,9 @@ func (m *MockBookingRepositoryMiddleware) BeforeDeleteByReservation(ctx context.
 }
 
 // BeforeDeleteByReservation indicates an expected call of BeforeDeleteByReservation.
-func (mr *MockBookingRepositoryMiddlewareMockRecorder) BeforeDeleteByReservation(ctx, reservations any, opts ...any) *gomock.Call {
+func (mr *MockBookingRepositoryMiddlewareMockRecorder) BeforeDeleteByReservation(ctx, ids any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, reservations}, opts...)
+	varargs := append([]any{ctx, ids}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BeforeDeleteByReservation", reflect.TypeOf((*MockBookingRepositoryMiddleware)(nil).BeforeDeleteByReservation), varargs...)
 }
 

@@ -51,7 +51,7 @@ type templateParameter struct {
 
 	KeyFieldName string
 	KeyFieldType string
-	KeyValueName string // lower camel case
+	KeyValueName string // always keyValueName, whatever the name of the key field
 
 	FieldInfos  []*FieldInfo
 	UniqueInfos []*UniqueInfo
