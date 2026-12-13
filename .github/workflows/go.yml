@@ -341,6 +341,38 @@ jobs:
           fi
           echo "changed=$changed" >>"$GITHUB_OUTPUT"
 
+      - name: Check the release digests against the releases
+        # A change of the digests alone leaves out the release check, which would find a wrong line for
+        # another platform only on master: every line must be the digest that GitHub records for the
+        # archive of an immutable release, once.
+        if: github.event_name == 'pull_request'
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          lines="$(tr -d '\r' <scripts/release_digests.txt | { grep -vE '^(#|$)' || [ "$?" -eq 1 ]; })"
+          dups="$(awk '{ print $1, $2 }' <<<"$lines" | sort | uniq -d)"
+          if [ -n "$dups" ]; then
+            echo "::error::scripts/release_digests.txt lists these archives more than once: $dups"
+            exit 1
+          fi
+          status=0
+          for v in $(awk '{ print $1 }' <<<"$lines" | sort -u); do
+            gh api "repos/$GH_REPO/releases/tags/$v" \
+              --jq '.assets[] | select(.state == "uploaded") | "\(.name) \(.digest)"' >"$RUNNER_TEMP/assets"
+            while read -r version archive digest rest; do
+              if [ "$version" != "$v" ]; then
+                continue
+              fi
+              want="$(awk -v a="$archive" '$1 == a { print $2 }' "$RUNNER_TEMP/assets")"
+              if [ -n "$rest" ] || [ "$want" != "sha256:$digest" ]; then
+                echo "::error::$version $archive: the digest is not the one GitHub records (${want:-none})"
+                status=1
+              fi
+            done <<<"$lines"
+          done
+          exit "$status"
+
   api-compat-release:
     # The check that a release runs, on every platform of the release, so that it works when needed:
     # on master, and on a pull request that changes the files it depends on.
