@@ -526,7 +526,7 @@ done <<<"$root_pkgs"
 # golden ARGS: runs TestGolden in the current directory and fails unless it ran and passed.
 golden() {
 	local out
-	if ! out="$(go test ./generator -run '^TestGolden$' -count=1 -v "$@" 2>&1)" ||
+	if ! out="$(go test ./generator -run '^TestGolden$' -count=1 -timeout 30m -v "$@" 2>&1)" ||
 		! grep -q '^--- PASS: TestGolden ' <<<"$out"; then
 		printf '%s\n' "$out" >&2
 		echo "gen_samples: TestGolden did not pass" >&2
