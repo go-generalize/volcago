@@ -352,6 +352,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
+          # Bytes, not characters, and every line as text: grep would otherwise hide a line with a NUL
+          # or an invalid byte behind "binary file matches".
+          export LC_ALL=C
           file=scripts/release_digests.txt
           status=0
           # The merge commit that the checkout makes, against master as it merges: what master would get.
@@ -365,14 +368,14 @@ jobs:
               exit 1
             fi
           done
-          git show "$BASE:$file" | { grep -vE '^(#|$)' || [ "$?" -eq 1 ]; } | sort >"$RUNNER_TEMP/base"
+          git show "$BASE:$file" | { grep -avE '^(#|$)' || [ "$?" -eq 1 ]; } | sort >"$RUNNER_TEMP/base"
           git show "$HEAD_SHA:$file" >"$RUNNER_TEMP/file"
-          bad="$(grep -nvE '^(#.*|v[0-9]+\.[0-9]+\.[0-9]+ [A-Za-z0-9_.-]+ [0-9a-f]{64})?$' "$RUNNER_TEMP/file" || [ "$?" -eq 1 ])"
+          bad="$(grep -anvE '^(#.*|v[0-9]+\.[0-9]+\.[0-9]+ [A-Za-z0-9_.-]+ [0-9a-f]{64})?$' "$RUNNER_TEMP/file" || [ "$?" -eq 1 ])"
           if [ -n "$bad" ]; then
             echo "::error::$file has lines that are not a version, an archive and a digest: $bad"
             exit 1
           fi
-          { grep -vE '^(#|$)' "$RUNNER_TEMP/file" || [ "$?" -eq 1 ]; } | sort >"$RUNNER_TEMP/head"
+          { grep -avE '^(#|$)' "$RUNNER_TEMP/file" || [ "$?" -eq 1 ]; } | sort >"$RUNNER_TEMP/head"
           gone="$(comm -23 "$RUNNER_TEMP/base" "$RUNNER_TEMP/head")"
           if [ -n "$gone" ]; then
             echo "::error::scripts/release_digests.txt changes or drops these lines: $gone"
