@@ -504,6 +504,21 @@ func (repo *customUniqueRepository) InsertMulti(ctx context.Context, subjects []
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
 
+	// A key given twice is checked before the before middleware runs for any subject, which reserves the unique
+	// values: a call that fails here leaves nothing reserved. A second subject for a document would overwrite the
+	// first one. A subject without a key gets a new ID in the loop below, and is not checked. A nil subject is left
+	// to the loop, which reaches the subjects before it first, as without this check.
+	given := make(map[string]struct{}, len(subjects))
+	for _, subject := range subjects {
+		if subject == nil || subject.ID == "" {
+			continue
+		}
+		if _, ok := given[subject.ID]; ok {
+			return nil, xerrors.Errorf("already exists [%v]: %w", subject.ID, ErrAlreadyExists)
+		}
+		given[subject.ID] = struct{}{}
+	}
+
 	for i, subject := range subjects {
 		var ref *firestore.DocumentRef
 		if subject.ID == "" {
@@ -511,8 +526,8 @@ func (repo *customUniqueRepository) InsertMulti(ctx context.Context, subjects []
 			subject.ID = ref.ID
 		} else {
 			ref = collect.Doc(subject.ID)
-			if s, err := ref.Get(ctx); err == nil {
-				return nil, xerrors.Errorf("already exists [%v]: %#v", subject.ID, s)
+			if _, err := ref.Get(ctx); err == nil {
+				return nil, xerrors.Errorf("already exists [%v]: %w", subject.ID, ErrAlreadyExists)
 			}
 		}
 

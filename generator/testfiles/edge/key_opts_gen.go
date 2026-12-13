@@ -496,6 +496,21 @@ func (repo *keyOptsRepository) InsertMulti(ctx context.Context, subjects []*KeyO
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
 
+	// A key given twice is checked before the before middleware runs for any subject, which reserves the unique
+	// values: a call that fails here leaves nothing reserved. A second subject for a document would overwrite the
+	// first one. A subject without a key gets a new ID in the loop below, and is not checked. A nil subject is left
+	// to the loop, which reaches the subjects before it first, as without this check.
+	given := make(map[string]struct{}, len(subjects))
+	for _, subject := range subjects {
+		if subject == nil || subject.Opts == "" {
+			continue
+		}
+		if _, ok := given[subject.Opts]; ok {
+			return nil, xerrors.Errorf("already exists [%v]: %w", subject.Opts, ErrAlreadyExists)
+		}
+		given[subject.Opts] = struct{}{}
+	}
+
 	for i, subject := range subjects {
 		var ref *firestore.DocumentRef
 		if subject.Opts == "" {
@@ -503,8 +518,8 @@ func (repo *keyOptsRepository) InsertMulti(ctx context.Context, subjects []*KeyO
 			subject.Opts = ref.ID
 		} else {
 			ref = collect.Doc(subject.Opts)
-			if s, err := ref.Get(ctx); err == nil {
-				return nil, xerrors.Errorf("already exists [%v]: %#v", subject.Opts, s)
+			if _, err := ref.Get(ctx); err == nil {
+				return nil, xerrors.Errorf("already exists [%v]: %w", subject.Opts, ErrAlreadyExists)
 			}
 		}
 
@@ -1026,6 +1041,12 @@ func (repo *keyOptsRepository) insert(v interface{}, subject *KeyOpts) (string, 
 	case *firestore.Transaction:
 		err = x.Create(dr, subject)
 	case context.Context:
+		// The key is checked here, after the before middleware that can set it: the server rejects a document without
+		// an ID only when the write is sent. A transaction is left to its commit, as the unique records that the
+		// before middleware wrote in it would be committed if the caller dropped the error.
+		if subject.Opts == "" {
+			return "", xerrors.New("the key of the document is empty")
+		}
 		_, err = dr.Create(x, subject)
 	default:
 		return "", xerrors.Errorf("invalid type: %v", v)
