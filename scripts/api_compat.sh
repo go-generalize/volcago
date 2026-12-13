@@ -24,10 +24,11 @@
 #   API_COMPAT_CLI            the release build of the CLI for this platform; else a stand-in is built
 #   API_COMPAT_PRINT_VERSION  1 prints the version to be released and stops
 #   API_COMPAT_ROOT           0 leaves out the comparison of the root module
-#   API_COMPAT_PART           runs one part of the check, to run the parts in parallel: a release
-#                             (that release with the fixtures of its tag, and the root module with it),
-#                             head (the fixtures of HEAD with the last release) or all (every fixture
-#                             of HEAD with the CLI of the checkout); else every part
+#   API_COMPAT_PART           runs some parts of the check, separated by commas, to run them in
+#                             parallel: a release (that release with the fixtures of its tag, and the
+#                             root module with it), head (the fixtures of HEAD with the last release)
+#                             or all (every fixture of HEAD with the CLI of the checkout); else every
+#                             part
 #   API_COMPAT_PRINT_PARTS    1 prints the parts, one per line, and stops
 #   API_COMPAT_PRINT_PLAN     1 prints on one line what the parts depend on, the version, the parts,
 #                             and the commit of each release with whether it is published, built or
@@ -211,13 +212,23 @@ if [ "${API_COMPAT_PRINT_PARTS:-}" = 1 ]; then
 	exit 0
 fi
 part="${API_COMPAT_PART:-}"
-if [ -n "$part" ] && ! printf '%s\n' "${parts[@]}" | grep -qxF -- "$part"; then
-	echo "API_COMPAT_PART is $part, not one of the parts: ${parts[*]}" >&2
-	exit 1
+selected=()
+if [ -n "$part" ]; then
+	IFS=, read -r -a selected <<<"$part"
+	for p in ${selected[@]+"${selected[@]}"}; do
+		if ! printf '%s\n' "${parts[@]}" | grep -qxF -- "$p"; then
+			echo "API_COMPAT_PART lists $p, not one of the parts: ${parts[*]}" >&2
+			exit 1
+		fi
+	done
+	if [ "${#selected[@]}" -eq 0 ]; then
+		echo "API_COMPAT_PART lists no part" >&2
+		exit 1
+	fi
 fi
 # runs PART tells whether this run runs PART.
 runs() {
-	[ -z "$part" ] || [ "$part" = "$1" ]
+	[ -z "$part" ] || printf '%s\n' "${selected[@]}" | grep -qxF -- "$1"
 }
 for v in ${releases[@]+"${releases[@]}"}; do
 	if ! git rev-parse -q --verify "refs/tags/$v^{commit}" >/dev/null; then
