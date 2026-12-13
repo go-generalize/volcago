@@ -349,20 +349,35 @@ jobs:
         if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
-          pins() { tr -d '\r' | { grep -vE '^(#|$)' || [ "$?" -eq 1 ]; } | sort; }
-          git show "$BASE:scripts/release_digests.txt" | pins >"$RUNNER_TEMP/base"
-          pins <scripts/release_digests.txt >"$RUNNER_TEMP/head"
+          file=scripts/release_digests.txt
           status=0
+          # The file of each commit as Git stores it: a regular file, each line of it a comment, empty,
+          # or the version, the archive and the digest separated by single spaces.
+          for c in "$BASE" "$HEAD_SHA"; do
+            if [ "$(git ls-tree "$c" -- "$file" | cut -d ' ' -f 1)" != 100644 ]; then
+              echo "::error::$file is not a regular file in $c"
+              exit 1
+            fi
+          done
+          git show "$BASE:$file" | { grep -vE '^(#|$)' || [ "$?" -eq 1 ]; } | sort >"$RUNNER_TEMP/base"
+          git show "$HEAD_SHA:$file" >"$RUNNER_TEMP/file"
+          bad="$(grep -nvE '^(#.*|v[0-9]+\.[0-9]+\.[0-9]+ [A-Za-z0-9_.-]+ [0-9a-f]{64})?$' "$RUNNER_TEMP/file" || [ "$?" -eq 1 ])"
+          if [ -n "$bad" ]; then
+            echo "::error::$file has lines that are not a version, an archive and a digest: $bad"
+            exit 1
+          fi
+          { grep -vE '^(#|$)' "$RUNNER_TEMP/file" || [ "$?" -eq 1 ]; } | sort >"$RUNNER_TEMP/head"
           gone="$(comm -23 "$RUNNER_TEMP/base" "$RUNNER_TEMP/head")"
           if [ -n "$gone" ]; then
             echo "::error::scripts/release_digests.txt changes or drops these lines: $gone"
             status=1
           fi
-          dups="$(awk '{ print $1, $2 }' "$RUNNER_TEMP/head" | uniq -d)"
+          dups="$(awk '{ print $1, $2 }' "$RUNNER_TEMP/head" | sort | uniq -d)"
           if [ -n "$dups" ]; then
             echo "::error::scripts/release_digests.txt lists these archives more than once: $dups"
             status=1
@@ -377,12 +392,12 @@ jobs:
               status=1
               continue
             fi
-            while read -r version archive digest rest; do
+            while read -r version archive digest; do
               if [ "$version" != "$v" ]; then
                 continue
               fi
               want="$(awk -v a="$archive" '$1 == a { print $2 }' "$RUNNER_TEMP/assets")"
-              if [ -n "$rest" ] || [ "$want" != "sha256:$digest" ]; then
+              if [ "$want" != "sha256:$digest" ]; then
                 echo "::error::$version $archive: the digest is not the one GitHub records (${want:-none})"
                 status=1
               fi
