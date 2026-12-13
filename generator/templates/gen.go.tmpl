@@ -160,7 +160,15 @@ func New{{ .RepositoryInterfaceName }}(firestoreClient *firestore.Client{{ if eq
 		firestoreClient:  firestoreClient,{{ if eq .IsSubCollection true }}
 		parentDocument:   parentDocument,{{ end }}
 		middleware:       middleware,
+{{- if .UniqueCollectionName }}
+		uniqueRepository: func() *uniqueRepository {
+			repo := newUniqueRepository(firestoreClient, "{{ .CollectionName }}")
+			repo.collectionName = {{ printf "%q" .UniqueCollectionName }}
+			return repo
+		}(),
+{{- else }}
 		uniqueRepository: newUniqueRepository(firestoreClient, "{{ .CollectionName }}"),
+{{- end }}
 	}
 }{{ if eq .IsSubCollection true }}
 
