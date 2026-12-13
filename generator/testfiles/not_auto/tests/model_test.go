@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -1225,12 +1226,6 @@ func TestInsertDuplicatedAndEmptyIdentity(t *testing.T) {
 		}
 	}()
 
-	// fromServer tells whether the error is the one that the server returned, which means that the write was sent.
-	fromServer := func(err error) bool {
-		var s interface{ GRPCStatus() *status.Status }
-		return xerrors.As(err, &s)
-	}
-
 	t.Run("InsertMultiAlreadyExists", func(t *testing.T) {
 		existing := newTask("im1")
 		if _, err := taskRepo.Insert(ctx, existing); err != nil {
@@ -1273,8 +1268,10 @@ func TestInsertDuplicatedAndEmptyIdentity(t *testing.T) {
 		empty := newTask("ei1")
 		empty.Identity = ""
 		id, err := taskRepo.Insert(ctx, empty)
-		if err == nil || fromServer(err) {
-			t.Errorf("Insert: want an error before the write, got id=%q err=%+v", id, err)
+		// InvalidArgument, as the server returns for a document without an ID, but from the check before the write:
+		// the server names the document instead.
+		if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "the key of the document is empty") {
+			t.Errorf("Insert: want InvalidArgument before the write, got id=%q err=%+v", id, err)
 		}
 	})
 

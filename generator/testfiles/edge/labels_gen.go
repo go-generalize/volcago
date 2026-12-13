@@ -1111,10 +1111,11 @@ func (repo *labelsRepository) insert(v interface{}, subject *Labels) (string, er
 		err = x.Create(dr, subject)
 	case context.Context:
 		// The key is checked here, after the before middleware that can set it: the server rejects a document without
-		// an ID only when the write is sent. A transaction is left to its commit, as the unique records that the
-		// before middleware wrote in it would be committed if the caller dropped the error.
+		// an ID only when the write is sent, with InvalidArgument, which this error keeps. A transaction is left to its
+		// commit, as the unique records that the before middleware wrote in it would be committed if the caller dropped
+		// the error.
 		if subject.ID == "" {
-			return "", xerrors.New("the key of the document is empty")
+			return "", xerrors.Errorf("error in Create method: %w", status.Error(codes.InvalidArgument, "the key of the document is empty"))
 		}
 		_, err = dr.Create(x, subject)
 	default:
