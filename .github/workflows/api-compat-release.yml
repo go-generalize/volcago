@@ -128,6 +128,8 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           # As the checks run the script, so that they find the same parts.
           API_COMPAT_VERSION: ${{ inputs.version }}
+          # scripts/api_compat.sh asks the GitHub API which tags have a release.
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           git diff --exit-code
           want="$(grep -v '^#' scripts/release_targets.txt | awk '{ print $1, $2, $3 }' | sort)"
@@ -168,7 +170,7 @@ jobs:
           {
             echo "matrix=$matrix"
             # What every part requires, so that none compares other releases than the build found.
-            echo "plan=$(scripts/api_compat_plan.sh)"
+            echo "plan=$(API_COMPAT_PRINT_PLAN=1 scripts/api_compat.sh)"
           } >>"$GITHUB_OUTPUT"
 
       - id: upload
@@ -287,8 +289,9 @@ jobs:
         env:
           API_COMPAT_VERSION: ${{ inputs.version }}
           PLAN: ${{ needs.build.outputs.plan }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          got="$(scripts/api_compat_plan.sh)"
+          got="$(API_COMPAT_PRINT_PLAN=1 scripts/api_compat.sh)"
           if [ "$got" != "$PLAN" ]; then
             echo "The releases changed since the build; run the workflow again" >&2
             diff <(tr ' ' '\n' <<<"$PLAN") <(tr ' ' '\n' <<<"$got") >&2 || true
@@ -342,6 +345,19 @@ jobs:
           API_COMPAT_ROOT: "0"
           GITHUB_TOKEN: ${{ github.token }}
         run: scripts/api_compat.sh
+
+      - name: Require the plan again
+        env:
+          API_COMPAT_VERSION: ${{ inputs.version }}
+          PLAN: ${{ needs.build.outputs.plan }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          got="$(API_COMPAT_PRINT_PLAN=1 scripts/api_compat.sh)"
+          if [ "$got" != "$PLAN" ]; then
+            echo "The releases changed while the part ran; run the workflow again" >&2
+            diff <(tr ' ' '\n' <<<"$PLAN") <(tr ' ' '\n' <<<"$got") >&2 || true
+            exit 1
+          fi
 
   order:
     # The tags of the major again, once every check passed, from the repository on GitHub: a release

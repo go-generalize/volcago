@@ -306,6 +306,9 @@ jobs:
           go-version: stable
 
       - id: parts
+        env:
+          # scripts/api_compat.sh asks the GitHub API which tags have a release.
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           parts="$(API_COMPAT_PRINT_PARTS=1 scripts/api_compat.sh | jq -R -s -c 'split("\n") | map(select(. != ""))')"
           if [ "$(jq length <<<"$parts")" -eq 0 ]; then
@@ -314,7 +317,7 @@ jobs:
           fi
           # The version, the parts and the commit of each release tag, which every job requires: a tag
           # pushed meanwhile would otherwise go uncompared.
-          plan="$(scripts/api_compat_plan.sh)"
+          plan="$(API_COMPAT_PRINT_PLAN=1 scripts/api_compat.sh)"
           {
             echo "parts=$parts"
             echo "plan=$plan"
@@ -349,8 +352,10 @@ jobs:
       - name: Require the plan of the parts
         env:
           PLAN: ${{ needs.api-compat-parts.outputs.plan }}
+          # scripts/api_compat.sh asks the GitHub API which tags have a release.
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
-          got="$(scripts/api_compat_plan.sh)"
+          got="$(API_COMPAT_PRINT_PLAN=1 scripts/api_compat.sh)"
           if [ "$got" != "$PLAN" ]; then
             echo "The releases changed since the parts were listed; run the workflow again" >&2
             diff <(tr ' ' '\n' <<<"$PLAN") <(tr ' ' '\n' <<<"$got") >&2 || true
@@ -368,6 +373,19 @@ jobs:
           # The generators again for 386; the root module was compared for every platform above.
           if [ "$PULL_REQUEST" != true ]; then
             API_COMPAT_ROOT=0 GOARCH=386 scripts/api_compat.sh
+          fi
+
+      - name: Require the plan again
+        env:
+          PLAN: ${{ needs.api-compat-parts.outputs.plan }}
+          # scripts/api_compat.sh asks the GitHub API which tags have a release.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          got="$(API_COMPAT_PRINT_PLAN=1 scripts/api_compat.sh)"
+          if [ "$got" != "$PLAN" ]; then
+            echo "The releases changed while the part ran; run the workflow again" >&2
+            diff <(tr ' ' '\n' <<<"$PLAN") <(tr ' ' '\n' <<<"$got") >&2 || true
+            exit 1
           fi
 
   release-files:
