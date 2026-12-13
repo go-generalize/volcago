@@ -418,6 +418,7 @@ jobs:
     # The check that a release runs, on every platform of the release, so that it works when needed:
     # on master, and on a pull request that changes the files it depends on.
     needs: release-files
-    # Left out only when release-files found no release file: a failure of that job keeps the check.
-    if: ${{ !cancelled() && needs.release-files.outputs.changed != 'false' }}
+    # Left out only when release-files succeeded and found no release file: a failure of that job,
+    # such as a rejected digest, keeps the check.
+    if: ${{ !cancelled() && (needs.release-files.result != 'success' || needs.release-files.outputs.changed != 'false') }}
     uses: ./.github/workflows/api-compat-release.yml
