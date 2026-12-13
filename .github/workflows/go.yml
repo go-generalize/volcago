@@ -330,11 +330,16 @@ jobs:
             if git diff --no-renames --ignore-submodules=none --name-only -z "$BASE"..."$HEAD_SHA" >"$RUNNER_TEMP/paths"; then
               # The digests of published archives are data that the check reads when it runs a released
               # CLI, on master too; they change nothing that a release builds. They are left out while
-              # the paths are still apart, and grep reads to the end (no -q) so no writer sees SIGPIPE.
-              if ! { grep -zvxF 'scripts/release_digests.txt' <"$RUNNER_TEMP/paths" || [ "$?" -eq 1 ]; } |
-                tr '\0' '\n' |
-                grep -E '^(\.github/workflows/|scripts/|Makefile$|cmd/volcago/\.goreleaser\.yml$)|(^|/)go\.(mod|sum)$' >/dev/null; then
-                changed=false
+              # the paths are still apart. Bytes in the C locale and -a: grep must not take a path for
+              # binary data and leave it out. Only "no match" skips the check; an error runs it.
+              if { LC_ALL=C grep -zavxF 'scripts/release_digests.txt' "$RUNNER_TEMP/paths" || [ "$?" -eq 1 ]; } >"$RUNNER_TEMP/kept" &&
+                tr '\0' '\n' <"$RUNNER_TEMP/kept" >"$RUNNER_TEMP/lines"; then
+                LC_ALL=C grep -aqE '^(\.github/workflows/|scripts/|Makefile$|cmd/volcago/\.goreleaser\.yml$)|(^|/)go\.(mod|sum)$' "$RUNNER_TEMP/lines" && rc=0 || rc=$?
+                if [ "$rc" -eq 1 ]; then
+                  changed=false
+                fi
+              else
+                echo "::warning::The changed paths could not be filtered; the release check runs"
               fi
             else
               echo "::warning::The changed paths could not be read; the release check runs"
