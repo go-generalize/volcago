@@ -1243,6 +1243,10 @@ func TestInsertDuplicatedAndEmptyIdentity(t *testing.T) {
 		if _, err := taskRepo.InsertMulti(ctx, []*model.Task{again}); !xerrors.Is(err, model.ErrAlreadyExists) {
 			t.Errorf("want ErrAlreadyExists, got %+v", err)
 		}
+		// A nil subject after it is not reached: the existing key is reported first.
+		if _, err := taskRepo.InsertMulti(ctx, []*model.Task{again, nil}); !xerrors.Is(err, model.ErrAlreadyExists) {
+			t.Errorf("want ErrAlreadyExists before the nil subject, got %+v", err)
+		}
 	})
 
 	t.Run("InsertMultiSameIdentityTwice", func(t *testing.T) {
