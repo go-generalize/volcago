@@ -575,6 +575,8 @@ func (repo *lockRepository) InsertMulti(ctx context.Context, subjects []*Lock) (
 	batches := make([]*firestore.WriteBatch, 0)
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
+	// The documents of the call that have a given key: a second subject for one of them would overwrite the first one.
+	given := make(map[string]struct{}, len(subjects))
 
 	for i, subject := range subjects {
 		var ref *firestore.DocumentRef
@@ -586,6 +588,12 @@ func (repo *lockRepository) InsertMulti(ctx context.Context, subjects []*Lock) (
 			if _, err := ref.Get(ctx); err == nil {
 				return nil, xerrors.Errorf("already exists [%v]: %w", subject.ID, ErrAlreadyExists)
 			}
+			// The document written is the one chosen here, so it is checked before the before middleware runs for it,
+			// which leaves nothing reserved for this subject.
+			if _, ok := given[ref.ID]; ok {
+				return nil, xerrors.Errorf("already exists [%v]: %w", subject.ID, ErrAlreadyExists)
+			}
+			given[ref.ID] = struct{}{}
 		}
 
 		if err := repo.beforeInsert(ctx, subject); err != nil {

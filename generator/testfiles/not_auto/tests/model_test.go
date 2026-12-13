@@ -1245,6 +1245,18 @@ func TestInsertDuplicatedAndEmptyIdentity(t *testing.T) {
 		}
 	})
 
+	t.Run("InsertMultiSameIdentityTwice", func(t *testing.T) {
+		// A document is not written twice by one call: the second subject would overwrite the first one.
+		first, second := newTask("im3"), newTask("im4")
+		second.Identity = first.Identity
+		if _, err := taskRepo.InsertMulti(ctx, []*model.Task{first, second}); !xerrors.Is(err, model.ErrAlreadyExists) {
+			t.Errorf("want ErrAlreadyExists, got %+v", err)
+		}
+		if _, err := taskRepo.Get(ctx, first.Identity); !xerrors.Is(err, model.ErrNotFound) {
+			t.Errorf("want ErrNotFound, got %+v", err)
+		}
+	})
+
 	t.Run("EmptyIdentity", func(t *testing.T) {
 		empty := newTask("ei1")
 		empty.Identity = ""
