@@ -111,6 +111,11 @@ type GenerateOption struct {
 	// has, such as two fields tagged json:"-", in the update parameters and the labels. Without
 	// it, all of them but one are left out.
 	IncludeJSONCollidingFields bool
+	// UniqueCollectionName is the collection that holds the records of the unique constraints of the
+	// repository. Empty means "Unique". It is set per repository, so models of one package may use
+	// different collections. It must be a valid collection ID of Firestore and differ from the
+	// collection of the model.
+	UniqueCollectionName string
 }
 
 // NewDefaultGenerateOption returns a default GenerateOption

@@ -90,6 +90,16 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 		return cn
 	}()
 
+	if name := g.opt.UniqueCollectionName; name != "" && name != defaultUniqueCollectionName {
+		if err := validateCollectionID(name); err != nil {
+			return nil, xerrors.Errorf("invalid unique collection name %q: %w", name, err)
+		}
+		if name == g.param.CollectionName {
+			return nil, xerrors.Errorf("invalid unique collection name %q: it is the collection of the model", name)
+		}
+		g.param.UniqueCollectionName = name
+	}
+
 	g.param.MockGenPath = g.opt.MockGenPath
 	g.param.MockOutputPath = func() string {
 		mop := g.opt.MockOutputPath
