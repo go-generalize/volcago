@@ -46,8 +46,11 @@ The name applies to that model only, so models of one package may use different 
 Do not give it the collection of a model: the records would then be read with its documents.  
 
 The existing records are not moved when you add, change or remove the argument, so the constraint does not hold across the
-change. For a model that already has data, stop the writes, copy the records to the new collection and check them, and
-resume the writes only when every writer runs the newly generated code. Do the same to go back.  
+change. For a model that already has data, stop the writes and make the records of that model in the new collection
+match the ones in the collection in use: copy them with the same document IDs, and delete the ones of that model that
+the collection in use does not have, such as a value freed since an earlier change. The records of a model are those
+whose `Collection` is the collection of the model; leave the others alone. Resume the writes only when every writer runs
+the newly generated code. Do the same to go back.  
 
 If you want to use Meta information (such as CreatedAt and Version used in optimistic exclusive lock) together,
 you can invalidate it by removing the argument `-disable-meta`.  
