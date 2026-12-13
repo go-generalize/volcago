@@ -142,7 +142,10 @@ jobs:
           fi
 
       - name: Check the generated API against the releases with the macOS CLI
-        # The api-compat job compares the root module for every platform already.
+        # The api-compat job compares the root module for every platform already. On master only: on a
+        # pull request, the steps above require the macOS CLI to write the files of the Linux CLI, whose
+        # API the api-compat job compares.
+        if: github.event_name != 'pull_request'
         env:
           # scripts/api_compat.sh asks the GitHub API which tags have a release.
           GITHUB_TOKEN: ${{ github.token }}
@@ -216,10 +219,12 @@ jobs:
         env:
           # scripts/api_compat.sh asks the GitHub API which tags have a release.
           GITHUB_TOKEN: ${{ github.token }}
-        # Once, with stable Go for amd64: the api-compat-release check runs the CLIs of every Windows
-        # architecture of the release on master, on a pull request that changes the release files and
-        # before a release, and the Go workflow tests oldstable elsewhere.
-        if: matrix.go == 'stable'
+        # Once, with stable Go for amd64, on master: the api-compat-release check runs the CLIs of every
+        # Windows architecture of the release on master, on a pull request that changes the release
+        # files and before a release, and the Go workflow tests oldstable elsewhere. On a pull request,
+        # the steps above require the Windows CLI to write the files of the Linux CLI, whose API the
+        # api-compat job compares.
+        if: matrix.go == 'stable' && github.event_name != 'pull_request'
         run: API_COMPAT_ROOT=0 GOARCH=amd64 scripts/api_compat.sh
 
   api-compat:
@@ -282,14 +287,143 @@ jobs:
           fi
           go run golang.org/x/exp/cmd/gorelease@v0.0.0-20261113113407-e3970619a1a4 -base="$base"
 
-      - name: Check the generated API and the root module against the releases
+  api-compat-parts:
+    # The parts of scripts/api_compat.sh, which the jobs below run in parallel.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
+      plan: ${{ steps.parts.outputs.plan }}
+      states: ${{ steps.parts.outputs.states }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # scripts/api_compat.sh lists the release tags.
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - id: parts
         env:
           # scripts/api_compat.sh asks the GitHub API which tags have a release.
           GITHUB_TOKEN: ${{ github.token }}
         run: |
+          # At most six groups of parts, whatever the number of releases: a matrix has at most 256 jobs.
+          # The parts of HEAD first, then the releases from the newest, spread over the groups in turn.
+          parts="$(API_COMPAT_PRINT_PARTS=1 scripts/api_compat.sh | jq -R -s -c 'split("\n") | map(select(. != "")) |
+            ([.[] | select(. == "all" or . == "head")] + ([.[] | select(. != "all" and . != "head")] | reverse)) |
+            . as $p | ([6, length] | min) as $n |
+            [range($n) as $i | [$p | to_entries[] | select(.key % $n == $i) | .value] | join(",")]')"
+          if [ "$(jq length <<<"$parts")" -eq 0 ]; then
+            echo "scripts/api_compat.sh printed no parts" >&2
+            exit 1
+          fi
+          # The version, the parts and the commit of each release tag, which every job requires: a tag
+          # pushed meanwhile would otherwise go uncompared. Whether each release is published, which
+          # decides what is compared, asks GitHub: it is checked once more after every part ran.
+          plan="$(API_COMPAT_PRINT_PLAN=local scripts/api_compat.sh)"
+          states="$(API_COMPAT_PRINT_PLAN=1 scripts/api_compat.sh)"
+          test -n "$plan"
+          test -n "$states"
+          {
+            echo "parts=$parts"
+            echo "plan=$plan"
+            echo "states=$states"
+          } >>"$GITHUB_OUTPUT"
+
+  api-compat-check:
+    # scripts/api_compat.sh, one part per job. On a pull request with stable Go only, for Linux amd64:
+    # the api-compat job requires the CLI to write the same files for 386 and with oldstable, and
+    # gorelease compares the root module with oldstable; master runs every combination.
+    needs: api-compat-parts
+    name: api-compat-check (${{ matrix.go }}, ${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ${{ fromJSON(github.event_name == 'pull_request' && '["stable"]' || '["oldstable", "stable"]') }}
+        part: ${{ fromJSON(needs.api-compat-parts.outputs.parts) }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # scripts/api_compat.sh generates the fixtures of the release tags.
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go }}
+
+      - name: Require the plan of the parts
+        env:
+          PLAN: ${{ needs.api-compat-parts.outputs.plan }}
+        run: |
+          got="$(API_COMPAT_PRINT_PLAN=local scripts/api_compat.sh)"
+          if [ "$got" != "$PLAN" ]; then
+            echo "The releases changed since the parts were listed; run the workflow again" >&2
+            diff <(tr ' ' '\n' <<<"$PLAN") <(tr ' ' '\n' <<<"$got") >&2 || true
+            exit 1
+          fi
+
+      - name: Check the generated API and the root module against the releases
+        env:
+          API_COMPAT_PART: ${{ matrix.part }}
+          # scripts/api_compat.sh asks the GitHub API which tags have a release.
+          GITHUB_TOKEN: ${{ github.token }}
+          PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
+        run: |
           scripts/api_compat.sh
           # The generators again for 386; the root module was compared for every platform above.
-          API_COMPAT_ROOT=0 GOARCH=386 scripts/api_compat.sh
+          if [ "$PULL_REQUEST" != true ]; then
+            API_COMPAT_ROOT=0 GOARCH=386 scripts/api_compat.sh
+          fi
+
+      - name: Require the plan again
+        env:
+          PLAN: ${{ needs.api-compat-parts.outputs.plan }}
+        run: |
+          got="$(API_COMPAT_PRINT_PLAN=local scripts/api_compat.sh)"
+          if [ "$got" != "$PLAN" ]; then
+            echo "The releases changed while the part ran; run the workflow again" >&2
+            diff <(tr ' ' '\n' <<<"$PLAN") <(tr ' ' '\n' <<<"$got") >&2 || true
+            exit 1
+          fi
+
+  api-compat-states:
+    # Whether each release is published, as when the parts were listed: a release published while
+    # they ran could have been compared by some parts and not by others.
+    needs: [api-compat-parts, api-compat-check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # scripts/api_compat.sh lists the release tags.
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: stable
+
+      - name: Require the release states of the parts
+        env:
+          STATES: ${{ needs.api-compat-parts.outputs.states }}
+          # scripts/api_compat.sh asks the GitHub API which tags have a release.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          got="$(API_COMPAT_PRINT_PLAN=1 scripts/api_compat.sh)"
+          if [ "$got" != "$STATES" ]; then
+            echo "The releases changed while the parts ran; run the workflow again" >&2
+            diff <(tr ' ' '\n' <<<"$STATES") <(tr ' ' '\n' <<<"$got") >&2 || true
+            exit 1
+          fi
 
   release-files:
     # Whether the change touches what the release check depends on. A release and its tag are checked
@@ -316,9 +450,18 @@ jobs:
             # Each path raw (-z: git quotes a path with control characters otherwise), one per line: a
             # newline in a path can only add a match. When the paths cannot be read, the check runs.
             if git diff --no-renames --ignore-submodules=none --name-only -z "$BASE"..."$HEAD_SHA" >"$RUNNER_TEMP/paths"; then
-              if ! tr '\0' '\n' <"$RUNNER_TEMP/paths" |
-                grep -qE '^(\.github/workflows/|scripts/|Makefile$|cmd/volcago/\.goreleaser\.yml$)|(^|/)go\.(mod|sum)$'; then
-                changed=false
+              # The digests of published archives are data that the check reads when it runs a released
+              # CLI, on master too; they change nothing that a release builds. They are left out while
+              # the paths are still apart. Bytes in the C locale and -a: grep must not take a path for
+              # binary data and leave it out. Only "no match" skips the check; an error runs it.
+              if { LC_ALL=C grep -zavxF 'scripts/release_digests.txt' "$RUNNER_TEMP/paths" || [ "$?" -eq 1 ]; } >"$RUNNER_TEMP/kept" &&
+                tr '\0' '\n' <"$RUNNER_TEMP/kept" >"$RUNNER_TEMP/lines"; then
+                LC_ALL=C grep -aqE '^(\.github/workflows/|scripts/|Makefile$|cmd/volcago/\.goreleaser\.yml$)|(^|/)go\.(mod|sum)$' "$RUNNER_TEMP/lines" && rc=0 || rc=$?
+                if [ "$rc" -eq 1 ]; then
+                  changed=false
+                fi
+              else
+                echo "::warning::The changed paths could not be filtered; the release check runs"
               fi
             else
               echo "::warning::The changed paths could not be read; the release check runs"
@@ -326,10 +469,80 @@ jobs:
           fi
           echo "changed=$changed" >>"$GITHUB_OUTPUT"
 
+      - name: Check the release digests against the releases
+        # A change of the digests alone leaves out the release check, which would find a wrong line for
+        # another platform only on master. The file of the base stays as it is, lines are only appended,
+        # and a new line must be the digest that GitHub records for the archive of an immutable
+        # release, once.
+        if: github.event_name == 'pull_request'
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          # Bytes, not characters, and every line as text: grep would otherwise hide a line with a NUL
+          # or an invalid byte behind "binary file matches".
+          export LC_ALL=C
+          file=scripts/release_digests.txt
+          status=0
+          # The merge commit that the checkout makes, against master as it merges: what master would get.
+          BASE="$(git rev-parse HEAD^1)"
+          HEAD_SHA="$(git rev-parse HEAD)"
+          # The file of each commit as Git stores it: a regular file, each line of it a comment of
+          # printable ASCII, empty, or the version, the archive and the digest separated by single spaces.
+          for c in "$BASE" "$HEAD_SHA"; do
+            if [ "$(git ls-tree "$c" -- "$file" | cut -d ' ' -f 1)" != 100644 ]; then
+              echo "::error::$file is not a regular file in $c"
+              exit 1
+            fi
+          done
+          git show "$BASE:$file" >"$RUNNER_TEMP/base-file"
+          git show "$HEAD_SHA:$file" >"$RUNNER_TEMP/file"
+          bad="$(grep -anvE '^(#[ -~]*|v[0-9]+\.[0-9]+\.[0-9]+ [A-Za-z0-9_.-]+ [0-9a-f]{64})?$' "$RUNNER_TEMP/file" || [ "$?" -eq 1 ])"
+          if [ -n "$bad" ]; then
+            echo "::error::$file has lines that are not a version, an archive and a digest: $bad"
+            exit 1
+          fi
+          # The file of the base, byte for byte, then the new lines: two changes that each moved a line
+          # could otherwise merge into a duplicate.
+          size="$(wc -c <"$RUNNER_TEMP/base-file")"
+          if ! head -c "$size" "$RUNNER_TEMP/file" | cmp -s - "$RUNNER_TEMP/base-file"; then
+            echo "::error::$file changes the lines of the base; add lines at its end only"
+            exit 1
+          fi
+          tail -c "+$((size + 1))" "$RUNNER_TEMP/file" | { grep -avE '^(#|$)' || [ "$?" -eq 1 ]; } >"$RUNNER_TEMP/new"
+          dups="$({ grep -avE '^(#|$)' "$RUNNER_TEMP/file" || [ "$?" -eq 1 ]; } | awk '{ print $1, $2 }' | sort | uniq -d)"
+          if [ -n "$dups" ]; then
+            echo "::error::$file lists these archives more than once: $dups"
+            status=1
+          fi
+          for v in $(awk '{ print $1 }' "$RUNNER_TEMP/new" | sort -u); do
+            gh api "repos/$GH_REPO/releases/tags/$v" \
+              --jq '(if .immutable then "" else "mutable\n" end) + ([.assets[] | select(.state == "uploaded") | "\(.name) \(.digest)"] | join("\n"))' \
+              >"$RUNNER_TEMP/assets"
+            if grep -qx mutable "$RUNNER_TEMP/assets"; then
+              echo "::error::$v is not an immutable release"
+              status=1
+              continue
+            fi
+            while read -r version archive digest; do
+              if [ "$version" != "$v" ]; then
+                continue
+              fi
+              want="$(awk -v a="$archive" '$1 == a { print $2 }' "$RUNNER_TEMP/assets")"
+              if [ "$want" != "sha256:$digest" ]; then
+                echo "::error::$version $archive: the digest is not the one GitHub records (${want:-none})"
+                status=1
+              fi
+            done <"$RUNNER_TEMP/new"
+          done
+          exit "$status"
+
   api-compat-release:
     # The check that a release runs, on every platform of the release, so that it works when needed:
     # on master, and on a pull request that changes the files it depends on.
     needs: release-files
-    # Left out only when release-files found no release file: a failure of that job keeps the check.
-    if: ${{ !cancelled() && needs.release-files.outputs.changed != 'false' }}
+    # Left out only when release-files succeeded and found no release file: a failure of that job,
+    # such as a rejected digest, keeps the check.
+    if: ${{ !cancelled() && (needs.release-files.result != 'success' || needs.release-files.outputs.changed != 'false') }}
     uses: ./.github/workflows/api-compat-release.yml

@@ -55,10 +55,10 @@ type AccountRepository interface {
 	GetDocRef(id string) *firestore.DocumentRef
 	RunInTransaction() func(ctx context.Context, f func(context.Context, *firestore.Transaction) error, opts ...firestore.TransactionOption) (err error)
 	// get by unique field
-	GetByEmail(ctx context.Context, email string) (*Account, error)
-	GetByEmailWithTx(tx *firestore.Transaction, email string) (*Account, error)
-	GetByHandle(ctx context.Context, handle string) (*Account, error)
-	GetByHandleWithTx(tx *firestore.Transaction, handle string) (*Account, error)
+	GetByEmail(ctx context.Context, value string) (*Account, error)
+	GetByEmailWithTx(tx *firestore.Transaction, value string) (*Account, error)
+	GetByHandle(ctx context.Context, value string) (*Account, error)
+	GetByHandleWithTx(tx *firestore.Transaction, value string) (*Account, error)
 }
 
 // AccountRepositoryMiddleware - middleware of AccountRepository
@@ -262,8 +262,7 @@ func (repo *accountRepository) afterDelete(ctx context.Context, afters []Account
 	return nil
 }
 
-// afterDeleteOneByID is afterDeleteByID for a key. The caller does not need the name of the type, which a
-// parameter of the same name, such as a key named String, hides.
+// afterDeleteOneByID is afterDeleteByID for a key.
 func (repo *accountRepository) afterDeleteOneByID(ctx context.Context, afters []AccountRepositoryAfterMiddleware, key string, opts ...DeleteOption) error {
 	return repo.afterDeleteByID(ctx, afters, []string{key}, opts...)
 }
@@ -459,7 +458,7 @@ func (repo *accountRepository) deleteSubject(ctx context.Context, subject *Accou
 // DeleteByID - delete `Account` by `Account.ID`
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *accountRepository) DeleteByID(ctx context.Context, id string, opts ...DeleteOption) (err error) {
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
+	// The after middleware are taken before anything is read.
 	return repo.deleteWithAfters(ctx, repo.afterMiddlewares(), id, opts...)
 }
 
@@ -703,7 +702,7 @@ func (repo *accountRepository) deleteMulti(ctx context.Context, afters []Account
 // The after middleware are called once all the batches are committed.
 // When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *accountRepository) DeleteMultiByIDs(ctx context.Context, ids []string, opts ...DeleteOption) (er error) {
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
+	// The after middleware are taken before anything is read.
 	return repo.deleteMultiByKeys(ctx, repo.afterMiddlewares(), ids, opts...)
 }
 
@@ -1270,23 +1269,23 @@ func (repo *accountRepository) search(v interface{}, param *AccountSearchParam, 
 }
 
 // GetByEmail - get by Email
-func (repo *accountRepository) GetByEmail(ctx context.Context, email string) (*Account, error) {
-	return repo.getByXXX(ctx, "email", email)
+func (repo *accountRepository) GetByEmail(ctx context.Context, value string) (*Account, error) {
+	return repo.getByXXX(ctx, "email", value)
 }
 
 // GetByEmailWithTx - get by Email in transaction
-func (repo *accountRepository) GetByEmailWithTx(tx *firestore.Transaction, email string) (*Account, error) {
-	return repo.getByXXX(tx, "email", email)
+func (repo *accountRepository) GetByEmailWithTx(tx *firestore.Transaction, value string) (*Account, error) {
+	return repo.getByXXX(tx, "email", value)
 }
 
 // GetByHandle - get by Handle
-func (repo *accountRepository) GetByHandle(ctx context.Context, handle string) (*Account, error) {
-	return repo.getByXXX(ctx, "handle", handle)
+func (repo *accountRepository) GetByHandle(ctx context.Context, value string) (*Account, error) {
+	return repo.getByXXX(ctx, "handle", value)
 }
 
 // GetByHandleWithTx - get by Handle in transaction
-func (repo *accountRepository) GetByHandleWithTx(tx *firestore.Transaction, handle string) (*Account, error) {
-	return repo.getByXXX(tx, "handle", handle)
+func (repo *accountRepository) GetByHandleWithTx(tx *firestore.Transaction, value string) (*Account, error) {
+	return repo.getByXXX(tx, "handle", value)
 }
 
 func (repo *accountRepository) getByXXX(v interface{}, field, value string) (*Account, error) {

@@ -79,8 +79,8 @@ type {{ .RepositoryInterfaceName }} interface {
 	// get by unique field
 {{- $metaFiledsEnabled := .MetaFieldsEnabled }}
 {{-     range $ui := .UniqueInfos }}
-	GetBy{{ ToCamel $ui.Field }}(ctx context.Context, {{ ToLowerCamel $ui.FsTag }} string{{ if $metaFiledsEnabled }}, opts ...GetOption{{ end }}) (*{{ $structNameRef }}, error)
-	GetBy{{ ToCamel $ui.Field }}WithTx(tx *firestore.Transaction, {{ ToLowerCamel $ui.FsTag }} string{{ if $metaFiledsEnabled }}, opts ...GetOption{{ end }}) (*{{ $structNameRef }}, error)
+	GetBy{{ ToCamel $ui.Field }}(ctx context.Context, value string{{ if $metaFiledsEnabled }}, opts ...GetOption{{ end }}) (*{{ $structNameRef }}, error)
+	GetBy{{ ToCamel $ui.Field }}WithTx(tx *firestore.Transaction, value string{{ if $metaFiledsEnabled }}, opts ...GetOption{{ end }}) (*{{ $structNameRef }}, error)
 {{-     end }}
 {{- end }}
 }
@@ -160,7 +160,15 @@ func New{{ .RepositoryInterfaceName }}(firestoreClient *firestore.Client{{ if eq
 		firestoreClient:  firestoreClient,{{ if eq .IsSubCollection true }}
 		parentDocument:   parentDocument,{{ end }}
 		middleware:       middleware,
+{{- if .UniqueCollectionName }}
+		uniqueRepository: func() *uniqueRepository {
+			repo := newUniqueRepository(firestoreClient, "{{ .CollectionName }}")
+			repo.collectionName = {{ printf "%q" .UniqueCollectionName }}
+			return repo
+		}(),
+{{- else }}
 		uniqueRepository: newUniqueRepository(firestoreClient, "{{ .CollectionName }}"),
+{{- end }}
 	}
 }{{ if eq .IsSubCollection true }}
 
@@ -338,8 +346,7 @@ func (repo *{{ .RepositoryStructName }}) afterDelete(ctx context.Context, afters
 	return nil
 }
 
-// afterDeleteOneBy{{ .KeyFieldName }} is afterDeleteBy{{ .KeyFieldName }} for a key. The caller does not need the name of the type, which a
-// parameter of the same name, such as a key named String, hides.
+// afterDeleteOneBy{{ .KeyFieldName }} is afterDeleteBy{{ .KeyFieldName }} for a key.
 func (repo *{{ .RepositoryStructName }}) afterDeleteOneBy{{ .KeyFieldName }}(ctx context.Context, afters []{{ $afterMiddlewareName }}, key {{ .KeyFieldType }}, opts ...DeleteOption) error {
 	return repo.afterDeleteBy{{ .KeyFieldName }}(ctx, afters, []{{ .KeyFieldType }}{key}, opts...)
 }

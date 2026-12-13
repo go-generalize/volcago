@@ -186,7 +186,7 @@ func (repo *uniqueRepository) CheckUnique(ctx context.Context, old, subject inte
 		{
 			uniques := make([]*Unique, 0)
 			for _, unique := range surveyTarget {
-				if r, ok := reserved[unique.ID]; ok {
+				if r, ok := reserved[repo.reservationKey(unique.ID)]; ok {
 					u := *r
 					uniques = append(uniques, &u)
 					continue
@@ -223,7 +223,7 @@ func (repo *uniqueRepository) CheckUnique(ctx context.Context, old, subject inte
 		}
 		for _, u := range surveyTarget {
 			if reserved != nil {
-				reserved[u.ID] = u
+				reserved[repo.reservationKey(u.ID)] = u
 			}
 		}
 
@@ -298,6 +298,12 @@ func (repo *uniqueRepository) DeleteUnique(ctx context.Context, subject interfac
 	}
 
 	return nil
+}
+
+// reservationKey is the key of the unique record id in the reservations of a transaction. The collection is part of
+// it, as models with the same collection may keep their records in different collections under the same ID.
+func (repo *uniqueRepository) reservationKey(id string) string {
+	return repo.collectionName + "/" + id
 }
 
 func (repo *uniqueRepository) getCollection() *firestore.CollectionRef {

@@ -17,33 +17,33 @@ import (
 // ShadowNamesRepository - Repository of ShadowNames
 type ShadowNamesRepository interface {
 	// Single
-	Get(ctx context.Context, key string, opts ...GetOption) (*ShadowNames, error)
+	Get(ctx context.Context, id string, opts ...GetOption) (*ShadowNames, error)
 	GetWithDoc(ctx context.Context, doc *firestore.DocumentRef, opts ...GetOption) (*ShadowNames, error)
 	Insert(ctx context.Context, subject *ShadowNames) (_ string, err error)
 	Update(ctx context.Context, subject *ShadowNames) (err error)
 	StrictUpdate(ctx context.Context, id string, param *ShadowNamesUpdateParam, opts ...firestore.Precondition) error
 	Delete(ctx context.Context, subject *ShadowNames, opts ...DeleteOption) (err error)
-	DeleteByKey(ctx context.Context, key string, opts ...DeleteOption) (err error)
+	DeleteByKey(ctx context.Context, id string, opts ...DeleteOption) (err error)
 	// Multiple
-	GetMulti(ctx context.Context, keys []string, opts ...GetOption) ([]*ShadowNames, error)
+	GetMulti(ctx context.Context, ids []string, opts ...GetOption) ([]*ShadowNames, error)
 	InsertMulti(ctx context.Context, subjects []*ShadowNames) (_ []string, er error)
 	UpdateMulti(ctx context.Context, subjects []*ShadowNames) (er error)
 	DeleteMulti(ctx context.Context, subjects []*ShadowNames, opts ...DeleteOption) (er error)
-	DeleteMultiByKeys(ctx context.Context, keys []string, opts ...DeleteOption) (er error)
+	DeleteMultiByKeys(ctx context.Context, ids []string, opts ...DeleteOption) (er error)
 	// Single(Transaction)
-	GetWithTx(tx *firestore.Transaction, key string, opts ...GetOption) (*ShadowNames, error)
+	GetWithTx(tx *firestore.Transaction, id string, opts ...GetOption) (*ShadowNames, error)
 	GetWithDocWithTx(tx *firestore.Transaction, doc *firestore.DocumentRef, opts ...GetOption) (*ShadowNames, error)
 	InsertWithTx(ctx context.Context, tx *firestore.Transaction, subject *ShadowNames) (_ string, err error)
 	UpdateWithTx(ctx context.Context, tx *firestore.Transaction, subject *ShadowNames) (err error)
 	StrictUpdateWithTx(tx *firestore.Transaction, id string, param *ShadowNamesUpdateParam, opts ...firestore.Precondition) error
 	DeleteWithTx(ctx context.Context, tx *firestore.Transaction, subject *ShadowNames, opts ...DeleteOption) (err error)
-	DeleteByKeyWithTx(ctx context.Context, tx *firestore.Transaction, key string, opts ...DeleteOption) (err error)
+	DeleteByKeyWithTx(ctx context.Context, tx *firestore.Transaction, id string, opts ...DeleteOption) (err error)
 	// Multiple(Transaction)
-	GetMultiWithTx(tx *firestore.Transaction, keys []string, opts ...GetOption) ([]*ShadowNames, error)
+	GetMultiWithTx(tx *firestore.Transaction, ids []string, opts ...GetOption) ([]*ShadowNames, error)
 	InsertMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*ShadowNames) (_ []string, er error)
 	UpdateMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*ShadowNames) (er error)
 	DeleteMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*ShadowNames, opts ...DeleteOption) (er error)
-	DeleteMultiByKeysWithTx(ctx context.Context, tx *firestore.Transaction, keys []string, opts ...DeleteOption) (er error)
+	DeleteMultiByKeysWithTx(ctx context.Context, tx *firestore.Transaction, ids []string, opts ...DeleteOption) (er error)
 	// Search
 	Search(ctx context.Context, param *ShadowNamesSearchParam, q *firestore.Query) ([]*ShadowNames, error)
 	SearchWithTx(tx *firestore.Transaction, param *ShadowNamesSearchParam, q *firestore.Query) ([]*ShadowNames, error)
@@ -52,7 +52,7 @@ type ShadowNamesRepository interface {
 	// misc
 	GetCollection() *firestore.CollectionRef
 	GetCollectionName() string
-	GetDocRef(key string) *firestore.DocumentRef
+	GetDocRef(id string) *firestore.DocumentRef
 	RunInTransaction() func(ctx context.Context, f func(context.Context, *firestore.Transaction) error, opts ...firestore.TransactionOption) (err error)
 }
 
@@ -61,7 +61,7 @@ type ShadowNamesRepositoryMiddleware interface {
 	BeforeInsert(ctx context.Context, subject *ShadowNames) (bool, error)
 	BeforeUpdate(ctx context.Context, old, subject *ShadowNames) (bool, error)
 	BeforeDelete(ctx context.Context, subject *ShadowNames, opts ...DeleteOption) (bool, error)
-	BeforeDeleteByKey(ctx context.Context, keys []string, opts ...DeleteOption) (bool, error)
+	BeforeDeleteByKey(ctx context.Context, ids []string, opts ...DeleteOption) (bool, error)
 }
 
 // ShadowNamesRepositoryAfterMiddleware - after middleware of ShadowNamesRepository
@@ -257,8 +257,7 @@ func (repo *shadowNamesRepository) afterDelete(ctx context.Context, afters []Sha
 	return nil
 }
 
-// afterDeleteOneByKey is afterDeleteByKey for a key. The caller does not need the name of the type, which a
-// parameter of the same name, such as a key named String, hides.
+// afterDeleteOneByKey is afterDeleteByKey for a key.
 func (repo *shadowNamesRepository) afterDeleteOneByKey(ctx context.Context, afters []ShadowNamesRepositoryAfterMiddleware, key string, opts ...DeleteOption) error {
 	return repo.afterDeleteByKey(ctx, afters, []string{key}, opts...)
 }
@@ -285,8 +284,8 @@ func (repo *shadowNamesRepository) GetCollectionName() string {
 }
 
 // GetDocRef - *firestore.DocumentRef getter
-func (repo *shadowNamesRepository) GetDocRef(key string) *firestore.DocumentRef {
-	return repo.GetCollection().Doc(key)
+func (repo *shadowNamesRepository) GetDocRef(id string) *firestore.DocumentRef {
+	return repo.GetCollection().Doc(id)
 }
 
 // RunInTransaction - (*firestore.Client).RunTransaction getter
@@ -320,8 +319,8 @@ func (repo *shadowNamesRepository) SearchByParam(ctx context.Context, param *Sha
 }
 
 // Get - get `ShadowNames` by `ShadowNames.Key`
-func (repo *shadowNamesRepository) Get(ctx context.Context, key string, opts ...GetOption) (*ShadowNames, error) {
-	doc := repo.GetDocRef(key)
+func (repo *shadowNamesRepository) Get(ctx context.Context, id string, opts ...GetOption) (*ShadowNames, error) {
+	doc := repo.GetDocRef(id)
 	return repo.get(ctx, doc, opts...)
 }
 
@@ -453,9 +452,9 @@ func (repo *shadowNamesRepository) deleteSubject(ctx context.Context, subject *S
 
 // DeleteByKey - delete `ShadowNames` by `ShadowNames.Key`
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
-func (repo *shadowNamesRepository) DeleteByKey(ctx context.Context, key string, opts ...DeleteOption) (err error) {
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
-	return repo.deleteWithAfters(ctx, repo.afterMiddlewares(), key, opts...)
+func (repo *shadowNamesRepository) DeleteByKey(ctx context.Context, id string, opts ...DeleteOption) (err error) {
+	// The after middleware are taken before anything is read.
+	return repo.deleteWithAfters(ctx, repo.afterMiddlewares(), id, opts...)
 }
 
 // deleteWithAfters is DeleteByKey with the after middleware that the caller took when it started.
@@ -477,8 +476,8 @@ func (repo *shadowNamesRepository) deleteWithAfters(ctx context.Context, afters 
 }
 
 // GetMulti - get `ShadowNames` in bulk by array of `ShadowNames.Key`
-func (repo *shadowNamesRepository) GetMulti(ctx context.Context, keys []string, opts ...GetOption) ([]*ShadowNames, error) {
-	return repo.getMulti(ctx, keys, opts...)
+func (repo *shadowNamesRepository) GetMulti(ctx context.Context, ids []string, opts ...GetOption) ([]*ShadowNames, error) {
+	return repo.getMulti(ctx, ids, opts...)
 }
 
 // InsertMulti - bulk insert of `ShadowNames`
@@ -697,9 +696,9 @@ func (repo *shadowNamesRepository) deleteMulti(ctx context.Context, afters []Sha
 // DeleteMultiByKeys - delete `ShadowNames` in bulk by array of `ShadowNames.Key`
 // The after middleware are called once all the batches are committed.
 // When one of them returns an error, the error is returned, and the data stays deleted.
-func (repo *shadowNamesRepository) DeleteMultiByKeys(ctx context.Context, keys []string, opts ...DeleteOption) (er error) {
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
-	return repo.deleteMultiByKeys(ctx, repo.afterMiddlewares(), keys, opts...)
+func (repo *shadowNamesRepository) DeleteMultiByKeys(ctx context.Context, ids []string, opts ...DeleteOption) (er error) {
+	// The after middleware are taken before anything is read.
+	return repo.deleteMultiByKeys(ctx, repo.afterMiddlewares(), ids, opts...)
 }
 
 // deleteMultiByKeys is DeleteMultiByKeys with the after middleware that the caller took when it started.
@@ -750,8 +749,8 @@ func (repo *shadowNamesRepository) SearchByParamWithTx(tx *firestore.Transaction
 }
 
 // GetWithTx - get `ShadowNames` by `ShadowNames.Key` in transaction
-func (repo *shadowNamesRepository) GetWithTx(tx *firestore.Transaction, key string, opts ...GetOption) (*ShadowNames, error) {
-	doc := repo.GetDocRef(key)
+func (repo *shadowNamesRepository) GetWithTx(tx *firestore.Transaction, id string, opts ...GetOption) (*ShadowNames, error) {
+	doc := repo.GetDocRef(id)
 	return repo.get(tx, doc, opts...)
 }
 
@@ -793,8 +792,8 @@ func (repo *shadowNamesRepository) DeleteWithTx(ctx context.Context, tx *firesto
 }
 
 // DeleteByKeyWithTx - delete `ShadowNames` by `ShadowNames.Key` in transaction
-func (repo *shadowNamesRepository) DeleteByKeyWithTx(ctx context.Context, tx *firestore.Transaction, key string, opts ...DeleteOption) (err error) {
-	subject, err := repo.Get(context.Background(), key)
+func (repo *shadowNamesRepository) DeleteByKeyWithTx(ctx context.Context, tx *firestore.Transaction, id string, opts ...DeleteOption) (err error) {
+	subject, err := repo.Get(context.Background(), id)
 	if err != nil {
 		return xerrors.Errorf("error in Get method: %w", err)
 	}
@@ -803,12 +802,12 @@ func (repo *shadowNamesRepository) DeleteByKeyWithTx(ctx context.Context, tx *fi
 		return xerrors.Errorf("before delete error: %w", err)
 	}
 
-	return repo.deleteByKey(tx, key)
+	return repo.deleteByKey(tx, id)
 }
 
 // GetMultiWithTx - get `ShadowNames` in bulk by array of `ShadowNames.Key` in transaction
-func (repo *shadowNamesRepository) GetMultiWithTx(tx *firestore.Transaction, keys []string, opts ...GetOption) ([]*ShadowNames, error) {
-	return repo.getMulti(tx, keys, opts...)
+func (repo *shadowNamesRepository) GetMultiWithTx(tx *firestore.Transaction, ids []string, opts ...GetOption) ([]*ShadowNames, error) {
+	return repo.getMulti(tx, ids, opts...)
 }
 
 // InsertMultiWithTx - bulk insert of `ShadowNames` in transaction
@@ -832,21 +831,21 @@ func (repo *shadowNamesRepository) InsertMultiWithTx(ctx context.Context, tx *fi
 		next[tx] = make(map[string]*Unique)
 		ctx = context.WithValue(ctx, struct{ uniqueReservations struct{} }{}, next)
 	}
-	keys := make([]string, len(subjects))
+	ids := make([]string, len(subjects))
 
 	for i := range subjects {
 		if err := repo.beforeInsert(ctx, subjects[i]); err != nil {
 			return nil, xerrors.Errorf("before insert error(%d) [%v]: %w", i, subjects[i].Key, err)
 		}
 
-		key, err := repo.insert(tx, subjects[i])
+		id, err := repo.insert(tx, subjects[i])
 		if err != nil {
 			return nil, xerrors.Errorf("error in insert method(%d) [%v]: %w", i, subjects[i].Key, err)
 		}
-		keys[i] = key
+		ids[i] = id
 	}
 
-	return keys, nil
+	return ids, nil
 }
 
 // UpdateMultiWithTx - bulk update of `ShadowNames` in transaction
@@ -902,16 +901,16 @@ func (repo *shadowNamesRepository) DeleteMultiWithTx(ctx context.Context, tx *fi
 }
 
 // DeleteMultiByKeyWithTx - delete `ShadowNames` in bulk by array of `ShadowNames.Key` in transaction
-func (repo *shadowNamesRepository) DeleteMultiByKeysWithTx(ctx context.Context, tx *firestore.Transaction, keys []string, opts ...DeleteOption) (er error) {
+func (repo *shadowNamesRepository) DeleteMultiByKeysWithTx(ctx context.Context, tx *firestore.Transaction, ids []string, opts ...DeleteOption) (er error) {
 
-	for i := range keys {
-		dr := repo.GetDocRef(keys[i])
+	for i := range ids {
+		dr := repo.GetDocRef(ids[i])
 		subject, err := repo.get(context.Background(), dr)
 		if err != nil {
 			if status.Code(err) == codes.NotFound {
-				return xerrors.Errorf("not found(%d) [%v]", i, keys[i])
+				return xerrors.Errorf("not found(%d) [%v]", i, ids[i])
 			}
-			return xerrors.Errorf("error in get method(%d) [%v]: %w", i, keys[i], err)
+			return xerrors.Errorf("error in get method(%d) [%v]: %w", i, ids[i], err)
 		}
 
 		if err := repo.beforeDelete(context.WithValue(ctx, transactionInProgressKey{}, tx), subject, opts...); err != nil {
@@ -919,9 +918,9 @@ func (repo *shadowNamesRepository) DeleteMultiByKeysWithTx(ctx context.Context, 
 		}
 	}
 
-	for i := range keys {
-		if err := repo.deleteByKey(tx, keys[i]); err != nil {
-			return xerrors.Errorf("error in delete method(%d) [%v]: %w", i, keys[i], err)
+	for i := range ids {
+		if err := repo.deleteByKey(tx, ids[i]); err != nil {
+			return xerrors.Errorf("error in delete method(%d) [%v]: %w", i, ids[i], err)
 		}
 	}
 
@@ -967,16 +966,16 @@ func (repo *shadowNamesRepository) getWithSnapshot(v interface{}, doc *firestore
 	return subject, snapShot, nil
 }
 
-func (repo *shadowNamesRepository) getMulti(v interface{}, keys []string, _ ...GetOption) ([]*ShadowNames, error) {
+func (repo *shadowNamesRepository) getMulti(v interface{}, ids []string, _ ...GetOption) ([]*ShadowNames, error) {
 	var (
 		snapShots []*firestore.DocumentSnapshot
 		err       error
 		collect   = repo.GetCollection()
-		drs       = make([]*firestore.DocumentRef, len(keys))
+		drs       = make([]*firestore.DocumentRef, len(ids))
 	)
 
-	for i, key := range keys {
-		ref := collect.Doc(key)
+	for i, id := range ids {
+		ref := collect.Doc(id)
 		drs[i] = ref
 	}
 
@@ -993,7 +992,7 @@ func (repo *shadowNamesRepository) getMulti(v interface{}, keys []string, _ ...G
 		return nil, xerrors.Errorf("error in GetAll method: %w", err)
 	}
 
-	subjects := make([]*ShadowNames, 0, len(keys))
+	subjects := make([]*ShadowNames, 0, len(ids))
 	mErr := NewMultiErrors()
 	for i, snapShot := range snapShots {
 		if !snapShot.Exists() {
@@ -1090,8 +1089,8 @@ func (repo *shadowNamesRepository) strictUpdate(v interface{}, id string, param 
 	return nil
 }
 
-func (repo *shadowNamesRepository) deleteByKey(v interface{}, key string) error {
-	dr := repo.GetDocRef(key)
+func (repo *shadowNamesRepository) deleteByKey(v interface{}, id string) error {
+	dr := repo.GetDocRef(id)
 	var err error
 
 	switch x := v.(type) {

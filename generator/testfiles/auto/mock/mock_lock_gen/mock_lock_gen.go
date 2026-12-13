@@ -215,9 +215,9 @@ func (mr *MockLockRepositoryMockRecorder) Get(ctx, id any, opts ...any) *gomock.
 }
 
 // GetByText2 mocks base method.
-func (m *MockLockRepository) GetByText2(ctx context.Context, text2 string, opts ...model.GetOption) (*model.Lock, error) {
+func (m *MockLockRepository) GetByText2(ctx context.Context, value string, opts ...model.GetOption) (*model.Lock, error) {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, text2}
+	varargs := []any{ctx, value}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -228,16 +228,16 @@ func (m *MockLockRepository) GetByText2(ctx context.Context, text2 string, opts 
 }
 
 // GetByText2 indicates an expected call of GetByText2.
-func (mr *MockLockRepositoryMockRecorder) GetByText2(ctx, text2 any, opts ...any) *gomock.Call {
+func (mr *MockLockRepositoryMockRecorder) GetByText2(ctx, value any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, text2}, opts...)
+	varargs := append([]any{ctx, value}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByText2", reflect.TypeOf((*MockLockRepository)(nil).GetByText2), varargs...)
 }
 
 // GetByText2WithTx mocks base method.
-func (m *MockLockRepository) GetByText2WithTx(tx *firestore.Transaction, text2 string, opts ...model.GetOption) (*model.Lock, error) {
+func (m *MockLockRepository) GetByText2WithTx(tx *firestore.Transaction, value string, opts ...model.GetOption) (*model.Lock, error) {
 	m.ctrl.T.Helper()
-	varargs := []any{tx, text2}
+	varargs := []any{tx, value}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -248,9 +248,9 @@ func (m *MockLockRepository) GetByText2WithTx(tx *firestore.Transaction, text2 s
 }
 
 // GetByText2WithTx indicates an expected call of GetByText2WithTx.
-func (mr *MockLockRepositoryMockRecorder) GetByText2WithTx(tx, text2 any, opts ...any) *gomock.Call {
+func (mr *MockLockRepositoryMockRecorder) GetByText2WithTx(tx, value any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{tx, text2}, opts...)
+	varargs := append([]any{tx, value}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByText2WithTx", reflect.TypeOf((*MockLockRepository)(nil).GetByText2WithTx), varargs...)
 }
 

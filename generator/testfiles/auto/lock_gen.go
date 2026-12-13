@@ -56,8 +56,8 @@ type LockRepository interface {
 	GetDocRef(id string) *firestore.DocumentRef
 	RunInTransaction() func(ctx context.Context, f func(context.Context, *firestore.Transaction) error, opts ...firestore.TransactionOption) (err error)
 	// get by unique field
-	GetByText2(ctx context.Context, text2 string, opts ...GetOption) (*Lock, error)
-	GetByText2WithTx(tx *firestore.Transaction, text2 string, opts ...GetOption) (*Lock, error)
+	GetByText2(ctx context.Context, value string, opts ...GetOption) (*Lock, error)
+	GetByText2WithTx(tx *firestore.Transaction, value string, opts ...GetOption) (*Lock, error)
 }
 
 // LockRepositoryMiddleware - middleware of LockRepository
@@ -294,8 +294,7 @@ func (repo *lockRepository) afterDelete(ctx context.Context, afters []LockReposi
 	return nil
 }
 
-// afterDeleteOneByID is afterDeleteByID for a key. The caller does not need the name of the type, which a
-// parameter of the same name, such as a key named String, hides.
+// afterDeleteOneByID is afterDeleteByID for a key.
 func (repo *lockRepository) afterDeleteOneByID(ctx context.Context, afters []LockRepositoryAfterMiddleware, key string, opts ...DeleteOption) error {
 	return repo.afterDeleteByID(ctx, afters, []string{key}, opts...)
 }
@@ -522,7 +521,7 @@ func (repo *lockRepository) deleteSubject(ctx context.Context, subject *Lock, op
 // DeleteByID - delete `Lock` by `Lock.ID`
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *lockRepository) DeleteByID(ctx context.Context, id string, opts ...DeleteOption) (err error) {
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
+	// The after middleware are taken before anything is read.
 	return repo.deleteWithAfters(ctx, repo.afterMiddlewares(), id, opts...)
 }
 
@@ -786,7 +785,7 @@ func (repo *lockRepository) deleteMulti(ctx context.Context, afters []LockReposi
 // The after middleware are called once all the batches are committed.
 // When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *lockRepository) DeleteMultiByIDs(ctx context.Context, ids []string, opts ...DeleteOption) (er error) {
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
+	// The after middleware are taken before anything is read.
 	return repo.deleteMultiByKeys(ctx, repo.afterMiddlewares(), ids, opts...)
 }
 
@@ -1485,13 +1484,13 @@ func (repo *lockRepository) search(v interface{}, param *LockSearchParam, q *fir
 }
 
 // GetByText2 - get by Text2
-func (repo *lockRepository) GetByText2(ctx context.Context, text2 string, opts ...GetOption) (*Lock, error) {
-	return repo.getByXXX(ctx, "text2", text2, opts...)
+func (repo *lockRepository) GetByText2(ctx context.Context, value string, opts ...GetOption) (*Lock, error) {
+	return repo.getByXXX(ctx, "text2", value, opts...)
 }
 
 // GetByText2WithTx - get by Text2 in transaction
-func (repo *lockRepository) GetByText2WithTx(tx *firestore.Transaction, text2 string, opts ...GetOption) (*Lock, error) {
-	return repo.getByXXX(tx, "text2", text2, opts...)
+func (repo *lockRepository) GetByText2WithTx(tx *firestore.Transaction, value string, opts ...GetOption) (*Lock, error) {
+	return repo.getByXXX(tx, "text2", value, opts...)
 }
 
 func (repo *lockRepository) getByXXX(v interface{}, field, value string, opts ...GetOption) (*Lock, error) {
