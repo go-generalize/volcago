@@ -514,6 +514,25 @@ func (repo *metaDisabledRepository) InsertMulti(ctx context.Context, subjects []
 	batch := repo.firestoreClient.Batch()
 	collect := repo.GetCollection()
 
+	// A key given twice is checked before the before middleware runs for any subject, which reserves the unique
+	// values: a call that fails here leaves nothing reserved. A second subject for a document would overwrite the
+	// first one. A subject without a key gets a new ID in the loop below, and is not checked. The check stops at a nil
+	// subject, which the loop reaches after the subjects before it, as without this check: what follows it is not
+	// reached.
+	given := make(map[string]struct{}, len(subjects))
+	for _, subject := range subjects {
+		if subject == nil {
+			break
+		}
+		if subject.ID == "" {
+			continue
+		}
+		if _, ok := given[subject.ID]; ok {
+			return nil, xerrors.Errorf("already exists [%v]: %w", subject.ID, ErrAlreadyExists)
+		}
+		given[subject.ID] = struct{}{}
+	}
+
 	for i, subject := range subjects {
 		var ref *firestore.DocumentRef
 		if subject.ID == "" {
@@ -521,8 +540,8 @@ func (repo *metaDisabledRepository) InsertMulti(ctx context.Context, subjects []
 			subject.ID = ref.ID
 		} else {
 			ref = collect.Doc(subject.ID)
-			if s, err := ref.Get(ctx); err == nil {
-				return nil, xerrors.Errorf("already exists [%v]: %#v", subject.ID, s)
+			if _, err := ref.Get(ctx); err == nil {
+				return nil, xerrors.Errorf("already exists [%v]: %w", subject.ID, ErrAlreadyExists)
 			}
 		}
 
@@ -1044,6 +1063,13 @@ func (repo *metaDisabledRepository) insert(v interface{}, subject *MetaDisabled)
 	case *firestore.Transaction:
 		err = x.Create(dr, subject)
 	case context.Context:
+		// The key is checked here, after the before middleware that can set it: the server rejects a document without
+		// an ID only when the write is sent, with InvalidArgument, which this error keeps. A transaction is left to its
+		// commit, as the unique records that the before middleware wrote in it would be committed if the caller dropped
+		// the error.
+		if subject.ID == "" {
+			return "", xerrors.Errorf("error in Create method: %w", status.Error(codes.InvalidArgument, "the key of the document is empty"))
+		}
 		_, err = dr.Create(x, subject)
 	default:
 		return "", xerrors.Errorf("invalid type: %v", v)

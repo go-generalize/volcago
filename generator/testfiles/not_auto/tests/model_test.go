@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -1198,6 +1199,129 @@ func TestInsertMultiWithTx(t *testing.T) {
 		notWritten(t, fresh)
 		// The unique constraint of the subject with the taken identity is not left either.
 		notWritten(t, newTask("ae3"))
+	})
+}
+
+// TestInsertDuplicatedAndEmptyIdentity checks the errors of the insert methods of a model whose identities are given.
+func TestInsertDuplicatedAndEmptyIdentity(t *testing.T) {
+	client := initFirestoreClient(t)
+	taskRepo := model.NewTaskRepository(client)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	// The suffix keeps the documents and the unique constraints of a run, failed or not, apart from the next run.
+	suffix := fmt.Sprint(time.Now().UnixNano())
+	newTask := func(name string) *model.Task {
+		return &model.Task{
+			Identity: "InsertDuplicated_" + name + "_" + suffix,
+			Desc:     "InsertDuplicated " + name + " " + suffix,
+			Created:  time.Unix(0, time.Now().UnixNano()),
+		}
+	}
+	var written []string
+	defer func() {
+		if err := taskRepo.DeleteMultiByIdentities(ctx, written); err != nil {
+			t.Errorf("failed to delete: %+v", err)
+		}
+	}()
+
+	t.Run("InsertMultiAlreadyExists", func(t *testing.T) {
+		existing := newTask("im1")
+		if _, err := taskRepo.Insert(ctx, existing); err != nil {
+			t.Fatalf("failed to insert: %+v", err)
+		}
+		written = append(written, existing.Identity)
+
+		again := newTask("im2")
+		again.Identity = existing.Identity
+		if _, err := taskRepo.InsertMulti(ctx, []*model.Task{again}); !xerrors.Is(err, model.ErrAlreadyExists) {
+			t.Errorf("want ErrAlreadyExists, got %+v", err)
+		}
+		// A nil subject after it is not reached: the existing key is reported first.
+		if _, err := taskRepo.InsertMulti(ctx, []*model.Task{again, nil}); !xerrors.Is(err, model.ErrAlreadyExists) {
+			t.Errorf("want ErrAlreadyExists before the nil subject, got %+v", err)
+		}
+		// Keys given twice after a nil subject are not reached either: the nil subject fails first, as before the
+		// check of the keys given twice.
+		func() {
+			twice := newTask("im6")
+			defer func() {
+				if recover() == nil {
+					t.Errorf("want the panic of the nil subject before the keys given twice")
+				}
+			}()
+			_, err := taskRepo.InsertMulti(ctx, []*model.Task{nil, twice, twice})
+			t.Errorf("want the panic of the nil subject, got %+v", err)
+		}()
+	})
+
+	t.Run("InsertMultiSameIdentityTwice", func(t *testing.T) {
+		// A document is not written twice by one call: the second subject would overwrite the first one.
+		first, second := newTask("im3"), newTask("im4")
+		second.Identity = first.Identity
+		if _, err := taskRepo.InsertMulti(ctx, []*model.Task{first, second}); !xerrors.Is(err, model.ErrAlreadyExists) {
+			t.Errorf("want ErrAlreadyExists, got %+v", err)
+		}
+		if _, err := taskRepo.Get(ctx, first.Identity); !xerrors.Is(err, model.ErrNotFound) {
+			t.Errorf("want ErrNotFound, got %+v", err)
+		}
+		// The unique value of the first subject is not reserved by the call that failed.
+		retry := newTask("im3")
+		retry.Identity = newTask("im5").Identity
+		if _, err := taskRepo.Insert(ctx, retry); err != nil {
+			t.Errorf("the unique value is left: %+v", err)
+		} else {
+			written = append(written, retry.Identity)
+		}
+	})
+
+	t.Run("EmptyIdentity", func(t *testing.T) {
+		empty := newTask("ei1")
+		empty.Identity = ""
+		id, err := taskRepo.Insert(ctx, empty)
+		// InvalidArgument, as the server returns for a document without an ID, but from the check before the write:
+		// the server names the document instead.
+		if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), "the key of the document is empty") {
+			t.Errorf("Insert: want InvalidArgument before the write, got id=%q err=%+v", id, err)
+		}
+	})
+
+	t.Run("EmptyIdentityWithTx", func(t *testing.T) {
+		// A transaction is left to its commit: the calls return no error, and the commit fails with what it holds,
+		// the unique records of the before middleware included.
+		empty := newTask("ew1")
+		empty.Identity = ""
+		var got error
+		err := client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+			_, got = taskRepo.InsertWithTx(cx, tx, empty)
+			return got
+		})
+		if got != nil || err == nil {
+			t.Errorf("InsertWithTx: want no error from the call and an error from the commit, got %+v and %+v", got, err)
+		}
+
+		emptyMulti := newTask("ew2")
+		emptyMulti.Identity = ""
+		got = nil
+		err = client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+			_, got = taskRepo.InsertMultiWithTx(cx, tx, []*model.Task{emptyMulti})
+			return got
+		})
+		if got != nil || err == nil {
+			t.Errorf("InsertMultiWithTx: want no error from the call and an error from the commit, got %+v and %+v", got, err)
+		}
+
+		// Nothing of the failed transactions is left.
+		for _, tk := range []*model.Task{empty, emptyMulti} {
+			again := *tk
+			again.Identity = "InsertDuplicated_" + tk.Desc + "_again"
+			if _, err := taskRepo.Insert(ctx, &again); err != nil {
+				t.Errorf("%s: the unique value is left: %+v", tk.Desc, err)
+				continue
+			}
+			written = append(written, again.Identity)
+		}
 	})
 }
 
