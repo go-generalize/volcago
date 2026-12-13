@@ -40,6 +40,10 @@ When used in SubCollection, add the argument `-sub-collection`.
 Fields whose JSON name another field also has, such as two fields tagged `json:"-"`, are left out of
 the update parameters and the labels, all but one. Add the argument `-json-colliding-fields` to keep them.  
 
+The records of the `unique` constraints are stored in the collection `Unique`.
+Add the argument `-unique-collection` followed by a collection name to store the records of that model elsewhere.
+The name applies to that model only, so models of one package may use different collections.  
+
 If you want to use Meta information (such as CreatedAt and Version used in optimistic exclusive lock) together,
 you can invalidate it by removing the argument `-disable-meta`.  
 
