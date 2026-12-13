@@ -55,8 +55,8 @@ type CustomUniqueTwinRepository interface {
 	GetDocRef(id string) *firestore.DocumentRef
 	RunInTransaction() func(ctx context.Context, f func(context.Context, *firestore.Transaction) error, opts ...firestore.TransactionOption) (err error)
 	// get by unique field
-	GetByEmail(ctx context.Context, email string) (*CustomUniqueTwin, error)
-	GetByEmailWithTx(tx *firestore.Transaction, email string) (*CustomUniqueTwin, error)
+	GetByEmail(ctx context.Context, value string) (*CustomUniqueTwin, error)
+	GetByEmailWithTx(tx *firestore.Transaction, value string) (*CustomUniqueTwin, error)
 }
 
 // CustomUniqueTwinRepositoryMiddleware - middleware of CustomUniqueTwinRepository
@@ -264,8 +264,7 @@ func (repo *customUniqueTwinRepository) afterDelete(ctx context.Context, afters 
 	return nil
 }
 
-// afterDeleteOneByID is afterDeleteByID for a key. The caller does not need the name of the type, which a
-// parameter of the same name, such as a key named String, hides.
+// afterDeleteOneByID is afterDeleteByID for a key.
 func (repo *customUniqueTwinRepository) afterDeleteOneByID(ctx context.Context, afters []CustomUniqueTwinRepositoryAfterMiddleware, key string, opts ...DeleteOption) error {
 	return repo.afterDeleteByID(ctx, afters, []string{key}, opts...)
 }
@@ -460,7 +459,7 @@ func (repo *customUniqueTwinRepository) deleteSubject(ctx context.Context, subje
 // DeleteByID - delete `CustomUniqueTwin` by `CustomUniqueTwin.ID`
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *customUniqueTwinRepository) DeleteByID(ctx context.Context, id string, opts ...DeleteOption) (err error) {
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
+	// The after middleware are taken before anything is read.
 	return repo.deleteWithAfters(ctx, repo.afterMiddlewares(), id, opts...)
 }
 
@@ -704,7 +703,7 @@ func (repo *customUniqueTwinRepository) deleteMulti(ctx context.Context, afters 
 // The after middleware are called once all the batches are committed.
 // When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *customUniqueTwinRepository) DeleteMultiByIDs(ctx context.Context, ids []string, opts ...DeleteOption) (er error) {
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
+	// The after middleware are taken before anything is read.
 	return repo.deleteMultiByKeys(ctx, repo.afterMiddlewares(), ids, opts...)
 }
 
@@ -1262,13 +1261,13 @@ func (repo *customUniqueTwinRepository) search(v interface{}, param *CustomUniqu
 }
 
 // GetByEmail - get by Email
-func (repo *customUniqueTwinRepository) GetByEmail(ctx context.Context, email string) (*CustomUniqueTwin, error) {
-	return repo.getByXXX(ctx, "email", email)
+func (repo *customUniqueTwinRepository) GetByEmail(ctx context.Context, value string) (*CustomUniqueTwin, error) {
+	return repo.getByXXX(ctx, "email", value)
 }
 
 // GetByEmailWithTx - get by Email in transaction
-func (repo *customUniqueTwinRepository) GetByEmailWithTx(tx *firestore.Transaction, email string) (*CustomUniqueTwin, error) {
-	return repo.getByXXX(tx, "email", email)
+func (repo *customUniqueTwinRepository) GetByEmailWithTx(tx *firestore.Transaction, value string) (*CustomUniqueTwin, error) {
+	return repo.getByXXX(tx, "email", value)
 }
 
 func (repo *customUniqueTwinRepository) getByXXX(v interface{}, field, value string) (*CustomUniqueTwin, error) {

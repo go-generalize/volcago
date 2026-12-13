@@ -19,6 +19,9 @@ import (
 // indexesField is the name of the field that holds the indexes of the struct.
 const indexesField = "Indexes"
 
+// keyValueName is the name of the parameter and of the variables that hold the key in the generated code.
+const keyValueName = "id"
+
 // modelBuilder builds the template parameters of the repository of a parsed struct.
 type modelBuilder struct {
 	param templateParameter
@@ -590,7 +593,9 @@ func (g *modelBuilder) addEntry(e parsedEntry) error {
 		return xerrors.New("supported key types are string")
 	}
 
-	g.param.KeyValueName = strcase.ToLowerCamel(e.rawName)
+	// The name of the parameter of the methods by key is fixed, not made from the key field: a key field named Ctx, Tx
+	// or Opts, for example, would give the same name to two parameters of a method.
+	g.param.KeyValueName = keyValueName
 
 	// NOTE: DocumentID検索用
 	fieldInfo := &FieldInfo{

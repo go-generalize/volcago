@@ -55,8 +55,8 @@ type MetaDisabledRepository interface {
 	GetDocRef(id string) *firestore.DocumentRef
 	RunInTransaction() func(ctx context.Context, f func(context.Context, *firestore.Transaction) error, opts ...firestore.TransactionOption) (err error)
 	// get by unique field
-	GetByEmail(ctx context.Context, email string) (*MetaDisabled, error)
-	GetByEmailWithTx(tx *firestore.Transaction, email string) (*MetaDisabled, error)
+	GetByEmail(ctx context.Context, value string) (*MetaDisabled, error)
+	GetByEmailWithTx(tx *firestore.Transaction, value string) (*MetaDisabled, error)
 }
 
 // MetaDisabledRepositoryMiddleware - middleware of MetaDisabledRepository
@@ -260,8 +260,7 @@ func (repo *metaDisabledRepository) afterDelete(ctx context.Context, afters []Me
 	return nil
 }
 
-// afterDeleteOneByID is afterDeleteByID for a key. The caller does not need the name of the type, which a
-// parameter of the same name, such as a key named String, hides.
+// afterDeleteOneByID is afterDeleteByID for a key.
 func (repo *metaDisabledRepository) afterDeleteOneByID(ctx context.Context, afters []MetaDisabledRepositoryAfterMiddleware, key string, opts ...DeleteOption) error {
 	return repo.afterDeleteByID(ctx, afters, []string{key}, opts...)
 }
@@ -472,7 +471,7 @@ func (repo *metaDisabledRepository) deleteSubject(ctx context.Context, subject *
 // DeleteByID - delete `MetaDisabled` by `MetaDisabled.ID`
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *metaDisabledRepository) DeleteByID(ctx context.Context, id string, opts ...DeleteOption) (err error) {
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
+	// The after middleware are taken before anything is read.
 	return repo.deleteWithAfters(ctx, repo.afterMiddlewares(), id, opts...)
 }
 
@@ -716,7 +715,7 @@ func (repo *metaDisabledRepository) deleteMulti(ctx context.Context, afters []Me
 // The after middleware are called once all the batches are committed.
 // When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *metaDisabledRepository) DeleteMultiByIDs(ctx context.Context, ids []string, opts ...DeleteOption) (er error) {
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
+	// The after middleware are taken before anything is read.
 	return repo.deleteMultiByKeys(ctx, repo.afterMiddlewares(), ids, opts...)
 }
 
@@ -1346,13 +1345,13 @@ func (repo *metaDisabledRepository) search(v interface{}, param *MetaDisabledSea
 }
 
 // GetByEmail - get by Email
-func (repo *metaDisabledRepository) GetByEmail(ctx context.Context, email string) (*MetaDisabled, error) {
-	return repo.getByXXX(ctx, "email", email)
+func (repo *metaDisabledRepository) GetByEmail(ctx context.Context, value string) (*MetaDisabled, error) {
+	return repo.getByXXX(ctx, "email", value)
 }
 
 // GetByEmailWithTx - get by Email in transaction
-func (repo *metaDisabledRepository) GetByEmailWithTx(tx *firestore.Transaction, email string) (*MetaDisabled, error) {
-	return repo.getByXXX(tx, "email", email)
+func (repo *metaDisabledRepository) GetByEmailWithTx(tx *firestore.Transaction, value string) (*MetaDisabled, error) {
+	return repo.getByXXX(tx, "email", value)
 }
 
 func (repo *metaDisabledRepository) getByXXX(v interface{}, field, value string) (*MetaDisabled, error) {

@@ -17,33 +17,33 @@ import (
 // KeyDeletedRepository - Repository of KeyDeleted
 type KeyDeletedRepository interface {
 	// Single
-	Get(ctx context.Context, deleted string, opts ...GetOption) (*KeyDeleted, error)
+	Get(ctx context.Context, id string, opts ...GetOption) (*KeyDeleted, error)
 	GetWithDoc(ctx context.Context, doc *firestore.DocumentRef, opts ...GetOption) (*KeyDeleted, error)
 	Insert(ctx context.Context, subject *KeyDeleted) (_ string, err error)
 	Update(ctx context.Context, subject *KeyDeleted) (err error)
 	StrictUpdate(ctx context.Context, id string, param *KeyDeletedUpdateParam, opts ...firestore.Precondition) error
 	Delete(ctx context.Context, subject *KeyDeleted, opts ...DeleteOption) (err error)
-	DeleteByDeleted(ctx context.Context, deleted string, opts ...DeleteOption) (err error)
+	DeleteByDeleted(ctx context.Context, id string, opts ...DeleteOption) (err error)
 	// Multiple
-	GetMulti(ctx context.Context, deleteds []string, opts ...GetOption) ([]*KeyDeleted, error)
+	GetMulti(ctx context.Context, ids []string, opts ...GetOption) ([]*KeyDeleted, error)
 	InsertMulti(ctx context.Context, subjects []*KeyDeleted) (_ []string, er error)
 	UpdateMulti(ctx context.Context, subjects []*KeyDeleted) (er error)
 	DeleteMulti(ctx context.Context, subjects []*KeyDeleted, opts ...DeleteOption) (er error)
-	DeleteMultiByDeleteds(ctx context.Context, deleteds []string, opts ...DeleteOption) (er error)
+	DeleteMultiByDeleteds(ctx context.Context, ids []string, opts ...DeleteOption) (er error)
 	// Single(Transaction)
-	GetWithTx(tx *firestore.Transaction, deleted string, opts ...GetOption) (*KeyDeleted, error)
+	GetWithTx(tx *firestore.Transaction, id string, opts ...GetOption) (*KeyDeleted, error)
 	GetWithDocWithTx(tx *firestore.Transaction, doc *firestore.DocumentRef, opts ...GetOption) (*KeyDeleted, error)
 	InsertWithTx(ctx context.Context, tx *firestore.Transaction, subject *KeyDeleted) (_ string, err error)
 	UpdateWithTx(ctx context.Context, tx *firestore.Transaction, subject *KeyDeleted) (err error)
 	StrictUpdateWithTx(tx *firestore.Transaction, id string, param *KeyDeletedUpdateParam, opts ...firestore.Precondition) error
 	DeleteWithTx(ctx context.Context, tx *firestore.Transaction, subject *KeyDeleted, opts ...DeleteOption) (err error)
-	DeleteByDeletedWithTx(ctx context.Context, tx *firestore.Transaction, deleted string, opts ...DeleteOption) (err error)
+	DeleteByDeletedWithTx(ctx context.Context, tx *firestore.Transaction, id string, opts ...DeleteOption) (err error)
 	// Multiple(Transaction)
-	GetMultiWithTx(tx *firestore.Transaction, deleteds []string, opts ...GetOption) ([]*KeyDeleted, error)
+	GetMultiWithTx(tx *firestore.Transaction, ids []string, opts ...GetOption) ([]*KeyDeleted, error)
 	InsertMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*KeyDeleted) (_ []string, er error)
 	UpdateMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*KeyDeleted) (er error)
 	DeleteMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*KeyDeleted, opts ...DeleteOption) (er error)
-	DeleteMultiByDeletedsWithTx(ctx context.Context, tx *firestore.Transaction, deleteds []string, opts ...DeleteOption) (er error)
+	DeleteMultiByDeletedsWithTx(ctx context.Context, tx *firestore.Transaction, ids []string, opts ...DeleteOption) (er error)
 	// Search
 	Search(ctx context.Context, param *KeyDeletedSearchParam, q *firestore.Query) ([]*KeyDeleted, error)
 	SearchWithTx(tx *firestore.Transaction, param *KeyDeletedSearchParam, q *firestore.Query) ([]*KeyDeleted, error)
@@ -52,7 +52,7 @@ type KeyDeletedRepository interface {
 	// misc
 	GetCollection() *firestore.CollectionRef
 	GetCollectionName() string
-	GetDocRef(deleted string) *firestore.DocumentRef
+	GetDocRef(id string) *firestore.DocumentRef
 	RunInTransaction() func(ctx context.Context, f func(context.Context, *firestore.Transaction) error, opts ...firestore.TransactionOption) (err error)
 }
 
@@ -61,7 +61,7 @@ type KeyDeletedRepositoryMiddleware interface {
 	BeforeInsert(ctx context.Context, subject *KeyDeleted) (bool, error)
 	BeforeUpdate(ctx context.Context, old, subject *KeyDeleted) (bool, error)
 	BeforeDelete(ctx context.Context, subject *KeyDeleted, opts ...DeleteOption) (bool, error)
-	BeforeDeleteByDeleted(ctx context.Context, deleteds []string, opts ...DeleteOption) (bool, error)
+	BeforeDeleteByDeleted(ctx context.Context, ids []string, opts ...DeleteOption) (bool, error)
 }
 
 // KeyDeletedRepositoryAfterMiddleware - after middleware of KeyDeletedRepository
@@ -257,8 +257,7 @@ func (repo *keyDeletedRepository) afterDelete(ctx context.Context, afters []KeyD
 	return nil
 }
 
-// afterDeleteOneByDeleted is afterDeleteByDeleted for a key. The caller does not need the name of the type, which a
-// parameter of the same name, such as a key named String, hides.
+// afterDeleteOneByDeleted is afterDeleteByDeleted for a key.
 func (repo *keyDeletedRepository) afterDeleteOneByDeleted(ctx context.Context, afters []KeyDeletedRepositoryAfterMiddleware, key string, opts ...DeleteOption) error {
 	return repo.afterDeleteByDeleted(ctx, afters, []string{key}, opts...)
 }
@@ -285,8 +284,8 @@ func (repo *keyDeletedRepository) GetCollectionName() string {
 }
 
 // GetDocRef - *firestore.DocumentRef getter
-func (repo *keyDeletedRepository) GetDocRef(deleted string) *firestore.DocumentRef {
-	return repo.GetCollection().Doc(deleted)
+func (repo *keyDeletedRepository) GetDocRef(id string) *firestore.DocumentRef {
+	return repo.GetCollection().Doc(id)
 }
 
 // RunInTransaction - (*firestore.Client).RunTransaction getter
@@ -320,8 +319,8 @@ func (repo *keyDeletedRepository) SearchByParam(ctx context.Context, param *KeyD
 }
 
 // Get - get `KeyDeleted` by `KeyDeleted.Deleted`
-func (repo *keyDeletedRepository) Get(ctx context.Context, deleted string, opts ...GetOption) (*KeyDeleted, error) {
-	doc := repo.GetDocRef(deleted)
+func (repo *keyDeletedRepository) Get(ctx context.Context, id string, opts ...GetOption) (*KeyDeleted, error) {
+	doc := repo.GetDocRef(id)
 	return repo.get(ctx, doc, opts...)
 }
 
@@ -453,9 +452,9 @@ func (repo *keyDeletedRepository) deleteSubject(ctx context.Context, subject *Ke
 
 // DeleteByDeleted - delete `KeyDeleted` by `KeyDeleted.Deleted`
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
-func (repo *keyDeletedRepository) DeleteByDeleted(ctx context.Context, deleted string, opts ...DeleteOption) (err error) {
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
-	return repo.deleteWithAfters(ctx, repo.afterMiddlewares(), deleted, opts...)
+func (repo *keyDeletedRepository) DeleteByDeleted(ctx context.Context, id string, opts ...DeleteOption) (err error) {
+	// The after middleware are taken before anything is read.
+	return repo.deleteWithAfters(ctx, repo.afterMiddlewares(), id, opts...)
 }
 
 // deleteWithAfters is DeleteByDeleted with the after middleware that the caller took when it started.
@@ -477,8 +476,8 @@ func (repo *keyDeletedRepository) deleteWithAfters(ctx context.Context, afters [
 }
 
 // GetMulti - get `KeyDeleted` in bulk by array of `KeyDeleted.Deleted`
-func (repo *keyDeletedRepository) GetMulti(ctx context.Context, deleteds []string, opts ...GetOption) ([]*KeyDeleted, error) {
-	return repo.getMulti(ctx, deleteds, opts...)
+func (repo *keyDeletedRepository) GetMulti(ctx context.Context, ids []string, opts ...GetOption) ([]*KeyDeleted, error) {
+	return repo.getMulti(ctx, ids, opts...)
 }
 
 // InsertMulti - bulk insert of `KeyDeleted`
@@ -697,9 +696,9 @@ func (repo *keyDeletedRepository) deleteMulti(ctx context.Context, afters []KeyD
 // DeleteMultiByDeleteds - delete `KeyDeleted` in bulk by array of `KeyDeleted.Deleted`
 // The after middleware are called once all the batches are committed.
 // When one of them returns an error, the error is returned, and the data stays deleted.
-func (repo *keyDeletedRepository) DeleteMultiByDeleteds(ctx context.Context, deleteds []string, opts ...DeleteOption) (er error) {
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
-	return repo.deleteMultiByKeys(ctx, repo.afterMiddlewares(), deleteds, opts...)
+func (repo *keyDeletedRepository) DeleteMultiByDeleteds(ctx context.Context, ids []string, opts ...DeleteOption) (er error) {
+	// The after middleware are taken before anything is read.
+	return repo.deleteMultiByKeys(ctx, repo.afterMiddlewares(), ids, opts...)
 }
 
 // deleteMultiByKeys is DeleteMultiByDeleteds with the after middleware that the caller took when it started.
@@ -750,8 +749,8 @@ func (repo *keyDeletedRepository) SearchByParamWithTx(tx *firestore.Transaction,
 }
 
 // GetWithTx - get `KeyDeleted` by `KeyDeleted.Deleted` in transaction
-func (repo *keyDeletedRepository) GetWithTx(tx *firestore.Transaction, deleted string, opts ...GetOption) (*KeyDeleted, error) {
-	doc := repo.GetDocRef(deleted)
+func (repo *keyDeletedRepository) GetWithTx(tx *firestore.Transaction, id string, opts ...GetOption) (*KeyDeleted, error) {
+	doc := repo.GetDocRef(id)
 	return repo.get(tx, doc, opts...)
 }
 
@@ -793,8 +792,8 @@ func (repo *keyDeletedRepository) DeleteWithTx(ctx context.Context, tx *firestor
 }
 
 // DeleteByDeletedWithTx - delete `KeyDeleted` by `KeyDeleted.Deleted` in transaction
-func (repo *keyDeletedRepository) DeleteByDeletedWithTx(ctx context.Context, tx *firestore.Transaction, deleted string, opts ...DeleteOption) (err error) {
-	subject, err := repo.Get(context.Background(), deleted)
+func (repo *keyDeletedRepository) DeleteByDeletedWithTx(ctx context.Context, tx *firestore.Transaction, id string, opts ...DeleteOption) (err error) {
+	subject, err := repo.Get(context.Background(), id)
 	if err != nil {
 		return xerrors.Errorf("error in Get method: %w", err)
 	}
@@ -803,12 +802,12 @@ func (repo *keyDeletedRepository) DeleteByDeletedWithTx(ctx context.Context, tx 
 		return xerrors.Errorf("before delete error: %w", err)
 	}
 
-	return repo.deleteByDeleted(tx, deleted)
+	return repo.deleteByDeleted(tx, id)
 }
 
 // GetMultiWithTx - get `KeyDeleted` in bulk by array of `KeyDeleted.Deleted` in transaction
-func (repo *keyDeletedRepository) GetMultiWithTx(tx *firestore.Transaction, deleteds []string, opts ...GetOption) ([]*KeyDeleted, error) {
-	return repo.getMulti(tx, deleteds, opts...)
+func (repo *keyDeletedRepository) GetMultiWithTx(tx *firestore.Transaction, ids []string, opts ...GetOption) ([]*KeyDeleted, error) {
+	return repo.getMulti(tx, ids, opts...)
 }
 
 // InsertMultiWithTx - bulk insert of `KeyDeleted` in transaction
@@ -832,21 +831,21 @@ func (repo *keyDeletedRepository) InsertMultiWithTx(ctx context.Context, tx *fir
 		next[tx] = make(map[string]*Unique)
 		ctx = context.WithValue(ctx, struct{ uniqueReservations struct{} }{}, next)
 	}
-	deleteds := make([]string, len(subjects))
+	ids := make([]string, len(subjects))
 
 	for i := range subjects {
 		if err := repo.beforeInsert(ctx, subjects[i]); err != nil {
 			return nil, xerrors.Errorf("before insert error(%d) [%v]: %w", i, subjects[i].Deleted, err)
 		}
 
-		deleted, err := repo.insert(tx, subjects[i])
+		id, err := repo.insert(tx, subjects[i])
 		if err != nil {
 			return nil, xerrors.Errorf("error in insert method(%d) [%v]: %w", i, subjects[i].Deleted, err)
 		}
-		deleteds[i] = deleted
+		ids[i] = id
 	}
 
-	return deleteds, nil
+	return ids, nil
 }
 
 // UpdateMultiWithTx - bulk update of `KeyDeleted` in transaction
@@ -902,16 +901,16 @@ func (repo *keyDeletedRepository) DeleteMultiWithTx(ctx context.Context, tx *fir
 }
 
 // DeleteMultiByDeletedWithTx - delete `KeyDeleted` in bulk by array of `KeyDeleted.Deleted` in transaction
-func (repo *keyDeletedRepository) DeleteMultiByDeletedsWithTx(ctx context.Context, tx *firestore.Transaction, deleteds []string, opts ...DeleteOption) (er error) {
+func (repo *keyDeletedRepository) DeleteMultiByDeletedsWithTx(ctx context.Context, tx *firestore.Transaction, ids []string, opts ...DeleteOption) (er error) {
 
-	for i := range deleteds {
-		dr := repo.GetDocRef(deleteds[i])
+	for i := range ids {
+		dr := repo.GetDocRef(ids[i])
 		subject, err := repo.get(context.Background(), dr)
 		if err != nil {
 			if status.Code(err) == codes.NotFound {
-				return xerrors.Errorf("not found(%d) [%v]", i, deleteds[i])
+				return xerrors.Errorf("not found(%d) [%v]", i, ids[i])
 			}
-			return xerrors.Errorf("error in get method(%d) [%v]: %w", i, deleteds[i], err)
+			return xerrors.Errorf("error in get method(%d) [%v]: %w", i, ids[i], err)
 		}
 
 		if err := repo.beforeDelete(context.WithValue(ctx, transactionInProgressKey{}, tx), subject, opts...); err != nil {
@@ -919,9 +918,9 @@ func (repo *keyDeletedRepository) DeleteMultiByDeletedsWithTx(ctx context.Contex
 		}
 	}
 
-	for i := range deleteds {
-		if err := repo.deleteByDeleted(tx, deleteds[i]); err != nil {
-			return xerrors.Errorf("error in delete method(%d) [%v]: %w", i, deleteds[i], err)
+	for i := range ids {
+		if err := repo.deleteByDeleted(tx, ids[i]); err != nil {
+			return xerrors.Errorf("error in delete method(%d) [%v]: %w", i, ids[i], err)
 		}
 	}
 
@@ -967,16 +966,16 @@ func (repo *keyDeletedRepository) getWithSnapshot(v interface{}, doc *firestore.
 	return subject, snapShot, nil
 }
 
-func (repo *keyDeletedRepository) getMulti(v interface{}, deleteds []string, _ ...GetOption) ([]*KeyDeleted, error) {
+func (repo *keyDeletedRepository) getMulti(v interface{}, ids []string, _ ...GetOption) ([]*KeyDeleted, error) {
 	var (
 		snapShots []*firestore.DocumentSnapshot
 		err       error
 		collect   = repo.GetCollection()
-		drs       = make([]*firestore.DocumentRef, len(deleteds))
+		drs       = make([]*firestore.DocumentRef, len(ids))
 	)
 
-	for i, deleted := range deleteds {
-		ref := collect.Doc(deleted)
+	for i, id := range ids {
+		ref := collect.Doc(id)
 		drs[i] = ref
 	}
 
@@ -993,7 +992,7 @@ func (repo *keyDeletedRepository) getMulti(v interface{}, deleteds []string, _ .
 		return nil, xerrors.Errorf("error in GetAll method: %w", err)
 	}
 
-	subjects := make([]*KeyDeleted, 0, len(deleteds))
+	subjects := make([]*KeyDeleted, 0, len(ids))
 	mErr := NewMultiErrors()
 	for i, snapShot := range snapShots {
 		if !snapShot.Exists() {
@@ -1090,8 +1089,8 @@ func (repo *keyDeletedRepository) strictUpdate(v interface{}, id string, param *
 	return nil
 }
 
-func (repo *keyDeletedRepository) deleteByDeleted(v interface{}, deleted string) error {
-	dr := repo.GetDocRef(deleted)
+func (repo *keyDeletedRepository) deleteByDeleted(v interface{}, id string) error {
+	dr := repo.GetDocRef(id)
 	var err error
 
 	switch x := v.(type) {

@@ -17,33 +17,33 @@ import (
 // TaskRepository - Repository of Task
 type TaskRepository interface {
 	// Single
-	Get(ctx context.Context, identity string, opts ...GetOption) (*Task, error)
+	Get(ctx context.Context, id string, opts ...GetOption) (*Task, error)
 	GetWithDoc(ctx context.Context, doc *firestore.DocumentRef, opts ...GetOption) (*Task, error)
 	Insert(ctx context.Context, subject *Task) (_ string, err error)
 	Update(ctx context.Context, subject *Task) (err error)
 	StrictUpdate(ctx context.Context, id string, param *TaskUpdateParam, opts ...firestore.Precondition) error
 	Delete(ctx context.Context, subject *Task, opts ...DeleteOption) (err error)
-	DeleteByIdentity(ctx context.Context, identity string, opts ...DeleteOption) (err error)
+	DeleteByIdentity(ctx context.Context, id string, opts ...DeleteOption) (err error)
 	// Multiple
-	GetMulti(ctx context.Context, identities []string, opts ...GetOption) ([]*Task, error)
+	GetMulti(ctx context.Context, ids []string, opts ...GetOption) ([]*Task, error)
 	InsertMulti(ctx context.Context, subjects []*Task) (_ []string, er error)
 	UpdateMulti(ctx context.Context, subjects []*Task) (er error)
 	DeleteMulti(ctx context.Context, subjects []*Task, opts ...DeleteOption) (er error)
-	DeleteMultiByIdentities(ctx context.Context, identities []string, opts ...DeleteOption) (er error)
+	DeleteMultiByIdentities(ctx context.Context, ids []string, opts ...DeleteOption) (er error)
 	// Single(Transaction)
-	GetWithTx(tx *firestore.Transaction, identity string, opts ...GetOption) (*Task, error)
+	GetWithTx(tx *firestore.Transaction, id string, opts ...GetOption) (*Task, error)
 	GetWithDocWithTx(tx *firestore.Transaction, doc *firestore.DocumentRef, opts ...GetOption) (*Task, error)
 	InsertWithTx(ctx context.Context, tx *firestore.Transaction, subject *Task) (_ string, err error)
 	UpdateWithTx(ctx context.Context, tx *firestore.Transaction, subject *Task) (err error)
 	StrictUpdateWithTx(tx *firestore.Transaction, id string, param *TaskUpdateParam, opts ...firestore.Precondition) error
 	DeleteWithTx(ctx context.Context, tx *firestore.Transaction, subject *Task, opts ...DeleteOption) (err error)
-	DeleteByIdentityWithTx(ctx context.Context, tx *firestore.Transaction, identity string, opts ...DeleteOption) (err error)
+	DeleteByIdentityWithTx(ctx context.Context, tx *firestore.Transaction, id string, opts ...DeleteOption) (err error)
 	// Multiple(Transaction)
-	GetMultiWithTx(tx *firestore.Transaction, identities []string, opts ...GetOption) ([]*Task, error)
+	GetMultiWithTx(tx *firestore.Transaction, ids []string, opts ...GetOption) ([]*Task, error)
 	InsertMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*Task) (_ []string, er error)
 	UpdateMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*Task) (er error)
 	DeleteMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*Task, opts ...DeleteOption) (er error)
-	DeleteMultiByIdentitiesWithTx(ctx context.Context, tx *firestore.Transaction, identities []string, opts ...DeleteOption) (er error)
+	DeleteMultiByIdentitiesWithTx(ctx context.Context, tx *firestore.Transaction, ids []string, opts ...DeleteOption) (er error)
 	// Search
 	Search(ctx context.Context, param *TaskSearchParam, q *firestore.Query) ([]*Task, error)
 	SearchWithTx(tx *firestore.Transaction, param *TaskSearchParam, q *firestore.Query) ([]*Task, error)
@@ -52,11 +52,11 @@ type TaskRepository interface {
 	// misc
 	GetCollection() *firestore.CollectionRef
 	GetCollectionName() string
-	GetDocRef(identity string) *firestore.DocumentRef
+	GetDocRef(id string) *firestore.DocumentRef
 	RunInTransaction() func(ctx context.Context, f func(context.Context, *firestore.Transaction) error, opts ...firestore.TransactionOption) (err error)
 	// get by unique field
-	GetByDesc(ctx context.Context, description string) (*Task, error)
-	GetByDescWithTx(tx *firestore.Transaction, description string) (*Task, error)
+	GetByDesc(ctx context.Context, value string) (*Task, error)
+	GetByDescWithTx(tx *firestore.Transaction, value string) (*Task, error)
 }
 
 // TaskRepositoryMiddleware - middleware of TaskRepository
@@ -64,7 +64,7 @@ type TaskRepositoryMiddleware interface {
 	BeforeInsert(ctx context.Context, subject *Task) (bool, error)
 	BeforeUpdate(ctx context.Context, old, subject *Task) (bool, error)
 	BeforeDelete(ctx context.Context, subject *Task, opts ...DeleteOption) (bool, error)
-	BeforeDeleteByIdentity(ctx context.Context, identities []string, opts ...DeleteOption) (bool, error)
+	BeforeDeleteByIdentity(ctx context.Context, ids []string, opts ...DeleteOption) (bool, error)
 }
 
 // TaskRepositoryAfterMiddleware - after middleware of TaskRepository
@@ -260,8 +260,7 @@ func (repo *taskRepository) afterDelete(ctx context.Context, afters []TaskReposi
 	return nil
 }
 
-// afterDeleteOneByIdentity is afterDeleteByIdentity for a key. The caller does not need the name of the type, which a
-// parameter of the same name, such as a key named String, hides.
+// afterDeleteOneByIdentity is afterDeleteByIdentity for a key.
 func (repo *taskRepository) afterDeleteOneByIdentity(ctx context.Context, afters []TaskRepositoryAfterMiddleware, key string, opts ...DeleteOption) error {
 	return repo.afterDeleteByIdentity(ctx, afters, []string{key}, opts...)
 }
@@ -288,8 +287,8 @@ func (repo *taskRepository) GetCollectionName() string {
 }
 
 // GetDocRef - *firestore.DocumentRef getter
-func (repo *taskRepository) GetDocRef(identity string) *firestore.DocumentRef {
-	return repo.GetCollection().Doc(identity)
+func (repo *taskRepository) GetDocRef(id string) *firestore.DocumentRef {
+	return repo.GetCollection().Doc(id)
 }
 
 // RunInTransaction - (*firestore.Client).RunTransaction getter
@@ -346,8 +345,8 @@ func (repo *taskRepository) SearchByParam(ctx context.Context, param *TaskSearch
 }
 
 // Get - get `Task` by `Task.Identity`
-func (repo *taskRepository) Get(ctx context.Context, identity string, opts ...GetOption) (*Task, error) {
-	doc := repo.GetDocRef(identity)
+func (repo *taskRepository) Get(ctx context.Context, id string, opts ...GetOption) (*Task, error) {
+	doc := repo.GetDocRef(id)
 	return repo.get(ctx, doc, opts...)
 }
 
@@ -479,9 +478,9 @@ func (repo *taskRepository) deleteSubject(ctx context.Context, subject *Task, op
 
 // DeleteByIdentity - delete `Task` by `Task.Identity`
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
-func (repo *taskRepository) DeleteByIdentity(ctx context.Context, identity string, opts ...DeleteOption) (err error) {
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
-	return repo.deleteWithAfters(ctx, repo.afterMiddlewares(), identity, opts...)
+func (repo *taskRepository) DeleteByIdentity(ctx context.Context, id string, opts ...DeleteOption) (err error) {
+	// The after middleware are taken before anything is read.
+	return repo.deleteWithAfters(ctx, repo.afterMiddlewares(), id, opts...)
 }
 
 // deleteWithAfters is DeleteByIdentity with the after middleware that the caller took when it started.
@@ -503,8 +502,8 @@ func (repo *taskRepository) deleteWithAfters(ctx context.Context, afters []TaskR
 }
 
 // GetMulti - get `Task` in bulk by array of `Task.Identity`
-func (repo *taskRepository) GetMulti(ctx context.Context, identities []string, opts ...GetOption) ([]*Task, error) {
-	return repo.getMulti(ctx, identities, opts...)
+func (repo *taskRepository) GetMulti(ctx context.Context, ids []string, opts ...GetOption) ([]*Task, error) {
+	return repo.getMulti(ctx, ids, opts...)
 }
 
 // InsertMulti - bulk insert of `Task`
@@ -723,9 +722,9 @@ func (repo *taskRepository) deleteMulti(ctx context.Context, afters []TaskReposi
 // DeleteMultiByIdentities - delete `Task` in bulk by array of `Task.Identity`
 // The after middleware are called once all the batches are committed.
 // When one of them returns an error, the error is returned, and the data stays deleted.
-func (repo *taskRepository) DeleteMultiByIdentities(ctx context.Context, identities []string, opts ...DeleteOption) (er error) {
-	// The after middleware are taken before anything is read, and the body has no variable named after the key.
-	return repo.deleteMultiByKeys(ctx, repo.afterMiddlewares(), identities, opts...)
+func (repo *taskRepository) DeleteMultiByIdentities(ctx context.Context, ids []string, opts ...DeleteOption) (er error) {
+	// The after middleware are taken before anything is read.
+	return repo.deleteMultiByKeys(ctx, repo.afterMiddlewares(), ids, opts...)
 }
 
 // deleteMultiByKeys is DeleteMultiByIdentities with the after middleware that the caller took when it started.
@@ -776,8 +775,8 @@ func (repo *taskRepository) SearchByParamWithTx(tx *firestore.Transaction, param
 }
 
 // GetWithTx - get `Task` by `Task.Identity` in transaction
-func (repo *taskRepository) GetWithTx(tx *firestore.Transaction, identity string, opts ...GetOption) (*Task, error) {
-	doc := repo.GetDocRef(identity)
+func (repo *taskRepository) GetWithTx(tx *firestore.Transaction, id string, opts ...GetOption) (*Task, error) {
+	doc := repo.GetDocRef(id)
 	return repo.get(tx, doc, opts...)
 }
 
@@ -819,8 +818,8 @@ func (repo *taskRepository) DeleteWithTx(ctx context.Context, tx *firestore.Tran
 }
 
 // DeleteByIdentityWithTx - delete `Task` by `Task.Identity` in transaction
-func (repo *taskRepository) DeleteByIdentityWithTx(ctx context.Context, tx *firestore.Transaction, identity string, opts ...DeleteOption) (err error) {
-	subject, err := repo.Get(context.Background(), identity)
+func (repo *taskRepository) DeleteByIdentityWithTx(ctx context.Context, tx *firestore.Transaction, id string, opts ...DeleteOption) (err error) {
+	subject, err := repo.Get(context.Background(), id)
 	if err != nil {
 		return xerrors.Errorf("error in Get method: %w", err)
 	}
@@ -829,12 +828,12 @@ func (repo *taskRepository) DeleteByIdentityWithTx(ctx context.Context, tx *fire
 		return xerrors.Errorf("before delete error: %w", err)
 	}
 
-	return repo.deleteByIdentity(tx, identity)
+	return repo.deleteByIdentity(tx, id)
 }
 
 // GetMultiWithTx - get `Task` in bulk by array of `Task.Identity` in transaction
-func (repo *taskRepository) GetMultiWithTx(tx *firestore.Transaction, identities []string, opts ...GetOption) ([]*Task, error) {
-	return repo.getMulti(tx, identities, opts...)
+func (repo *taskRepository) GetMultiWithTx(tx *firestore.Transaction, ids []string, opts ...GetOption) ([]*Task, error) {
+	return repo.getMulti(tx, ids, opts...)
 }
 
 // InsertMultiWithTx - bulk insert of `Task` in transaction
@@ -858,21 +857,21 @@ func (repo *taskRepository) InsertMultiWithTx(ctx context.Context, tx *firestore
 		next[tx] = make(map[string]*Unique)
 		ctx = context.WithValue(ctx, struct{ uniqueReservations struct{} }{}, next)
 	}
-	identities := make([]string, len(subjects))
+	ids := make([]string, len(subjects))
 
 	for i := range subjects {
 		if err := repo.beforeInsert(ctx, subjects[i]); err != nil {
 			return nil, xerrors.Errorf("before insert error(%d) [%v]: %w", i, subjects[i].Identity, err)
 		}
 
-		identity, err := repo.insert(tx, subjects[i])
+		id, err := repo.insert(tx, subjects[i])
 		if err != nil {
 			return nil, xerrors.Errorf("error in insert method(%d) [%v]: %w", i, subjects[i].Identity, err)
 		}
-		identities[i] = identity
+		ids[i] = id
 	}
 
-	return identities, nil
+	return ids, nil
 }
 
 // UpdateMultiWithTx - bulk update of `Task` in transaction
@@ -928,16 +927,16 @@ func (repo *taskRepository) DeleteMultiWithTx(ctx context.Context, tx *firestore
 }
 
 // DeleteMultiByIdentityWithTx - delete `Task` in bulk by array of `Task.Identity` in transaction
-func (repo *taskRepository) DeleteMultiByIdentitiesWithTx(ctx context.Context, tx *firestore.Transaction, identities []string, opts ...DeleteOption) (er error) {
+func (repo *taskRepository) DeleteMultiByIdentitiesWithTx(ctx context.Context, tx *firestore.Transaction, ids []string, opts ...DeleteOption) (er error) {
 
-	for i := range identities {
-		dr := repo.GetDocRef(identities[i])
+	for i := range ids {
+		dr := repo.GetDocRef(ids[i])
 		subject, err := repo.get(context.Background(), dr)
 		if err != nil {
 			if status.Code(err) == codes.NotFound {
-				return xerrors.Errorf("not found(%d) [%v]", i, identities[i])
+				return xerrors.Errorf("not found(%d) [%v]", i, ids[i])
 			}
-			return xerrors.Errorf("error in get method(%d) [%v]: %w", i, identities[i], err)
+			return xerrors.Errorf("error in get method(%d) [%v]: %w", i, ids[i], err)
 		}
 
 		if err := repo.beforeDelete(context.WithValue(ctx, transactionInProgressKey{}, tx), subject, opts...); err != nil {
@@ -945,9 +944,9 @@ func (repo *taskRepository) DeleteMultiByIdentitiesWithTx(ctx context.Context, t
 		}
 	}
 
-	for i := range identities {
-		if err := repo.deleteByIdentity(tx, identities[i]); err != nil {
-			return xerrors.Errorf("error in delete method(%d) [%v]: %w", i, identities[i], err)
+	for i := range ids {
+		if err := repo.deleteByIdentity(tx, ids[i]); err != nil {
+			return xerrors.Errorf("error in delete method(%d) [%v]: %w", i, ids[i], err)
 		}
 	}
 
@@ -993,16 +992,16 @@ func (repo *taskRepository) getWithSnapshot(v interface{}, doc *firestore.Docume
 	return subject, snapShot, nil
 }
 
-func (repo *taskRepository) getMulti(v interface{}, identities []string, _ ...GetOption) ([]*Task, error) {
+func (repo *taskRepository) getMulti(v interface{}, ids []string, _ ...GetOption) ([]*Task, error) {
 	var (
 		snapShots []*firestore.DocumentSnapshot
 		err       error
 		collect   = repo.GetCollection()
-		drs       = make([]*firestore.DocumentRef, len(identities))
+		drs       = make([]*firestore.DocumentRef, len(ids))
 	)
 
-	for i, identity := range identities {
-		ref := collect.Doc(identity)
+	for i, id := range ids {
+		ref := collect.Doc(id)
 		drs[i] = ref
 	}
 
@@ -1019,7 +1018,7 @@ func (repo *taskRepository) getMulti(v interface{}, identities []string, _ ...Ge
 		return nil, xerrors.Errorf("error in GetAll method: %w", err)
 	}
 
-	subjects := make([]*Task, 0, len(identities))
+	subjects := make([]*Task, 0, len(ids))
 	mErr := NewMultiErrors()
 	for i, snapShot := range snapShots {
 		if !snapShot.Exists() {
@@ -1116,8 +1115,8 @@ func (repo *taskRepository) strictUpdate(v interface{}, id string, param *TaskUp
 	return nil
 }
 
-func (repo *taskRepository) deleteByIdentity(v interface{}, identity string) error {
-	dr := repo.GetDocRef(identity)
+func (repo *taskRepository) deleteByIdentity(v interface{}, id string) error {
+	dr := repo.GetDocRef(id)
 	var err error
 
 	switch x := v.(type) {
@@ -1390,13 +1389,13 @@ func (repo *taskRepository) search(v interface{}, param *TaskSearchParam, q *fir
 }
 
 // GetByDesc - get by Desc
-func (repo *taskRepository) GetByDesc(ctx context.Context, description string) (*Task, error) {
-	return repo.getByXXX(ctx, "description", description)
+func (repo *taskRepository) GetByDesc(ctx context.Context, value string) (*Task, error) {
+	return repo.getByXXX(ctx, "description", value)
 }
 
 // GetByDescWithTx - get by Desc in transaction
-func (repo *taskRepository) GetByDescWithTx(tx *firestore.Transaction, description string) (*Task, error) {
-	return repo.getByXXX(tx, "description", description)
+func (repo *taskRepository) GetByDescWithTx(tx *firestore.Transaction, value string) (*Task, error) {
+	return repo.getByXXX(tx, "description", value)
 }
 
 func (repo *taskRepository) getByXXX(v interface{}, field, value string) (*Task, error) {

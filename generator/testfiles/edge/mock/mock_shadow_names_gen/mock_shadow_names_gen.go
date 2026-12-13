@@ -62,9 +62,9 @@ func (mr *MockShadowNamesRepositoryMockRecorder) Delete(ctx, subject any, opts .
 }
 
 // DeleteByKey mocks base method.
-func (m *MockShadowNamesRepository) DeleteByKey(ctx context.Context, key string, opts ...edge.DeleteOption) error {
+func (m *MockShadowNamesRepository) DeleteByKey(ctx context.Context, id string, opts ...edge.DeleteOption) error {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, key}
+	varargs := []any{ctx, id}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -74,16 +74,16 @@ func (m *MockShadowNamesRepository) DeleteByKey(ctx context.Context, key string,
 }
 
 // DeleteByKey indicates an expected call of DeleteByKey.
-func (mr *MockShadowNamesRepositoryMockRecorder) DeleteByKey(ctx, key any, opts ...any) *gomock.Call {
+func (mr *MockShadowNamesRepositoryMockRecorder) DeleteByKey(ctx, id any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, key}, opts...)
+	varargs := append([]any{ctx, id}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteByKey", reflect.TypeOf((*MockShadowNamesRepository)(nil).DeleteByKey), varargs...)
 }
 
 // DeleteByKeyWithTx mocks base method.
-func (m *MockShadowNamesRepository) DeleteByKeyWithTx(ctx context.Context, tx *firestore.Transaction, key string, opts ...edge.DeleteOption) error {
+func (m *MockShadowNamesRepository) DeleteByKeyWithTx(ctx context.Context, tx *firestore.Transaction, id string, opts ...edge.DeleteOption) error {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, tx, key}
+	varargs := []any{ctx, tx, id}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -93,9 +93,9 @@ func (m *MockShadowNamesRepository) DeleteByKeyWithTx(ctx context.Context, tx *f
 }
 
 // DeleteByKeyWithTx indicates an expected call of DeleteByKeyWithTx.
-func (mr *MockShadowNamesRepositoryMockRecorder) DeleteByKeyWithTx(ctx, tx, key any, opts ...any) *gomock.Call {
+func (mr *MockShadowNamesRepositoryMockRecorder) DeleteByKeyWithTx(ctx, tx, id any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, tx, key}, opts...)
+	varargs := append([]any{ctx, tx, id}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteByKeyWithTx", reflect.TypeOf((*MockShadowNamesRepository)(nil).DeleteByKeyWithTx), varargs...)
 }
 
@@ -119,9 +119,9 @@ func (mr *MockShadowNamesRepositoryMockRecorder) DeleteMulti(ctx, subjects any, 
 }
 
 // DeleteMultiByKeys mocks base method.
-func (m *MockShadowNamesRepository) DeleteMultiByKeys(ctx context.Context, keys []string, opts ...edge.DeleteOption) error {
+func (m *MockShadowNamesRepository) DeleteMultiByKeys(ctx context.Context, ids []string, opts ...edge.DeleteOption) error {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, keys}
+	varargs := []any{ctx, ids}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -131,16 +131,16 @@ func (m *MockShadowNamesRepository) DeleteMultiByKeys(ctx context.Context, keys 
 }
 
 // DeleteMultiByKeys indicates an expected call of DeleteMultiByKeys.
-func (mr *MockShadowNamesRepositoryMockRecorder) DeleteMultiByKeys(ctx, keys any, opts ...any) *gomock.Call {
+func (mr *MockShadowNamesRepositoryMockRecorder) DeleteMultiByKeys(ctx, ids any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, keys}, opts...)
+	varargs := append([]any{ctx, ids}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteMultiByKeys", reflect.TypeOf((*MockShadowNamesRepository)(nil).DeleteMultiByKeys), varargs...)
 }
 
 // DeleteMultiByKeysWithTx mocks base method.
-func (m *MockShadowNamesRepository) DeleteMultiByKeysWithTx(ctx context.Context, tx *firestore.Transaction, keys []string, opts ...edge.DeleteOption) error {
+func (m *MockShadowNamesRepository) DeleteMultiByKeysWithTx(ctx context.Context, tx *firestore.Transaction, ids []string, opts ...edge.DeleteOption) error {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, tx, keys}
+	varargs := []any{ctx, tx, ids}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -150,9 +150,9 @@ func (m *MockShadowNamesRepository) DeleteMultiByKeysWithTx(ctx context.Context,
 }
 
 // DeleteMultiByKeysWithTx indicates an expected call of DeleteMultiByKeysWithTx.
-func (mr *MockShadowNamesRepositoryMockRecorder) DeleteMultiByKeysWithTx(ctx, tx, keys any, opts ...any) *gomock.Call {
+func (mr *MockShadowNamesRepositoryMockRecorder) DeleteMultiByKeysWithTx(ctx, tx, ids any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, tx, keys}, opts...)
+	varargs := append([]any{ctx, tx, ids}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteMultiByKeysWithTx", reflect.TypeOf((*MockShadowNamesRepository)(nil).DeleteMultiByKeysWithTx), varargs...)
 }
 
@@ -195,9 +195,9 @@ func (mr *MockShadowNamesRepositoryMockRecorder) DeleteWithTx(ctx, tx, subject a
 }
 
 // Get mocks base method.
-func (m *MockShadowNamesRepository) Get(ctx context.Context, key string, opts ...edge.GetOption) (*edge.ShadowNames, error) {
+func (m *MockShadowNamesRepository) Get(ctx context.Context, id string, opts ...edge.GetOption) (*edge.ShadowNames, error) {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, key}
+	varargs := []any{ctx, id}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -208,9 +208,9 @@ func (m *MockShadowNamesRepository) Get(ctx context.Context, key string, opts ..
 }
 
 // Get indicates an expected call of Get.
-func (mr *MockShadowNamesRepositoryMockRecorder) Get(ctx, key any, opts ...any) *gomock.Call {
+func (mr *MockShadowNamesRepositoryMockRecorder) Get(ctx, id any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, key}, opts...)
+	varargs := append([]any{ctx, id}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Get", reflect.TypeOf((*MockShadowNamesRepository)(nil).Get), varargs...)
 }
 
@@ -243,23 +243,23 @@ func (mr *MockShadowNamesRepositoryMockRecorder) GetCollectionName() *gomock.Cal
 }
 
 // GetDocRef mocks base method.
-func (m *MockShadowNamesRepository) GetDocRef(key string) *firestore.DocumentRef {
+func (m *MockShadowNamesRepository) GetDocRef(id string) *firestore.DocumentRef {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetDocRef", key)
+	ret := m.ctrl.Call(m, "GetDocRef", id)
 	ret0, _ := ret[0].(*firestore.DocumentRef)
 	return ret0
 }
 
 // GetDocRef indicates an expected call of GetDocRef.
-func (mr *MockShadowNamesRepositoryMockRecorder) GetDocRef(key any) *gomock.Call {
+func (mr *MockShadowNamesRepositoryMockRecorder) GetDocRef(id any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetDocRef", reflect.TypeOf((*MockShadowNamesRepository)(nil).GetDocRef), key)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetDocRef", reflect.TypeOf((*MockShadowNamesRepository)(nil).GetDocRef), id)
 }
 
 // GetMulti mocks base method.
-func (m *MockShadowNamesRepository) GetMulti(ctx context.Context, keys []string, opts ...edge.GetOption) ([]*edge.ShadowNames, error) {
+func (m *MockShadowNamesRepository) GetMulti(ctx context.Context, ids []string, opts ...edge.GetOption) ([]*edge.ShadowNames, error) {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, keys}
+	varargs := []any{ctx, ids}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -270,16 +270,16 @@ func (m *MockShadowNamesRepository) GetMulti(ctx context.Context, keys []string,
 }
 
 // GetMulti indicates an expected call of GetMulti.
-func (mr *MockShadowNamesRepositoryMockRecorder) GetMulti(ctx, keys any, opts ...any) *gomock.Call {
+func (mr *MockShadowNamesRepositoryMockRecorder) GetMulti(ctx, ids any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, keys}, opts...)
+	varargs := append([]any{ctx, ids}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMulti", reflect.TypeOf((*MockShadowNamesRepository)(nil).GetMulti), varargs...)
 }
 
 // GetMultiWithTx mocks base method.
-func (m *MockShadowNamesRepository) GetMultiWithTx(tx *firestore.Transaction, keys []string, opts ...edge.GetOption) ([]*edge.ShadowNames, error) {
+func (m *MockShadowNamesRepository) GetMultiWithTx(tx *firestore.Transaction, ids []string, opts ...edge.GetOption) ([]*edge.ShadowNames, error) {
 	m.ctrl.T.Helper()
-	varargs := []any{tx, keys}
+	varargs := []any{tx, ids}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -290,9 +290,9 @@ func (m *MockShadowNamesRepository) GetMultiWithTx(tx *firestore.Transaction, ke
 }
 
 // GetMultiWithTx indicates an expected call of GetMultiWithTx.
-func (mr *MockShadowNamesRepositoryMockRecorder) GetMultiWithTx(tx, keys any, opts ...any) *gomock.Call {
+func (mr *MockShadowNamesRepositoryMockRecorder) GetMultiWithTx(tx, ids any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{tx, keys}, opts...)
+	varargs := append([]any{tx, ids}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetMultiWithTx", reflect.TypeOf((*MockShadowNamesRepository)(nil).GetMultiWithTx), varargs...)
 }
 
@@ -337,9 +337,9 @@ func (mr *MockShadowNamesRepositoryMockRecorder) GetWithDocWithTx(tx, doc any, o
 }
 
 // GetWithTx mocks base method.
-func (m *MockShadowNamesRepository) GetWithTx(tx *firestore.Transaction, key string, opts ...edge.GetOption) (*edge.ShadowNames, error) {
+func (m *MockShadowNamesRepository) GetWithTx(tx *firestore.Transaction, id string, opts ...edge.GetOption) (*edge.ShadowNames, error) {
 	m.ctrl.T.Helper()
-	varargs := []any{tx, key}
+	varargs := []any{tx, id}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -350,9 +350,9 @@ func (m *MockShadowNamesRepository) GetWithTx(tx *firestore.Transaction, key str
 }
 
 // GetWithTx indicates an expected call of GetWithTx.
-func (mr *MockShadowNamesRepositoryMockRecorder) GetWithTx(tx, key any, opts ...any) *gomock.Call {
+func (mr *MockShadowNamesRepositoryMockRecorder) GetWithTx(tx, id any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{tx, key}, opts...)
+	varargs := append([]any{tx, id}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetWithTx", reflect.TypeOf((*MockShadowNamesRepository)(nil).GetWithTx), varargs...)
 }
 
@@ -631,9 +631,9 @@ func (mr *MockShadowNamesRepositoryMiddlewareMockRecorder) BeforeDelete(ctx, sub
 }
 
 // BeforeDeleteByKey mocks base method.
-func (m *MockShadowNamesRepositoryMiddleware) BeforeDeleteByKey(ctx context.Context, keys []string, opts ...edge.DeleteOption) (bool, error) {
+func (m *MockShadowNamesRepositoryMiddleware) BeforeDeleteByKey(ctx context.Context, ids []string, opts ...edge.DeleteOption) (bool, error) {
 	m.ctrl.T.Helper()
-	varargs := []any{ctx, keys}
+	varargs := []any{ctx, ids}
 	for _, a := range opts {
 		varargs = append(varargs, a)
 	}
@@ -644,9 +644,9 @@ func (m *MockShadowNamesRepositoryMiddleware) BeforeDeleteByKey(ctx context.Cont
 }
 
 // BeforeDeleteByKey indicates an expected call of BeforeDeleteByKey.
-func (mr *MockShadowNamesRepositoryMiddlewareMockRecorder) BeforeDeleteByKey(ctx, keys any, opts ...any) *gomock.Call {
+func (mr *MockShadowNamesRepositoryMiddlewareMockRecorder) BeforeDeleteByKey(ctx, ids any, opts ...any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	varargs := append([]any{ctx, keys}, opts...)
+	varargs := append([]any{ctx, ids}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BeforeDeleteByKey", reflect.TypeOf((*MockShadowNamesRepositoryMiddleware)(nil).BeforeDeleteByKey), varargs...)
 }
 

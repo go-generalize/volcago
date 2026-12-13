@@ -215,63 +215,63 @@ func (mr *MockAccountRepositoryMockRecorder) Get(ctx, id any, opts ...any) *gomo
 }
 
 // GetByEmail mocks base method.
-func (m *MockAccountRepository) GetByEmail(ctx context.Context, email string) (*model.Account, error) {
+func (m *MockAccountRepository) GetByEmail(ctx context.Context, value string) (*model.Account, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetByEmail", ctx, email)
+	ret := m.ctrl.Call(m, "GetByEmail", ctx, value)
 	ret0, _ := ret[0].(*model.Account)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // GetByEmail indicates an expected call of GetByEmail.
-func (mr *MockAccountRepositoryMockRecorder) GetByEmail(ctx, email any) *gomock.Call {
+func (mr *MockAccountRepositoryMockRecorder) GetByEmail(ctx, value any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByEmail", reflect.TypeOf((*MockAccountRepository)(nil).GetByEmail), ctx, email)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByEmail", reflect.TypeOf((*MockAccountRepository)(nil).GetByEmail), ctx, value)
 }
 
 // GetByEmailWithTx mocks base method.
-func (m *MockAccountRepository) GetByEmailWithTx(tx *firestore.Transaction, email string) (*model.Account, error) {
+func (m *MockAccountRepository) GetByEmailWithTx(tx *firestore.Transaction, value string) (*model.Account, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetByEmailWithTx", tx, email)
+	ret := m.ctrl.Call(m, "GetByEmailWithTx", tx, value)
 	ret0, _ := ret[0].(*model.Account)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // GetByEmailWithTx indicates an expected call of GetByEmailWithTx.
-func (mr *MockAccountRepositoryMockRecorder) GetByEmailWithTx(tx, email any) *gomock.Call {
+func (mr *MockAccountRepositoryMockRecorder) GetByEmailWithTx(tx, value any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByEmailWithTx", reflect.TypeOf((*MockAccountRepository)(nil).GetByEmailWithTx), tx, email)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByEmailWithTx", reflect.TypeOf((*MockAccountRepository)(nil).GetByEmailWithTx), tx, value)
 }
 
 // GetByHandle mocks base method.
-func (m *MockAccountRepository) GetByHandle(ctx context.Context, handle string) (*model.Account, error) {
+func (m *MockAccountRepository) GetByHandle(ctx context.Context, value string) (*model.Account, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetByHandle", ctx, handle)
+	ret := m.ctrl.Call(m, "GetByHandle", ctx, value)
 	ret0, _ := ret[0].(*model.Account)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // GetByHandle indicates an expected call of GetByHandle.
-func (mr *MockAccountRepositoryMockRecorder) GetByHandle(ctx, handle any) *gomock.Call {
+func (mr *MockAccountRepositoryMockRecorder) GetByHandle(ctx, value any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByHandle", reflect.TypeOf((*MockAccountRepository)(nil).GetByHandle), ctx, handle)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByHandle", reflect.TypeOf((*MockAccountRepository)(nil).GetByHandle), ctx, value)
 }
 
 // GetByHandleWithTx mocks base method.
-func (m *MockAccountRepository) GetByHandleWithTx(tx *firestore.Transaction, handle string) (*model.Account, error) {
+func (m *MockAccountRepository) GetByHandleWithTx(tx *firestore.Transaction, value string) (*model.Account, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetByHandleWithTx", tx, handle)
+	ret := m.ctrl.Call(m, "GetByHandleWithTx", tx, value)
 	ret0, _ := ret[0].(*model.Account)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // GetByHandleWithTx indicates an expected call of GetByHandleWithTx.
-func (mr *MockAccountRepositoryMockRecorder) GetByHandleWithTx(tx, handle any) *gomock.Call {
+func (mr *MockAccountRepositoryMockRecorder) GetByHandleWithTx(tx, value any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByHandleWithTx", reflect.TypeOf((*MockAccountRepository)(nil).GetByHandleWithTx), tx, handle)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByHandleWithTx", reflect.TypeOf((*MockAccountRepository)(nil).GetByHandleWithTx), tx, value)
 }
 
 // GetCollection mocks base method.
