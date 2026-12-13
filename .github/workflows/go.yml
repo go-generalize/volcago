@@ -293,6 +293,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       parts: ${{ steps.parts.outputs.parts }}
+      plan: ${{ steps.parts.outputs.plan }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -311,7 +312,13 @@ jobs:
             echo "scripts/api_compat.sh printed no parts" >&2
             exit 1
           fi
-          echo "parts=$parts" >>"$GITHUB_OUTPUT"
+          # The version, the parts and the commit of each release tag, which every job requires: a tag
+          # pushed meanwhile would otherwise go uncompared.
+          plan="$(scripts/api_compat_plan.sh)"
+          {
+            echo "parts=$parts"
+            echo "plan=$plan"
+          } >>"$GITHUB_OUTPUT"
 
   api-compat-check:
     # scripts/api_compat.sh, one part per job. On a pull request with stable Go only, for Linux amd64:
@@ -338,6 +345,17 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version: ${{ matrix.go }}
+
+      - name: Require the plan of the parts
+        env:
+          PLAN: ${{ needs.api-compat-parts.outputs.plan }}
+        run: |
+          got="$(scripts/api_compat_plan.sh)"
+          if [ "$got" != "$PLAN" ]; then
+            echo "The releases changed since the parts were listed; run the workflow again" >&2
+            diff <(tr ' ' '\n' <<<"$PLAN") <(tr ' ' '\n' <<<"$got") >&2 || true
+            exit 1
+          fi
 
       - name: Check the generated API and the root module against the releases
         env:

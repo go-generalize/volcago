@@ -55,6 +55,7 @@ jobs:
       artifact: ${{ steps.upload.outputs.artifact-id }}
       tags: ${{ steps.version.outputs.tags }}
       matrix: ${{ steps.targets.outputs.matrix }}
+      plan: ${{ steps.targets.outputs.plan }}
       files: ${{ steps.targets.outputs.files }}
     steps:
       - uses: actions/checkout@v7
@@ -164,7 +165,11 @@ jobs:
             split(" ") | {goos: .[0], goarch: .[1], archive: .[2], os: .[3],
               root: (if .[0] == "linux" and .[1] == "amd64" then "1" else "0" end)} |
             . + {part: $parts[]}] | {include: .}')"
-          echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
+          {
+            echo "matrix=$matrix"
+            # What every part requires, so that none compares other releases than the build found.
+            echo "plan=$(scripts/api_compat_plan.sh)"
+          } >>"$GITHUB_OUTPUT"
 
       - id: upload
         uses: actions/upload-artifact@v7
@@ -277,6 +282,18 @@ jobs:
             ;;
           *) tar -xzf "$ARCHIVE" -C "$CLI_DIR" ;;
           esac
+
+      - name: Require the plan of the parts
+        env:
+          API_COMPAT_VERSION: ${{ inputs.version }}
+          PLAN: ${{ needs.build.outputs.plan }}
+        run: |
+          got="$(scripts/api_compat_plan.sh)"
+          if [ "$got" != "$PLAN" ]; then
+            echo "The releases changed since the build; run the workflow again" >&2
+            diff <(tr ' ' '\n' <<<"$PLAN") <(tr ' ' '\n' <<<"$got") >&2 || true
+            exit 1
+          fi
 
       - name: Install mockgen
         # Before GOARCH is set: go install cannot put a binary for another architecture into GOBIN.
