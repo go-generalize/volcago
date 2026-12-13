@@ -2276,6 +2276,93 @@ func TestCustomUniqueCollection(t *testing.T) {
 	deleted = false
 }
 
+// insertFirstCustomUnique is a middleware of CustomUnique that runs insert when it gets the first subject, with the
+// context of the call, which carries the unique records written in its transaction.
+type insertFirstCustomUnique struct {
+	insert func(ctx context.Context) error
+	done   bool
+}
+
+func (m *insertFirstCustomUnique) BeforeInsert(ctx context.Context, _ *model.CustomUnique) (bool, error) {
+	if m.done {
+		return true, nil
+	}
+	m.done = true
+	return true, m.insert(ctx)
+}
+
+func (m *insertFirstCustomUnique) BeforeUpdate(context.Context, *model.CustomUnique, *model.CustomUnique) (bool, error) {
+	return true, nil
+}
+
+func (m *insertFirstCustomUnique) BeforeDelete(context.Context, *model.CustomUnique, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+func (m *insertFirstCustomUnique) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
+	return true, nil
+}
+
+// TestInsertMultiWithTxCustomUniqueCollections checks that the unique records written in a transaction are told
+// apart by collection: two models with the same collection and unique value give their records the same ID, and keep
+// them in different collections.
+func TestInsertMultiWithTxCustomUniqueCollections(t *testing.T) {
+	client := initFirestoreClient(t)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	suffix := fmt.Sprint(time.Now().UnixNano())
+
+	t.Run("other unique collection", func(t *testing.T) {
+		email := "custom unique twin " + suffix
+		twinRepo := model.NewCustomUniqueTwinRepository(client)
+		var twinIDs []string
+		m := &insertFirstCustomUnique{}
+		repo := model.NewCustomUniqueRepository(client, m)
+		var ids []string
+		err := client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+			m.done = false
+			m.insert = func(cx context.Context) error {
+				var err error
+				twinIDs, err = twinRepo.InsertMultiWithTx(cx, tx, []*model.CustomUniqueTwin{{Email: email}})
+				return err
+			}
+			var err error
+			ids, err = repo.InsertMultiWithTx(ctx, tx, []*model.CustomUnique{{Email: email}})
+			return err
+		})
+		if err != nil {
+			t.Fatalf("want both inserted, got %+v", err)
+		}
+		if err := repo.DeleteMultiByIDs(ctx, ids); err != nil {
+			t.Fatalf("%+v", err)
+		}
+		if err := twinRepo.DeleteMultiByIDs(ctx, twinIDs); err != nil {
+			t.Fatalf("%+v", err)
+		}
+	})
+
+	t.Run("same unique collection", func(t *testing.T) {
+		email := "custom unique same " + suffix
+		other := model.NewCustomUniqueRepository(client)
+		m := &insertFirstCustomUnique{}
+		repo := model.NewCustomUniqueRepository(client, m)
+		err := client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+			m.done = false
+			m.insert = func(cx context.Context) error {
+				_, err := other.InsertMultiWithTx(cx, tx, []*model.CustomUnique{{Email: email}})
+				return err
+			}
+			_, err := repo.InsertMultiWithTx(ctx, tx, []*model.CustomUnique{{Email: email}})
+			return err
+		})
+		if !xerrors.Is(err, model.ErrUniqueConstraint) {
+			t.Fatalf("want ErrUniqueConstraint, got %+v", err)
+		}
+	})
+}
+
 // afterAccount is a middleware of Account that records the calls of its after middleware, with the state of the
 // account in the database that the call sees.
 type afterAccount struct {
