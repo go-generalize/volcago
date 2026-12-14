@@ -151,6 +151,24 @@ func TestSearchByParamCursorDirection(t *testing.T) {
 		})
 	}
 
+	for _, tt := range []struct {
+		name              string
+		before, exclusive bool
+		count             *model.QueryChainer
+	}{
+		{name: "ValueCursorBefore", before: true, count: model.NewQueryChainer().Asc().StartAt(1)},
+		{name: "ValueCursorExclusive", exclusive: true, count: model.NewQueryChainer().Asc().EndBefore(5)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			param := newParam(ids[3], tt.before, tt.exclusive, 2)
+			param.Count = tt.count
+			_, _, err := taskRepo.SearchByParam(ctx, param)
+			if err == nil || !strings.Contains(err.Error(), "cannot be used with the cursors of a QueryChainer") {
+				t.Fatalf("err = %v, want the error for the cursor of a QueryChainer", err)
+			}
+		})
+	}
+
 	t.Run("ExclusiveWithoutOrderBy", func(t *testing.T) {
 		// Without an OrderBy the pages follow the document IDs, which the IDs given by Firestore do not
 		// sort in the order of Count.
