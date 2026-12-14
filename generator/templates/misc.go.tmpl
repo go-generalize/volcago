@@ -44,15 +44,6 @@ type PagingResult struct {
 	Length        int
 }
 
-// isRangeOp is whether op is an inequality, by whose field Firestore orders a query that does not order by it.
-func isRangeOp(op OpType) bool {
-	switch op {
-	case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
-		return true
-	}
-	return false
-}
-
 func isReservedType(value reflect.Value) bool {
 	switch value.Interface().(type) {
 	case time.Time, *time.Time,
