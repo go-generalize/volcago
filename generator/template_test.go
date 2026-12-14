@@ -192,6 +192,55 @@ func TestAggregationDiamondEmbedding(t *testing.T) {
 	}
 }
 
+// TestAggregationLiteralDottedName checks that a field stored at a name with a dot does not make the
+// nested path of the same name look stored, also when go-easyparser does not see the field.
+func TestAggregationLiteralDottedName(t *testing.T) {
+	const src = "package model\n\n" +
+		"type literal struct {\n\tTenant int `firestore:\"scope.tenant\"`\n}\n\n" +
+		"type Scope struct {\n\tTenant int `firestore:\"tenant\"`\n}\n\n" +
+		"type Other struct {\n\tName string\n}\n\n" +
+		"type Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n\tPrice int `firestore:\"price\"`\n" +
+		"\tScope Scope `firestore:\"scope\"`\n\tOther Other `firestore:\"scope\"`\n\tliteral\n}\n"
+	gen, err := NewGenerator(writeModule(t, src))
+	if err != nil {
+		t.Fatalf("NewGenerator failed: %+v", err)
+	}
+	opt := NewDefaultGenerateOption()
+	opt.Aggregation = true
+	files, err := gen.Render("Model", opt)
+	if err != nil {
+		t.Fatalf("Render failed: %+v", err)
+	}
+	got := string(contentOf(t, files, "model_gen.go"))
+	if strings.Contains(got, `case "scope.tenant":`) {
+		t.Error("SumByParam takes scope.tenant, which the SDK does not store as a nested field")
+	}
+}
+
+// TestAggregationUnstoredIndexes checks that the aggregations of a model whose index map shares its
+// name with another field, which the SDK then does not store, return an error.
+func TestAggregationUnstoredIndexes(t *testing.T) {
+	const src = "package model\n\n" +
+		"type Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n\tName string `indexer:\"p\"`\n" +
+		"\tIndexes map[string]bool\n\tOther string `firestore:\"Indexes\"`\n}\n"
+	const refused = "the SDK does not store Indexes at Indexes"
+	for _, aggregation := range []bool{false, true} {
+		gen, err := NewGenerator(writeModule(t, src))
+		if err != nil {
+			t.Fatalf("NewGenerator failed: %+v", err)
+		}
+		opt := NewDefaultGenerateOption()
+		opt.Aggregation = aggregation
+		files, err := gen.Render("Model", opt)
+		if err != nil {
+			t.Fatalf("Render failed: %+v", err)
+		}
+		if got := strings.Contains(string(contentOf(t, files, "model_gen.go")), refused); got != aggregation {
+			t.Errorf("with -aggregation %v: refused = %v, want %v", aggregation, got, aggregation)
+		}
+	}
+}
+
 // TestFirestorePathsOfValues checks that the paths end at a struct that the Firestore SDK stores as one
 // value, such as a protobuf timestamp, and go on through another struct.
 func TestFirestorePathsOfValues(t *testing.T) {

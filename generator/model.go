@@ -655,8 +655,8 @@ func taggedEmbedding(s *gotypes.Struct, seen map[*gotypes.Struct]bool) string {
 // firestorePaths adds to paths the Firestore paths of the fields of s, and of the structs in it, under
 // prefix, as the Firestore SDK stores them: without the fields tagged "-" and what is under them, with
 // the fields of an embedded struct without a name in its tag among those of s. A name that two fields
-// share is left out with what is under it, as the generator does not follow the rules of the SDK for it.
-// onPath holds the structs around s, so that a struct that holds itself ends the walk.
+// share is left out with what is under it, as the generator does not follow the rules of the SDK for it,
+// and so is a name with a dot. onPath holds the structs around s, so that a struct that holds itself ends the walk.
 func firestorePaths(s *gotypes.Struct, prefix string, paths map[string]bool, onPath map[*gotypes.Struct]bool) {
 	if onPath[s] {
 		return
@@ -696,7 +696,9 @@ func firestorePaths(s *gotypes.Struct, prefix string, paths map[string]bool, onP
 	collect(s, map[*gotypes.Struct]bool{})
 
 	for name, fs := range fields {
-		if len(fs) != 1 {
+		// The SDK stores a name with a dot as it is, but a search reads the dot as a separator: the
+		// name would give the path of a nested field that may not be stored.
+		if len(fs) != 1 || strings.Contains(name, ".") {
 			continue
 		}
 		path := strings.Join(sliceutil.RemoveEmpty([]string{prefix, name}), ".")

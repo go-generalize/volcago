@@ -184,6 +184,12 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 	}
 {{- end }}
 {{ if .EnableIndexes }}
+{{- 	if $.UnstoredField .FieldInfoForIndexes }}
+	if strict {
+		// The filters, even without one, are read from the index map, which the SDK does not store.
+		return query, 0, false, false, "", xerrors.New("invalid filter: the SDK does not store {{ .FieldInfoForIndexes.Field }} at {{ .FieldInfoForIndexes.FsTag }}")
+	}
+{{- 	end }}
 	build, err := filters.Build()
 	if err != nil {
 		return query, 0, false, false, "", xerrors.Errorf("failed to filter build: %w", err)
