@@ -280,6 +280,13 @@ func TestAggregationByParam(t *testing.T) {
 			t.Errorf("CountByParam() = %d, %v, want the error of the index filter", got, err)
 		}
 
+		// A nil query of a QueryChainer.
+		param = inGroup(group)
+		param.Count = &model.QueryChainer{QueryGroup: []*model.Query{nil}}
+		if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "a nil query") {
+			t.Errorf("CountByParam() = %d, %v, want the error of the nil query", got, err)
+		}
+
 		// The repository writes no equality index of Code, so a filter by equality would find nothing.
 		for name, qc := range map[string]*model.QueryChainer{
 			"add":    model.NewQueryChainer().Filters("ABC"),
