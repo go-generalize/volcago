@@ -40,7 +40,7 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 		if err := param.{{ $fi.Field }}.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %w", err)
 		}
-{{- 		if AmbiguousPath $fi $IsMap }}
+{{- 		if or (AmbiguousPath $fi $IsMap) ($.UnstoredField $fi) }}
 		if strict {
 			return query, 0, false, false, "", xerrors.New("invalid filter of {{ $fi.Field }}: the search would read another path than the one of the field")
 		}
@@ -74,6 +74,12 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 			}
 		}
 {{- 		else if $fi.IsDocumentID }}
+{{- 			if $.IsSubCollection }}
+		// A repository of a collection group has no references to filter its documents by.
+		if strict && repo.collectionGroup != nil && len(param.{{ $fi.Field }}.QueryGroup) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of {{ $fi.Field }}: a collection group has no document references to filter by")
+		}
+{{- 			end }}
 		for _, chain := range param.{{ $fi.Field }}.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {

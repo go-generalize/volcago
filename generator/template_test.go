@@ -177,3 +177,37 @@ func TestFirestorePathsOfValues(t *testing.T) {
 		t.Errorf("firestorePaths() = %v, want %v", paths, want)
 	}
 }
+
+// TestAggregationRefusedFilters checks that the aggregations refuse a filter on a field that the SDK
+// stores elsewhere, and a filter by document ID in a collection group.
+func TestAggregationRefusedFilters(t *testing.T) {
+	const src = "package model\n\n" +
+		"type Inner struct {\n\tTenant string `firestore:\"scope\"`\n}\n\n" +
+		"type Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n\tRegion string `firestore:\"scope\"`\n" +
+		"\tName string `firestore:\"name\"`\n\tInner\n}\n"
+	gen, err := NewGenerator(writeModule(t, src))
+	if err != nil {
+		t.Fatalf("NewGenerator failed: %+v", err)
+	}
+	opt := NewDefaultGenerateOption()
+	opt.Aggregation = true
+	opt.Subcollection = true
+	files, err := gen.Render("Model", opt)
+	if err != nil {
+		t.Fatalf("Render failed: %+v", err)
+	}
+	got := string(contentOf(t, files, "model_gen.go"))
+
+	const refused = ": the search would read another path than the one of the field"
+	for _, field := range []string{"Region", "Tenant"} {
+		if !strings.Contains(got, "invalid filter of "+field+refused) {
+			t.Errorf("a filter on %s, at a name that another field has, is not refused", field)
+		}
+	}
+	if strings.Contains(got, "invalid filter of Name"+refused) {
+		t.Error("a filter on Name is refused")
+	}
+	if !strings.Contains(got, "a collection group has no document references to filter by") {
+		t.Error("a filter by document ID in a collection group is not refused")
+	}
+}

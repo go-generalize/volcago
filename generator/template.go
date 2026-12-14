@@ -131,6 +131,22 @@ func (p templateParameter) NumericFields() []*FieldInfo {
 	return res
 }
 
+// UnstoredField is whether the Firestore SDK does not store fi at its Firestore name: under a struct
+// field tagged "-", or at a name that another field has. It is known only with -aggregation.
+func (p templateParameter) UnstoredField(fi *FieldInfo) bool {
+	if p.storedPaths == nil || fi.IsDocumentID {
+		return false
+	}
+	shared := 0
+	for _, other := range p.FieldInfos {
+		if other.FsTag == fi.FsTag {
+			shared++
+		}
+	}
+
+	return shared > 1 || !p.storedPaths[fi.FsTag]
+}
+
 // aggregationPath is a field that SumByParam and AvgByParam take: Name is its Firestore name, which
 // they take, and Segments its path, which they query, as the SDK does not parse every name as a path.
 type aggregationPath struct {
