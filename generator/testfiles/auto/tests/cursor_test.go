@@ -190,6 +190,25 @@ func TestSearchByParamCursorDirection(t *testing.T) {
 		})
 	}
 
+	// Without the options, CursorKey replaces the start of a QueryChainer, which has one value for two
+	// orders here, as before.
+	t.Run("CursorKeyReplacesValueCursor", func(t *testing.T) {
+		param := newParam(ids[1], false, false, 2)
+		param.Done = model.NewQueryChainer().Asc()
+		param.Count = model.NewQueryChainer().Asc().StartAt(0)
+		tasks, paging, err := taskRepo.SearchByParam(ctx, param)
+		if err != nil {
+			t.Fatalf("%+v", err)
+		}
+		got := make([]int, 0, len(tasks))
+		for _, tk := range tasks {
+			got = append(got, tk.Count)
+		}
+		if !reflect.DeepEqual(got, []int{1, 2}) || paging.NextCursorKey != ids[3] {
+			t.Fatalf("got %v and next %q, want [1 2] and %q", got, paging.NextCursorKey, ids[3])
+		}
+	})
+
 	t.Run("ExclusiveWithoutOrderBy", func(t *testing.T) {
 		// Without an OrderBy the pages follow the document IDs, which the IDs given by Firestore do not
 		// sort in the order of Count.
