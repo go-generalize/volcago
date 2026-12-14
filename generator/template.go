@@ -130,3 +130,22 @@ func (p templateParameter) NumericFields() []*FieldInfo {
 
 	return res
 }
+
+// aggregationPath is a field that SumByParam and AvgByParam take: Name is its Firestore name, which
+// they take, and Segments its path, which they query, as the SDK does not parse every name as a path.
+type aggregationPath struct {
+	Name     string
+	Segments []string
+}
+
+// AggregationPaths are the NumericFields with their paths. A Firestore name of them has no dot but
+// between the names of nested fields.
+func (p templateParameter) AggregationPaths() []aggregationPath {
+	fields := p.NumericFields()
+	res := make([]aggregationPath, 0, len(fields))
+	for _, fi := range fields {
+		res = append(res, aggregationPath{Name: fi.FsTag, Segments: strings.Split(fi.FsTag, ".")})
+	}
+
+	return res
+}

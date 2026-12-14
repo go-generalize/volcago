@@ -92,16 +92,21 @@ func (repo *{{ .RepositoryStructName }}) avgByParam(ctx context.Context, tx *fir
 // aggregateByParam runs one aggregation, count, sum or avg, of the documents that param finds, in tx
 // unless it is nil. field is the field of sum and avg.
 func (repo *{{ .RepositoryStructName }}) aggregateByParam(ctx context.Context, tx *firestore.Transaction, param *{{ .StructName }}SearchParam, kind, field string) (*firestorepb.Value, error) {
+	var path firestore.FieldPath
 {{- if .NumericFields }}
 	if kind != "count" {
 		// A field without numbers would give zero, or nil, rather than an error.
 		switch field {
-		case {{ range $i, $fi := .NumericFields }}{{ if $i }}, {{ end }}"{{ $fi.FsTag }}"{{ end }}:
+{{- range .AggregationPaths }}
+		case {{ printf "%q" .Name }}:
+			path = firestore.FieldPath{ {{- range $i, $s := .Segments }}{{ if $i }}, {{ end }}{{ printf "%q" $s }}{{ end -}} }
+{{- end }}
 		default:
 			return nil, xerrors.Errorf("%q is not a number field of {{ .StructName }}", field)
 		}
 	}
-{{ end }}
+{{- end }}
+
 	query, _, _, _, _, err := repo.buildSearchQuery(param, true)
 	if err != nil {
 		return nil, err
@@ -111,9 +116,9 @@ func (repo *{{ .RepositoryStructName }}) aggregateByParam(ctx context.Context, t
 	aq := query.NewAggregationQuery()
 	switch kind {
 	case "sum":
-		aq = aq.WithSum(field, alias)
+		aq = aq.WithSumPath(path, alias)
 	case "avg":
-		aq = aq.WithAvg(field, alias)
+		aq = aq.WithAvgPath(path, alias)
 	default:
 		aq = aq.WithCount(alias)
 	}

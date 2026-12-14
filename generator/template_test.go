@@ -141,9 +141,14 @@ func TestAggregationStoredPaths(t *testing.T) {
 		t.Fatalf("Render failed: %+v", err)
 	}
 
-	const want = "\t\tcase \"price\", \"kept.fee\":\n"
-	if got := string(contentOf(t, files, "model_gen.go")); !strings.Contains(got, want) {
-		t.Errorf("the number fields of SumByParam are not %q:\n%s", want, got)
+	var cases []string
+	for _, line := range strings.Split(string(contentOf(t, files, "model_gen.go")), "\n") {
+		if strings.HasPrefix(line, "\t\tcase \"") {
+			cases = append(cases, strings.TrimSpace(line))
+		}
+	}
+	if want := []string{`case "price":`, `case "kept.fee":`}; !reflect.DeepEqual(cases, want) {
+		t.Errorf("the number fields of SumByParam are %q, want %q", cases, want)
 	}
 }
 
