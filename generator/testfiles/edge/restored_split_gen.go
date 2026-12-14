@@ -1236,9 +1236,10 @@ func (repo *restoredSplitRepository) runQueryToLast(v interface{}, query firesto
 // does not order by. Firestore orders the query by it after the explicit orders, but after the document
 // ID once a cursor gives that order, so that the pages of CursorBefore and CursorExclusive could skip or
 // repeat documents. With strict, a filter that a QueryChainer, the type of a map field or an indexer
-// leaves out is an error, as are an empty map filter, a cursor with a nil snapshot and a cursor that
-// the query rejects, whose error a later cursor would clear. The search, unlike an aggregation, has
-// always ignored them, and its CursorKey replaces the cursors of the QueryChainers.
+// leaves out is an error, as are an empty map filter, a cursor that the query would lose or replace,
+// one with a nil snapshot or that of a missing document, and one that the query rejects, whose error a
+// later cursor would clear. The search, unlike an aggregation, has always ignored them, and its
+// CursorKey replaces the cursors of the QueryChainers.
 func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearchParam, strict bool) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
@@ -1369,11 +1370,25 @@ func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearch
 			return query, 0, false, false, "", xerrors.Errorf("invalid query: %w", err)
 		}
 	}
+	lower, upper := 0, 0
 	for _, qc := range cursors {
-		// The SDK takes a nil snapshot as a cursor without a bound.
-		for _, v := range qc.cursor.values {
-			if ds, ok := v.(*firestore.DocumentSnapshot); ok && ds == nil && strict {
-				return query, 0, false, false, "", xerrors.New("invalid query: a cursor has a nil DocumentSnapshot")
+		if strict {
+			// A later cursor of the same side replaces the bound of an earlier one.
+			if qc.cursor.isStartAt || qc.cursor.isStartAfter {
+				lower++
+			}
+			if qc.cursor.isEndAt || qc.cursor.isEndBefore {
+				upper++
+			}
+			if lower > 1 || upper > 1 {
+				return query, 0, false, false, "", xerrors.New("invalid query: two QueryChainers set a cursor of the same side")
+			}
+			// The SDK takes a nil snapshot as a cursor without a bound, and panics at that of a missing
+			// document.
+			for _, v := range qc.cursor.values {
+				if ds, ok := v.(*firestore.DocumentSnapshot); ok && (ds == nil || !ds.Exists()) {
+					return query, 0, false, false, "", xerrors.New("invalid query: a cursor has a nil DocumentSnapshot or that of a missing document")
+				}
 			}
 		}
 		query = qc.BuildCursorQuery(query)
