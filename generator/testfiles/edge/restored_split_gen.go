@@ -1235,14 +1235,19 @@ func (repo *restoredSplitRepository) runQueryToLast(v interface{}, query firesto
 // options cannot add the document ID order. unordered is a field with a range filter that the param
 // does not order by. Firestore orders the query by it after the explicit orders, but after the document
 // ID once a cursor gives that order, so that the pages of CursorBefore and CursorExclusive could skip or
-// repeat documents.
-func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearchParam) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
+// repeat documents. With strict, a filter that a QueryChainer or the type of a map field leaves out is
+// an error, which the search, unlike an aggregation, has always ignored.
+func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearchParam, strict bool) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
 	// The cursors of the QueryChainers are set last, after the check of the filters.
 	var cursors []*QueryChainer
 	if param.ID != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.ID.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1267,6 +1272,10 @@ func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearch
 		}
 	}
 	if param.Details.Left != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Details.Left.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Details.Left: %w", err)
+		}
 		for _, chain := range param.Details.Left.QueryGroup {
 			query = query.Where("Details.Left", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1284,6 +1293,10 @@ func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearch
 		}
 	}
 	if param.Details.Right != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Details.Right.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Details.Right: %w", err)
+		}
 		for _, chain := range param.Details.Right.QueryGroup {
 			query = query.Where("Details.Right", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1301,6 +1314,10 @@ func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearch
 		}
 	}
 	if param.Winner != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Winner.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Winner: %w", err)
+		}
 		for _, chain := range param.Winner.QueryGroup {
 			query = query.Where("Winner", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1335,7 +1352,7 @@ func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearch
 
 // BUG(54m): there may be potential bugs
 func (repo *restoredSplitRepository) searchByParam(v interface{}, param *RestoredSplitSearchParam) ([]*RestoredSplit, *PagingResult, error) {
-	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param)
+	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param, false)
 	if err != nil {
 		return nil, nil, err
 	}

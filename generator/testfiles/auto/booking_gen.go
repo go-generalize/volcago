@@ -1220,14 +1220,19 @@ func (repo *bookingRepository) runQueryToLast(v interface{}, query firestore.Que
 // options cannot add the document ID order. unordered is a field with a range filter that the param
 // does not order by. Firestore orders the query by it after the explicit orders, but after the document
 // ID once a cursor gives that order, so that the pages of CursorBefore and CursorExclusive could skip or
-// repeat documents.
-func (repo *bookingRepository) buildSearchQuery(param *BookingSearchParam) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
+// repeat documents. With strict, a filter that a QueryChainer or the type of a map field leaves out is
+// an error, which the search, unlike an aggregation, has always ignored.
+func (repo *bookingRepository) buildSearchQuery(param *BookingSearchParam, strict bool) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
 	// The cursors of the QueryChainers are set last, after the check of the filters.
 	var cursors []*QueryChainer
 	if param.Reservation != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Reservation.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Reservation: %w", err)
+		}
 		for _, chain := range param.Reservation.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1252,6 +1257,10 @@ func (repo *bookingRepository) buildSearchQuery(param *BookingSearchParam) (quer
 		}
 	}
 	if param.Note != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Note.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Note: %w", err)
+		}
 		for _, chain := range param.Note.QueryGroup {
 			query = query.Where("note", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1286,7 +1295,7 @@ func (repo *bookingRepository) buildSearchQuery(param *BookingSearchParam) (quer
 
 // BUG(54m): there may be potential bugs
 func (repo *bookingRepository) searchByParam(v interface{}, param *BookingSearchParam) ([]*Booking, *PagingResult, error) {
-	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param)
+	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param, false)
 	if err != nil {
 		return nil, nil, err
 	}

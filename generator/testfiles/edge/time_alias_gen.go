@@ -1380,14 +1380,19 @@ func (repo *aliasedTimeRepository) runQueryToLast(v interface{}, query firestore
 // options cannot add the document ID order. unordered is a field with a range filter that the param
 // does not order by. Firestore orders the query by it after the explicit orders, but after the document
 // ID once a cursor gives that order, so that the pages of CursorBefore and CursorExclusive could skip or
-// repeat documents.
-func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchParam) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
+// repeat documents. With strict, a filter that a QueryChainer or the type of a map field leaves out is
+// an error, which the search, unlike an aggregation, has always ignored.
+func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchParam, strict bool) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
 	// The cursors of the QueryChainers are set last, after the check of the filters.
 	var cursors []*QueryChainer
 	if param.ID != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.ID.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1412,6 +1417,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		}
 	}
 	if param.Name != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Name.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Name: %w", err)
+		}
 		for _, chain := range param.Name.QueryGroup {
 			query = query.Where("name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1429,6 +1438,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		}
 	}
 	if param.CreatedAt != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.CreatedAt.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedAt: %w", err)
+		}
 		for _, chain := range param.CreatedAt.QueryGroup {
 			query = query.Where("createdAt", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1446,6 +1459,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		}
 	}
 	if param.CreatedBy != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.CreatedBy.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedBy: %w", err)
+		}
 		for _, chain := range param.CreatedBy.QueryGroup {
 			query = query.Where("createdBy", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1463,6 +1480,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		}
 	}
 	if param.UpdatedAt != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.UpdatedAt.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedAt: %w", err)
+		}
 		for _, chain := range param.UpdatedAt.QueryGroup {
 			query = query.Where("updatedAt", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1480,6 +1501,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		}
 	}
 	if param.UpdatedBy != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.UpdatedBy.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedBy: %w", err)
+		}
 		for _, chain := range param.UpdatedBy.QueryGroup {
 			query = query.Where("updatedBy", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1497,6 +1522,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		}
 	}
 	if param.DeletedAt != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.DeletedAt.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedAt: %w", err)
+		}
 		for _, chain := range param.DeletedAt.QueryGroup {
 			query = query.Where("deletedAt", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1514,6 +1543,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		}
 	}
 	if param.DeletedBy != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.DeletedBy.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedBy: %w", err)
+		}
 		for _, chain := range param.DeletedBy.QueryGroup {
 			query = query.Where("deletedBy", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1531,6 +1564,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		}
 	}
 	if param.Version != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Version.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Version: %w", err)
+		}
 		for _, chain := range param.Version.QueryGroup {
 			query = query.Where("version", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1548,6 +1585,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		}
 	}
 	if param.Pointer != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Pointer.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Pointer: %w", err)
+		}
 		for _, chain := range param.Pointer.QueryGroup {
 			query = query.Where("pointer", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1565,6 +1606,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		}
 	}
 	if param.List != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.List.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of List: %w", err)
+		}
 		for _, chain := range param.List.QueryGroup {
 			query = query.Where("list", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1582,6 +1627,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		}
 	}
 	if param.PtrList != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.PtrList.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of PtrList: %w", err)
+		}
 		for _, chain := range param.PtrList.QueryGroup {
 			query = query.Where("ptrList", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1599,9 +1648,16 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		}
 	}
 	if param.Map != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Map.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Map: %w", err)
+		}
 		for _, chain := range param.Map.QueryGroup {
 			items, ok := chain.Value.(map[string]interface{})
 			if !ok {
+				if strict {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Map: %#v is not a map[string]interface{}", chain.Value)
+				}
 				continue
 			}
 			for key, value := range items {
@@ -1614,6 +1670,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		}
 	}
 	if param.Nested.At != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Nested.At.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Nested.At: %w", err)
+		}
 		for _, chain := range param.Nested.At.QueryGroup {
 			query = query.Where("nested.at", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1631,6 +1691,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		}
 	}
 	if param.Nested.Ptr != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Nested.Ptr.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Nested.Ptr: %w", err)
+		}
 		for _, chain := range param.Nested.Ptr.QueryGroup {
 			query = query.Where("nested.ptr", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1668,7 +1732,7 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 
 // BUG(54m): there may be potential bugs
 func (repo *aliasedTimeRepository) searchByParam(v interface{}, param *AliasedTimeSearchParam) ([]*AliasedTime, *PagingResult, error) {
-	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param)
+	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param, false)
 	if err != nil {
 		return nil, nil, err
 	}

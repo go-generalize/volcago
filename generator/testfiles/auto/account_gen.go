@@ -1225,14 +1225,19 @@ func (repo *accountRepository) runQueryToLast(v interface{}, query firestore.Que
 // options cannot add the document ID order. unordered is a field with a range filter that the param
 // does not order by. Firestore orders the query by it after the explicit orders, but after the document
 // ID once a cursor gives that order, so that the pages of CursorBefore and CursorExclusive could skip or
-// repeat documents.
-func (repo *accountRepository) buildSearchQuery(param *AccountSearchParam) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
+// repeat documents. With strict, a filter that a QueryChainer or the type of a map field leaves out is
+// an error, which the search, unlike an aggregation, has always ignored.
+func (repo *accountRepository) buildSearchQuery(param *AccountSearchParam, strict bool) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
 	// The cursors of the QueryChainers are set last, after the check of the filters.
 	var cursors []*QueryChainer
 	if param.ID != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.ID.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1257,6 +1262,10 @@ func (repo *accountRepository) buildSearchQuery(param *AccountSearchParam) (quer
 		}
 	}
 	if param.Email != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Email.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Email: %w", err)
+		}
 		for _, chain := range param.Email.QueryGroup {
 			query = query.Where("email", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1274,6 +1283,10 @@ func (repo *accountRepository) buildSearchQuery(param *AccountSearchParam) (quer
 		}
 	}
 	if param.Handle != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Handle.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Handle: %w", err)
+		}
 		for _, chain := range param.Handle.QueryGroup {
 			query = query.Where("handle", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1308,7 +1321,7 @@ func (repo *accountRepository) buildSearchQuery(param *AccountSearchParam) (quer
 
 // BUG(54m): there may be potential bugs
 func (repo *accountRepository) searchByParam(v interface{}, param *AccountSearchParam) ([]*Account, *PagingResult, error) {
-	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param)
+	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param, false)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -1285,8 +1285,9 @@ func (repo *restoredLabelsRepository) runQueryToLast(v interface{}, query firest
 // options cannot add the document ID order. unordered is a field with a range filter that the param
 // does not order by. Firestore orders the query by it after the explicit orders, but after the document
 // ID once a cursor gives that order, so that the pages of CursorBefore and CursorExclusive could skip or
-// repeat documents.
-func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSearchParam) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
+// repeat documents. With strict, a filter that a QueryChainer or the type of a map field leaves out is
+// an error, which the search, unlike an aggregation, has always ignored.
+func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSearchParam, strict bool) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
@@ -1298,6 +1299,10 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 	})
 
 	if param.ID != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.ID.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1322,6 +1327,10 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 		}
 	}
 	if param.A != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.A.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of A: %w", err)
+		}
 		for _, chain := range param.A.QueryGroup {
 			query = query.Where("A", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1353,6 +1362,10 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 		}
 	}
 	if param.A1 != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.A1.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of A1: %w", err)
+		}
 		for _, chain := range param.A1.QueryGroup {
 			query = query.Where("a1", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1384,6 +1397,10 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 		}
 	}
 	if param.Aad != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Aad.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Aad: %w", err)
+		}
 		for _, chain := range param.Aad.QueryGroup {
 			query = query.Where("aad", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1415,6 +1432,10 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 		}
 	}
 	if param.A12B != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.A12B.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of A12B: %w", err)
+		}
 		for _, chain := range param.A12B.QueryGroup {
 			query = query.Where("a12b", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1472,7 +1493,7 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 
 // BUG(54m): there may be potential bugs
 func (repo *restoredLabelsRepository) searchByParam(v interface{}, param *RestoredLabelsSearchParam) ([]*RestoredLabels, *PagingResult, error) {
-	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param)
+	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param, false)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -1239,14 +1239,19 @@ func (repo *restoredScopeRepository) runQueryToLast(v interface{}, query firesto
 // options cannot add the document ID order. unordered is a field with a range filter that the param
 // does not order by. Firestore orders the query by it after the explicit orders, but after the document
 // ID once a cursor gives that order, so that the pages of CursorBefore and CursorExclusive could skip or
-// repeat documents.
-func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearchParam) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
+// repeat documents. With strict, a filter that a QueryChainer or the type of a map field leaves out is
+// an error, which the search, unlike an aggregation, has always ignored.
+func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearchParam, strict bool) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
 	// The cursors of the QueryChainers are set last, after the check of the filters.
 	var cursors []*QueryChainer
 	if param.ID != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.ID.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1271,6 +1276,10 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 		}
 	}
 	if param.Public != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Public.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Public: %w", err)
+		}
 		for _, chain := range param.Public.QueryGroup {
 			query = query.Where("Public", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1288,6 +1297,10 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 		}
 	}
 	if param.A.B != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.A.B.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of A.B: %w", err)
+		}
 		for _, chain := range param.A.B.QueryGroup {
 			query = query.Where("a.b", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1305,6 +1318,10 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 		}
 	}
 	if param.A_B != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.A_B.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of A_B: %w", err)
+		}
 		for _, chain := range param.A_B.QueryGroup {
 			query = query.Where("a_b", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1322,6 +1339,10 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 		}
 	}
 	if param.C != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.C.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of C: %w", err)
+		}
 		for _, chain := range param.C.QueryGroup {
 			query = query.Where("c", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1339,6 +1360,10 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 		}
 	}
 	if param.Note != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Note.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Note: %w", err)
+		}
 		for _, chain := range param.Note.QueryGroup {
 			query = query.Where("note", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1373,7 +1398,7 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 
 // BUG(54m): there may be potential bugs
 func (repo *restoredScopeRepository) searchByParam(v interface{}, param *RestoredScopeSearchParam) ([]*RestoredScope, *PagingResult, error) {
-	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param)
+	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param, false)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -1231,14 +1231,19 @@ func (repo *restoredPrivateCycleRepository) runQueryToLast(v interface{}, query 
 // options cannot add the document ID order. unordered is a field with a range filter that the param
 // does not order by. Firestore orders the query by it after the explicit orders, but after the document
 // ID once a cursor gives that order, so that the pages of CursorBefore and CursorExclusive could skip or
-// repeat documents.
-func (repo *restoredPrivateCycleRepository) buildSearchQuery(param *RestoredPrivateCycleSearchParam) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
+// repeat documents. With strict, a filter that a QueryChainer or the type of a map field leaves out is
+// an error, which the search, unlike an aggregation, has always ignored.
+func (repo *restoredPrivateCycleRepository) buildSearchQuery(param *RestoredPrivateCycleSearchParam, strict bool) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
 	// The cursors of the QueryChainers are set last, after the check of the filters.
 	var cursors []*QueryChainer
 	if param.ID != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.ID.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1263,6 +1268,10 @@ func (repo *restoredPrivateCycleRepository) buildSearchQuery(param *RestoredPriv
 		}
 	}
 	if param.Status != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Status.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Status: %w", err)
+		}
 		for _, chain := range param.Status.QueryGroup {
 			query = query.Where("Status", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1280,6 +1289,10 @@ func (repo *restoredPrivateCycleRepository) buildSearchQuery(param *RestoredPriv
 		}
 	}
 	if param.First != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.First.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of First: %w", err)
+		}
 		for _, chain := range param.First.QueryGroup {
 			query = query.Where("First", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1297,6 +1310,10 @@ func (repo *restoredPrivateCycleRepository) buildSearchQuery(param *RestoredPriv
 		}
 	}
 	if param.Second != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Second.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Second: %w", err)
+		}
 		for _, chain := range param.Second.QueryGroup {
 			query = query.Where("Second", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1331,7 +1348,7 @@ func (repo *restoredPrivateCycleRepository) buildSearchQuery(param *RestoredPriv
 
 // BUG(54m): there may be potential bugs
 func (repo *restoredPrivateCycleRepository) searchByParam(v interface{}, param *RestoredPrivateCycleSearchParam) ([]*RestoredPrivateCycle, *PagingResult, error) {
-	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param)
+	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param, false)
 	if err != nil {
 		return nil, nil, err
 	}

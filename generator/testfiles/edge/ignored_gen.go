@@ -1235,14 +1235,19 @@ func (repo *ignoredRepository) runQueryToLast(v interface{}, query firestore.Que
 // options cannot add the document ID order. unordered is a field with a range filter that the param
 // does not order by. Firestore orders the query by it after the explicit orders, but after the document
 // ID once a cursor gives that order, so that the pages of CursorBefore and CursorExclusive could skip or
-// repeat documents.
-func (repo *ignoredRepository) buildSearchQuery(param *IgnoredSearchParam) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
+// repeat documents. With strict, a filter that a QueryChainer or the type of a map field leaves out is
+// an error, which the search, unlike an aggregation, has always ignored.
+func (repo *ignoredRepository) buildSearchQuery(param *IgnoredSearchParam, strict bool) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
 	// The cursors of the QueryChainers are set last, after the check of the filters.
 	var cursors []*QueryChainer
 	if param.ID != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.ID.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1267,6 +1272,10 @@ func (repo *ignoredRepository) buildSearchQuery(param *IgnoredSearchParam) (quer
 		}
 	}
 	if param.Name != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Name.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Name: %w", err)
+		}
 		for _, chain := range param.Name.QueryGroup {
 			query = query.Where("name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1284,6 +1293,10 @@ func (repo *ignoredRepository) buildSearchQuery(param *IgnoredSearchParam) (quer
 		}
 	}
 	if param.JSONOnly != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.JSONOnly.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of JSONOnly: %w", err)
+		}
 		for _, chain := range param.JSONOnly.QueryGroup {
 			query = query.Where("JSONOnly", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1301,6 +1314,10 @@ func (repo *ignoredRepository) buildSearchQuery(param *IgnoredSearchParam) (quer
 		}
 	}
 	if param.Nested.Kept != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Nested.Kept.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Nested.Kept: %w", err)
+		}
 		for _, chain := range param.Nested.Kept.QueryGroup {
 			query = query.Where("nested.kept", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1335,7 +1352,7 @@ func (repo *ignoredRepository) buildSearchQuery(param *IgnoredSearchParam) (quer
 
 // BUG(54m): there may be potential bugs
 func (repo *ignoredRepository) searchByParam(v interface{}, param *IgnoredSearchParam) ([]*Ignored, *PagingResult, error) {
-	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param)
+	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param, false)
 	if err != nil {
 		return nil, nil, err
 	}

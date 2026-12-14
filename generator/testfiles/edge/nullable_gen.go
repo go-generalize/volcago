@@ -1325,8 +1325,9 @@ func (repo *nullableRepository) runQueryToLast(v interface{}, query firestore.Qu
 // options cannot add the document ID order. unordered is a field with a range filter that the param
 // does not order by. Firestore orders the query by it after the explicit orders, but after the document
 // ID once a cursor gives that order, so that the pages of CursorBefore and CursorExclusive could skip or
-// repeat documents.
-func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
+// repeat documents. With strict, a filter that a QueryChainer or the type of a map field leaves out is
+// an error, which the search, unlike an aggregation, has always ignored.
+func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, strict bool) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
@@ -1338,6 +1339,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam) (qu
 	})
 
 	if param.ID != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.ID.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1362,6 +1367,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam) (qu
 		}
 	}
 	if param.First.Name != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.First.Name.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of First.Name: %w", err)
+		}
 		for _, chain := range param.First.Name.QueryGroup {
 			query = query.Where("first.name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1394,6 +1403,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam) (qu
 		}
 	}
 	if param.Second.Name != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Second.Name.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Second.Name: %w", err)
+		}
 		for _, chain := range param.Second.Name.QueryGroup {
 			query = query.Where("second.name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1426,6 +1439,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam) (qu
 		}
 	}
 	if param.Third.Left.Name != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Third.Left.Name.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Left.Name: %w", err)
+		}
 		for _, chain := range param.Third.Left.Name.QueryGroup {
 			query = query.Where("third.left.name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1458,6 +1475,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam) (qu
 		}
 	}
 	if param.Third.Right.Name != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Third.Right.Name.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Right.Name: %w", err)
+		}
 		for _, chain := range param.Third.Right.Name.QueryGroup {
 			query = query.Where("third.right.name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1490,6 +1511,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam) (qu
 		}
 	}
 	if param.Third.Note != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Third.Note.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Note: %w", err)
+		}
 		for _, chain := range param.Third.Note.QueryGroup {
 			query = query.Where("third.note", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1522,6 +1547,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam) (qu
 		}
 	}
 	if param.Plain != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Plain.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Plain: %w", err)
+		}
 		for _, chain := range param.Plain.QueryGroup {
 			query = query.Where("plain", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1554,6 +1583,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam) (qu
 		}
 	}
 	if param.Value.Name != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Value.Name.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Value.Name: %w", err)
+		}
 		for _, chain := range param.Value.Name.QueryGroup {
 			query = query.Where("value.name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1586,6 +1619,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam) (qu
 		}
 	}
 	if param.Last != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Last.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Last: %w", err)
+		}
 		for _, chain := range param.Last.QueryGroup {
 			query = query.Where("last", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1643,7 +1680,7 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam) (qu
 
 // BUG(54m): there may be potential bugs
 func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSearchParam) ([]*Nullable, *PagingResult, error) {
-	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param)
+	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param, false)
 	if err != nil {
 		return nil, nil, err
 	}

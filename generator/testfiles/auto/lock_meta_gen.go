@@ -1359,14 +1359,19 @@ func (repo *lockMetaRepository) runQueryToLast(v interface{}, query firestore.Qu
 // options cannot add the document ID order. unordered is a field with a range filter that the param
 // does not order by. Firestore orders the query by it after the explicit orders, but after the document
 // ID once a cursor gives that order, so that the pages of CursorBefore and CursorExclusive could skip or
-// repeat documents.
-func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
+// repeat documents. With strict, a filter that a QueryChainer or the type of a map field leaves out is
+// an error, which the search, unlike an aggregation, has always ignored.
+func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam, strict bool) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
 	// The cursors of the QueryChainers are set last, after the check of the filters.
 	var cursors []*QueryChainer
 	if param.ID != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.ID.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1391,6 +1396,10 @@ func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam) (qu
 		}
 	}
 	if param.Text != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Text.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Text: %w", err)
+		}
 		for _, chain := range param.Text.QueryGroup {
 			query = query.Where("text", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1408,9 +1417,16 @@ func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam) (qu
 		}
 	}
 	if param.Flag != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Flag.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Flag: %w", err)
+		}
 		for _, chain := range param.Flag.QueryGroup {
 			items, ok := chain.Value.(map[string]float64)
 			if !ok {
+				if strict {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Flag: %#v is not a map[string]float64", chain.Value)
+				}
 				continue
 			}
 			for key, value := range items {
@@ -1423,6 +1439,10 @@ func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam) (qu
 		}
 	}
 	if param.CreatedAt != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.CreatedAt.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedAt: %w", err)
+		}
 		for _, chain := range param.CreatedAt.QueryGroup {
 			query = query.Where("createdAt", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1440,6 +1460,10 @@ func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam) (qu
 		}
 	}
 	if param.CreatedBy != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.CreatedBy.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedBy: %w", err)
+		}
 		for _, chain := range param.CreatedBy.QueryGroup {
 			query = query.Where("createdBy", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1457,6 +1481,10 @@ func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam) (qu
 		}
 	}
 	if param.UpdatedAt != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.UpdatedAt.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedAt: %w", err)
+		}
 		for _, chain := range param.UpdatedAt.QueryGroup {
 			query = query.Where("updatedAt", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1474,6 +1502,10 @@ func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam) (qu
 		}
 	}
 	if param.UpdatedBy != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.UpdatedBy.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedBy: %w", err)
+		}
 		for _, chain := range param.UpdatedBy.QueryGroup {
 			query = query.Where("updatedBy", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1491,6 +1523,10 @@ func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam) (qu
 		}
 	}
 	if param.DeletedAt != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.DeletedAt.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedAt: %w", err)
+		}
 		for _, chain := range param.DeletedAt.QueryGroup {
 			query = query.Where("deletedAt", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1508,6 +1544,10 @@ func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam) (qu
 		}
 	}
 	if param.DeletedBy != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.DeletedBy.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedBy: %w", err)
+		}
 		for _, chain := range param.DeletedBy.QueryGroup {
 			query = query.Where("deletedBy", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1525,6 +1565,10 @@ func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam) (qu
 		}
 	}
 	if param.Version != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Version.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Version: %w", err)
+		}
 		for _, chain := range param.Version.QueryGroup {
 			query = query.Where("version", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1562,7 +1606,7 @@ func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam) (qu
 
 // BUG(54m): there may be potential bugs
 func (repo *lockMetaRepository) searchByParam(v interface{}, param *LockMetaSearchParam) ([]*LockMeta, *PagingResult, error) {
-	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param)
+	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param, false)
 	if err != nil {
 		return nil, nil, err
 	}

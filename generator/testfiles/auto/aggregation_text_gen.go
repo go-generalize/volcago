@@ -1224,14 +1224,19 @@ func (repo *aggregatedTextRepository) runQueryToLast(v interface{}, query firest
 // options cannot add the document ID order. unordered is a field with a range filter that the param
 // does not order by. Firestore orders the query by it after the explicit orders, but after the document
 // ID once a cursor gives that order, so that the pages of CursorBefore and CursorExclusive could skip or
-// repeat documents.
-func (repo *aggregatedTextRepository) buildSearchQuery(param *AggregatedTextSearchParam) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
+// repeat documents. With strict, a filter that a QueryChainer or the type of a map field leaves out is
+// an error, which the search, unlike an aggregation, has always ignored.
+func (repo *aggregatedTextRepository) buildSearchQuery(param *AggregatedTextSearchParam, strict bool) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
 	// The cursors of the QueryChainers are set last, after the check of the filters.
 	var cursors []*QueryChainer
 	if param.ID != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.ID.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1256,6 +1261,10 @@ func (repo *aggregatedTextRepository) buildSearchQuery(param *AggregatedTextSear
 		}
 	}
 	if param.Text != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Text.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Text: %w", err)
+		}
 		for _, chain := range param.Text.QueryGroup {
 			query = query.Where("text", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1290,7 +1299,7 @@ func (repo *aggregatedTextRepository) buildSearchQuery(param *AggregatedTextSear
 
 // BUG(54m): there may be potential bugs
 func (repo *aggregatedTextRepository) searchByParam(v interface{}, param *AggregatedTextSearchParam) ([]*AggregatedText, *PagingResult, error) {
-	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param)
+	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param, false)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1453,7 +1462,7 @@ func (repo *aggregatedTextRepository) countByParam(ctx context.Context, tx *fire
 // aggregateByParam runs one aggregation, count, sum or avg, of the documents that param finds, in tx
 // unless it is nil. field is the field of sum and avg.
 func (repo *aggregatedTextRepository) aggregateByParam(ctx context.Context, tx *firestore.Transaction, param *AggregatedTextSearchParam, kind, field string) (*firestorepb.Value, error) {
-	query, _, _, _, _, err := repo.buildSearchQuery(param)
+	query, _, _, _, _, err := repo.buildSearchQuery(param, true)
 	if err != nil {
 		return nil, err
 	}
