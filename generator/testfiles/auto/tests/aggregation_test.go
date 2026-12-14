@@ -182,6 +182,10 @@ func TestAggregationByParam(t *testing.T) {
 				param.Count = model.NewQueryChainer().Asc().StartAt(1).EndAt(2)
 			},
 			"map field": func(param *model.AggregatedSearchParam) { param.Scores = model.NewQueryChainer().Asc().StartAt(1) },
+			"descending": func(param *model.AggregatedSearchParam) {
+				param.Count = model.NewQueryChainer().StartAfter(1)
+				param.Count.OrderByDirection = -1
+			},
 			// A later QueryChainer would replace the lower bound of Count.
 			"same side": func(param *model.AggregatedSearchParam) {
 				param.Count = model.NewQueryChainer().Asc().StartAt(10, 0.0)
@@ -193,6 +197,25 @@ func TestAggregationByParam(t *testing.T) {
 			if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "invalid") {
 				t.Errorf("%s: CountByParam() = %d, %v, want the error of the cursor", name, got, err)
 			}
+		}
+	})
+
+	t.Run("dotted name", func(t *testing.T) {
+		// The filter would read the dot of tenant.id as a separator of the path.
+		param := inGroup(group)
+		param.TenantID = model.NewQueryChainer().Equal("tenant")
+		if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "another path") {
+			t.Errorf("CountByParam() = %d, %v, want the error of the path", got, err)
+		}
+	})
+
+	t.Run("no number field", func(t *testing.T) {
+		textRepo := model.NewAggregatedTextRepository(client)
+		if _, err := textRepo.SumByParam(ctx, &model.AggregatedTextSearchParam{}, "text"); err == nil {
+			t.Error("SumByParam of AggregatedText succeeded")
+		}
+		if _, err := textRepo.AvgByParam(ctx, &model.AggregatedTextSearchParam{}, "text"); err == nil {
+			t.Error("AvgByParam of AggregatedText succeeded")
 		}
 	})
 
