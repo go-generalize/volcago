@@ -124,6 +124,9 @@ func TestAggregationTaggedEmbedding(t *testing.T) {
 // TestAggregationStoredPaths checks that SumByParam and AvgByParam do not take the fields that the
 // Firestore SDK does not store: under a struct field tagged "-", or under a name that two struct
 // fields share.
+// casePrice is the case of the field price in the switch of aggregateByParam.
+const casePrice = `case "price":`
+
 func TestAggregationStoredPaths(t *testing.T) {
 	const src = "package model\n\n" +
 		"type Amount struct {\n\tAmount int `firestore:\"amount\"`\n}\n\n" +
@@ -148,8 +151,44 @@ func TestAggregationStoredPaths(t *testing.T) {
 			cases = append(cases, strings.TrimSpace(line))
 		}
 	}
-	if want := []string{`case "price":`, `case "kept.fee":`}; !reflect.DeepEqual(cases, want) {
+	if want := []string{casePrice, `case "kept.fee":`}; !reflect.DeepEqual(cases, want) {
 		t.Errorf("the number fields of SumByParam are %q, want %q", cases, want)
+	}
+}
+
+// TestAggregationDiamondEmbedding checks that a field of a struct embedded through two others is left
+// out, as the Firestore SDK drops it as ambiguous, and that a filter on it is refused.
+func TestAggregationDiamondEmbedding(t *testing.T) {
+	const src = "package model\n\n" +
+		"type Metric struct {\n\tAmount int\n}\n\n" +
+		"type Left struct {\n\tMetric\n}\n\n" +
+		"type Right struct {\n\tMetric\n}\n\n" +
+		"type Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n\tPrice int `firestore:\"price\"`\n" +
+		"\tLeft\n\tRight\n}\n"
+	gen, err := NewGenerator(writeModule(t, src))
+	if err != nil {
+		t.Fatalf("NewGenerator failed: %+v", err)
+	}
+	opt := NewDefaultGenerateOption()
+	opt.Aggregation = true
+	files, err := gen.Render("Model", opt)
+	if err != nil {
+		t.Fatalf("Render failed: %+v", err)
+	}
+	got := string(contentOf(t, files, "model_gen.go"))
+
+	var cases []string
+	for _, line := range strings.Split(got, "\n") {
+		if strings.HasPrefix(line, "\t\tcase \"") {
+			cases = append(cases, strings.TrimSpace(line))
+		}
+	}
+	if want := []string{casePrice}; !reflect.DeepEqual(cases, want) {
+		t.Errorf("the number fields of SumByParam are %q, want %q", cases, want)
+	}
+	if strings.Contains(got, "param.Amount") &&
+		!strings.Contains(got, "invalid filter of Amount: the search would read another path than the one of the field") {
+		t.Error("a filter on Amount, which the SDK drops, is not refused")
 	}
 }
 

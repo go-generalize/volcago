@@ -665,12 +665,15 @@ func firestorePaths(s *gotypes.Struct, prefix string, paths map[string]bool, onP
 	defer delete(onPath, s)
 
 	fields := map[string][]*gotypes.Var{}
-	var collect func(s *gotypes.Struct, seen map[*gotypes.Struct]bool)
-	collect = func(s *gotypes.Struct, seen map[*gotypes.Struct]bool) {
-		if seen[s] {
+	// embedding holds the structs that the walk is in, to stop at a cycle. A struct embedded through two
+	// others is walked twice, so that its fields have two entries and are left out, as the SDK does.
+	var collect func(s *gotypes.Struct, embedding map[*gotypes.Struct]bool)
+	collect = func(s *gotypes.Struct, embedding map[*gotypes.Struct]bool) {
+		if embedding[s] {
 			return
 		}
-		seen[s] = true
+		embedding[s] = true
+		defer delete(embedding, s)
 		for i := 0; i < s.NumFields(); i++ {
 			f := s.Field(i)
 			name := strings.Split(reflect.StructTag(s.Tag(i)).Get("firestore"), ",")[0]
@@ -678,7 +681,7 @@ func firestorePaths(s *gotypes.Struct, prefix string, paths map[string]bool, onP
 				continue
 			}
 			if inner := goStructOf(f.Type()); f.Embedded() && name == "" && inner != nil {
-				collect(inner, seen)
+				collect(inner, embedding)
 				continue
 			}
 			if !f.Exported() {
