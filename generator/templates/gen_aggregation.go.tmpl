@@ -1,0 +1,120 @@
+{{- /* The aggregations of the documents that a search param finds, with -aggregation. Included by gen.go.tmpl.
+They need cloud.google.com/go/firestore v1.14.0 or later, which added AggregationQuery.Transaction, WithSum and WithAvg. */}}
+
+// CountByParam - count the documents that the search param finds, as SearchByParam finds them. It
+// ignores the fields of the cursor, such as CursorKey and CursorLimit
+func (repo *{{ .RepositoryStructName }}) {{ template "CountByParamFunc" . }} {
+	return repo.countByParam(ctx, nil, param)
+}
+
+// CountByParamWithTx - CountByParam in a transaction
+func (repo *{{ .RepositoryStructName }}) {{ template "CountByParamWithTxFunc" . }} {
+	return repo.countByParam(ctx, tx, param)
+}
+
+func (repo *{{ .RepositoryStructName }}) countByParam(ctx context.Context, tx *firestore.Transaction, param *{{ .StructName }}SearchParam) (int64, error) {
+	value, err := repo.aggregateByParam(ctx, tx, param, "count", "")
+	if err != nil {
+		return 0, err
+	}
+
+	return value.GetIntegerValue(), nil
+}
+{{- if .NumericFields }}
+
+// SumByParam - sum the numbers in field, the name of a number field in Firestore, of the documents that the
+// search param finds, as CountByParam counts them. Firestore sums integers as an integer unless it
+// overflows: the result is a float64 either way, exact up to 2^53
+func (repo *{{ .RepositoryStructName }}) {{ template "SumByParamFunc" . }} {
+	return repo.sumByParam(ctx, nil, param, field)
+}
+
+// SumByParamWithTx - SumByParam in a transaction
+func (repo *{{ .RepositoryStructName }}) {{ template "SumByParamWithTxFunc" . }} {
+	return repo.sumByParam(ctx, tx, param, field)
+}
+
+func (repo *{{ .RepositoryStructName }}) sumByParam(ctx context.Context, tx *firestore.Transaction, param *{{ .StructName }}SearchParam, field string) (float64, error) {
+	value, err := repo.aggregateByParam(ctx, tx, param, "sum", field)
+	if err != nil {
+		return 0, err
+	}
+
+	if _, ok := value.GetValueType().(*firestorepb.Value_IntegerValue); ok {
+		return float64(value.GetIntegerValue()), nil
+	}
+
+	return value.GetDoubleValue(), nil
+}
+
+// AvgByParam - average the numbers in field, the name of a number field in Firestore, of the documents
+// that the search param finds, as CountByParam counts them. It is nil when no document has a number in
+// field
+func (repo *{{ .RepositoryStructName }}) {{ template "AvgByParamFunc" . }} {
+	return repo.avgByParam(ctx, nil, param, field)
+}
+
+// AvgByParamWithTx - AvgByParam in a transaction
+func (repo *{{ .RepositoryStructName }}) {{ template "AvgByParamWithTxFunc" . }} {
+	return repo.avgByParam(ctx, tx, param, field)
+}
+
+func (repo *{{ .RepositoryStructName }}) avgByParam(ctx context.Context, tx *firestore.Transaction, param *{{ .StructName }}SearchParam, field string) (*float64, error) {
+	value, err := repo.aggregateByParam(ctx, tx, param, "avg", field)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, ok := value.GetValueType().(*firestorepb.Value_DoubleValue); !ok {
+		return nil, nil
+	}
+	avg := value.GetDoubleValue()
+
+	return &avg, nil
+}
+{{- end }}
+
+// aggregateByParam runs one aggregation, count, sum or avg, of the documents that param finds, in tx
+// unless it is nil. field is the field of sum and avg.
+func (repo *{{ .RepositoryStructName }}) aggregateByParam(ctx context.Context, tx *firestore.Transaction, param *{{ .StructName }}SearchParam, kind, field string) (*firestorepb.Value, error) {
+{{- if .NumericFields }}
+	if kind != "count" {
+		// A field without numbers would give zero, or nil, rather than an error.
+		switch field {
+		case {{ range $i, $fi := .NumericFields }}{{ if $i }}, {{ end }}"{{ $fi.FsTag }}"{{ end }}:
+		default:
+			return nil, xerrors.Errorf("%q is not a number field of {{ .StructName }}", field)
+		}
+	}
+{{ end }}
+	query, _, _, _, _, err := repo.buildSearchQuery(param)
+	if err != nil {
+		return nil, err
+	}
+
+	const alias = "value"
+	aq := query.NewAggregationQuery()
+	switch kind {
+	case "sum":
+		aq = aq.WithSum(field, alias)
+	case "avg":
+		aq = aq.WithAvg(field, alias)
+	default:
+		aq = aq.WithCount(alias)
+	}
+	if tx != nil {
+		aq = aq.Transaction(tx)
+	}
+
+	result, err := aq.Get(ctx)
+	if err != nil {
+		return nil, xerrors.Errorf("error in Get method: %w", err)
+	}
+	value, ok := result[alias].(*firestorepb.Value)
+	if !ok {
+		return nil, xerrors.Errorf("unexpected result of the aggregation: %#v", result[alias])
+	}
+
+	return value, nil
+}
+{{- /* gen_unique.go.tmpl follows right after the closing brace. */ -}}

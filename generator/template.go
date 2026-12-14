@@ -2,6 +2,7 @@ package generator
 
 import (
 	"embed"
+	"go/types"
 	"strings"
 )
 
@@ -69,6 +70,9 @@ type templateParameter struct {
 	IsSubCollection     bool
 
 	MetaFieldsEnabled bool
+
+	// Aggregation generates CountByParam, SumByParam and AvgByParam.
+	Aggregation bool
 }
 
 // CursorDirection is whether SearchParam declares CursorBefore and CursorExclusive. A model with a
@@ -82,4 +86,23 @@ func (p templateParameter) CursorDirection() bool {
 	}
 
 	return true
+}
+
+// NumericFields are the fields that SumByParam and AvgByParam take: those of a number type, pointers
+// to them included.
+func (p templateParameter) NumericFields() []*FieldInfo {
+	var res []*FieldInfo
+	for _, fi := range p.FieldInfos {
+		name, ok := types.Universe.Lookup(strings.TrimPrefix(fi.FieldType, "*")).(*types.TypeName)
+		if !ok {
+			continue
+		}
+		// Firestore stores the integers and the floats as numbers; uintptr is not stored.
+		basic, ok := name.Type().(*types.Basic)
+		if ok && basic.Info()&(types.IsInteger|types.IsFloat) != 0 && basic.Kind() != types.Uintptr {
+			res = append(res, fi)
+		}
+	}
+
+	return res
 }

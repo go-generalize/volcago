@@ -27,3 +27,9 @@
 {{ define "UpdateMultiWithTxFunc" }}UpdateMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*{{ .StructNameRef }}) (er error){{ end }}
 {{ define "DeleteMultiWithTxFunc" }}DeleteMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*{{ .StructNameRef }}, opts ...DeleteOption) (er error){{ end }}
 {{ define "DeleteMultiByWithTxFunc" }}DeleteMultiBy{{ PluralForm .KeyFieldName }}WithTx(ctx context.Context, tx *firestore.Transaction, {{ PluralForm .KeyValueName }} []{{ .KeyFieldType }}, opts ...DeleteOption) (er error){{ end }}
+{{ define "CountByParamFunc" }}CountByParam(ctx context.Context, param *{{ .StructName }}SearchParam) (int64, error){{ end }}
+{{ define "CountByParamWithTxFunc" }}CountByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *{{ .StructName }}SearchParam) (int64, error){{ end }}
+{{ define "SumByParamFunc" }}SumByParam(ctx context.Context, param *{{ .StructName }}SearchParam, field string) (float64, error){{ end }}
+{{ define "SumByParamWithTxFunc" }}SumByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *{{ .StructName }}SearchParam, field string) (float64, error){{ end }}
+{{ define "AvgByParamFunc" }}AvgByParam(ctx context.Context, param *{{ .StructName }}SearchParam, field string) (*float64, error){{ end }}
+{{ define "AvgByParamWithTxFunc" }}AvgByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *{{ .StructName }}SearchParam, field string) (*float64, error){{ end }}

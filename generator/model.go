@@ -68,6 +68,7 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 	g.param.GeneratedFileName = g.param.FileName + "_gen"
 	g.param.MetaFieldsEnabled = hasMetaFields
 	g.param.IsSubCollection = g.opt.Subcollection
+	g.param.Aggregation = g.opt.Aggregation
 
 	g.param.AppVersion = appVersion
 	g.param.RepositoryInterfaceName = structName + "Repository"
