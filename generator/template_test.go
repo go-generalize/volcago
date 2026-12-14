@@ -70,6 +70,11 @@ func TestAggregationTaggedEmbedding(t *testing.T) {
 			want: refused,
 		},
 		{
+			name: "left out",
+			src:  head + "type Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n\tStats `firestore:\"-\"`\n}\n",
+			want: refused,
+		},
+		{
 			name: "promoted",
 			src:  head + "type Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n\tStats\n}\n",
 		},

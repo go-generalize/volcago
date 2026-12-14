@@ -73,8 +73,8 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 	if g.opt.Aggregation && g.parsed.goStruct != nil {
 		if name := taggedEmbedding(g.parsed.goStruct, map[*gotypes.Struct]bool{}); name != "" {
 			return nil, xerrors.Errorf(
-				"-aggregation does not support the embedded field %s with a name in its firestore tag: "+
-					"the Firestore SDK stores its fields under that name, but volcago reads them as promoted", name)
+				"-aggregation does not support the embedded field %s with a name or - in its firestore tag: "+
+					"the Firestore SDK stores its fields under that name, or not at all, but volcago reads them as promoted", name)
 		}
 	}
 
@@ -618,9 +618,9 @@ func (g *modelBuilder) addEntry(e parsedEntry) error {
 	return nil
 }
 
-// taggedEmbedding returns the name of an embedded field of s, or of a struct in it, that has a name in
-// its firestore tag, or "" without one. go-easyparser promotes the fields of such an embedded struct,
-// which the Firestore SDK stores under its name.
+// taggedEmbedding returns the name of an embedded field of s, or of a struct in it, that has a name or
+// "-" in its firestore tag, or "" without one. go-easyparser promotes the fields of such an embedded
+// struct, which the Firestore SDK stores under its name, or leaves out.
 func taggedEmbedding(s *gotypes.Struct, seen map[*gotypes.Struct]bool) string {
 	if seen[s] {
 		return ""
@@ -630,11 +630,11 @@ func taggedEmbedding(s *gotypes.Struct, seen map[*gotypes.Struct]bool) string {
 	for i := 0; i < s.NumFields(); i++ {
 		f := s.Field(i)
 		name := strings.Split(reflect.StructTag(s.Tag(i)).Get("firestore"), ",")[0]
-		if name == "-" {
-			continue
-		}
 		if f.Embedded() && name != "" {
 			return f.Name()
+		}
+		if name == "-" {
+			continue
 		}
 		if inner := goStructOf(f.Type()); inner != nil {
 			if found := taggedEmbedding(inner, seen); found != "" {
