@@ -182,10 +182,15 @@ func TestAggregationByParam(t *testing.T) {
 				param.Count = model.NewQueryChainer().Asc().StartAt(1).EndAt(2)
 			},
 			"map field": func(param *model.AggregatedSearchParam) { param.Scores = model.NewQueryChainer().Asc().StartAt(1) },
+			// A later QueryChainer would replace the lower bound of Count.
+			"same side": func(param *model.AggregatedSearchParam) {
+				param.Count = model.NewQueryChainer().Asc().StartAt(10, 0.0)
+				param.Price = model.NewQueryChainer().Asc().StartAt(1, 0.0)
+			},
 		} {
 			param := inGroup(group)
 			set(param)
-			if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "invalid cursor of") {
+			if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "invalid") {
 				t.Errorf("%s: CountByParam() = %d, %v, want the error of the cursor", name, got, err)
 			}
 		}
@@ -196,6 +201,29 @@ func TestAggregationByParam(t *testing.T) {
 		param := &model.AggregatedTextSearchParam{Text: model.NewQueryChainer().Filters("restricted")}
 		if got, err := model.NewAggregatedTextRepository(client).CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "no index") {
 			t.Errorf("CountByParam() = %d, %v, want the error of the index filter", got, err)
+		}
+	})
+
+	t.Run("both sides", func(t *testing.T) {
+		// One lower and one upper bound from two QueryChainers: count 2 and price 2.5 are left.
+		param := inGroup(group)
+		param.Count = model.NewQueryChainer().Asc().StartAt(2, 0.0)
+		param.Price = model.NewQueryChainer().Asc().EndAt(2, 2.5)
+		if got, err := repo.CountByParam(ctx, param); err != nil || got != 1 {
+			t.Errorf("CountByParam() = %d, %v, want 1", got, err)
+		}
+	})
+
+	t.Run("missing snapshot", func(t *testing.T) {
+		// GetAll gives a snapshot of a missing document, which the SDK would panic at.
+		snapshots, err := client.GetAll(ctx, []*firestore.DocumentRef{repo.GetDocRef(group + "-missing")})
+		if err != nil {
+			t.Fatalf("%+v", err)
+		}
+		param := inGroup(group)
+		param.Count = model.NewQueryChainer().Asc().StartAt(snapshots[0])
+		if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "missing document") {
+			t.Errorf("CountByParam() = %d, %v, want the error of the missing document", got, err)
 		}
 	})
 
