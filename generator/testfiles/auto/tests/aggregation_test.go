@@ -156,12 +156,34 @@ func TestAggregationByParam(t *testing.T) {
 		}
 	})
 
+	t.Run("rejected cursor", func(t *testing.T) {
+		// The SDK rejects a snapshot with another value, and the end cursor on a later field would clear
+		// that error.
+		snapshot, err := repo.GetDocRef(ids[0]).Get(ctx)
+		if err != nil {
+			t.Fatalf("%+v", err)
+		}
+		param := inGroup(group)
+		param.Count = model.NewQueryChainer().Asc().StartAfter(snapshot, 1)
+		param.Price = model.NewQueryChainer().Asc().EndAt(10, 100.0)
+		if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "invalid query") {
+			t.Errorf("CountByParam() = %d, %v, want the error of the rejected cursor", got, err)
+		}
+	})
+
 	t.Run("rejected value", func(t *testing.T) {
 		// A QueryChainer does not filter by an int32 and keeps the error.
 		param := inGroup(group)
 		param.Count = model.NewQueryChainer().Equal(int32(1))
 		if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "invalid filter of Count") {
 			t.Errorf("CountByParam() = %d, %v, want the error of the QueryChainer", got, err)
+		}
+
+		// The indexer of Code takes only a string.
+		param = inGroup(group)
+		param.Code = model.NewQueryChainer().Filters(123, model.FilterTypeAddPrefix)
+		if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "invalid filter of Code") {
+			t.Errorf("CountByParam() = %d, %v, want the error of the index filter", got, err)
 		}
 
 		// Scores is a map[string]float64.
