@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -108,8 +109,9 @@ func TestSearchByParamCursorDirection(t *testing.T) {
 			CursorBefore: true,
 			CursorLimit:  2,
 		}
-		if _, _, err := taskRepo.SearchByParam(ctx, param); err == nil {
-			t.Fatal("expected an error for CursorBefore without an OrderBy")
+		_, _, err := taskRepo.SearchByParam(ctx, param)
+		if err == nil || !strings.Contains(err.Error(), "CursorBefore needs an OrderBy") {
+			t.Fatalf("err = %v, want the error for CursorBefore without an OrderBy", err)
 		}
 	})
 
