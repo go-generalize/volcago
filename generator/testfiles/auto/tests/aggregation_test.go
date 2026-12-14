@@ -6,6 +6,8 @@ package tests
 import (
 	"context"
 	"fmt"
+	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -140,6 +142,17 @@ func TestAggregationByParam(t *testing.T) {
 		param.ID = model.NewQueryChainer().Equal(1)
 		if _, err := repo.CountByParam(ctx, param); err == nil {
 			t.Error("CountByParam succeeded with an ID that is not a string")
+		}
+	})
+
+	t.Run("rejected filter", func(t *testing.T) {
+		// The SDK rejects NaN in a range filter, and the cursor of a QueryChainer on a later field would
+		// clear that error.
+		param := inGroup(group)
+		param.Count = model.NewQueryChainer().GreaterThan(math.NaN())
+		param.Price = model.NewQueryChainer().Asc().StartAt(1.0)
+		if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "invalid query") {
+			t.Errorf("CountByParam() = %d, %v, want the error of the rejected filter", got, err)
 		}
 	})
 
