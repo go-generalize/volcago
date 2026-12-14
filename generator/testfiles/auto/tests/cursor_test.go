@@ -182,6 +182,51 @@ func TestSearchByParamCursorDirection(t *testing.T) {
 		}
 	})
 
+	// Done is false for every task, so the pages order the tasks by their IDs.
+	t.Run("TiedValues", func(t *testing.T) {
+		want := append([]string(nil), ids...)
+		sort.Strings(want)
+		for _, before := range []bool{false, true} {
+			var pages [][]string
+			key := ""
+			for i := 0; i == 0 || key != ""; i++ {
+				if i > 10 {
+					t.Fatalf("too many pages: %v", pages)
+				}
+				tasks, paging, err := taskRepo.SearchByParam(ctx, &model.TaskSearchParam{
+					Desc:            model.NewQueryChainer().Equal(marker),
+					Done:            model.NewQueryChainer().Asc(),
+					CursorKey:       key,
+					CursorBefore:    before,
+					CursorExclusive: true,
+					CursorLimit:     3,
+				})
+				if err != nil {
+					t.Fatalf("%+v", err)
+				}
+				page := make([]string, 0, len(tasks))
+				for _, tk := range tasks {
+					page = append(page, tk.ID)
+				}
+				pages = append(pages, page)
+				key = paging.NextCursorKey
+			}
+			var got []string
+			if before {
+				for i := len(pages) - 1; i >= 0; i-- {
+					got = append(got, pages[i]...)
+				}
+			} else {
+				for _, page := range pages {
+					got = append(got, page...)
+				}
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("before=%v: got %v, want %v", before, got, want)
+			}
+		}
+	})
+
 	t.Run("WithTx", func(t *testing.T) {
 		err := taskRepo.RunInTransaction()(ctx, func(cx context.Context, tx *firestore.Transaction) error {
 			tasks, paging, err := taskRepo.SearchByParamWithTx(tx, newParam(ids[5], true, true, 2))
