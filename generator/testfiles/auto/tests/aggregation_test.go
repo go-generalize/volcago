@@ -171,6 +171,21 @@ func TestAggregationByParam(t *testing.T) {
 		}
 	})
 
+	t.Run("nil snapshot", func(t *testing.T) {
+		// The SDK takes a nil snapshot as a cursor without a bound.
+		var snapshot *firestore.DocumentSnapshot
+		for name, qc := range map[string]*model.QueryChainer{
+			"StartAfter": model.NewQueryChainer().Asc().StartAfter(snapshot),
+			"EndAt":      model.NewQueryChainer().Asc().EndAt(snapshot),
+		} {
+			param := inGroup(group)
+			param.Count = qc
+			if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "nil DocumentSnapshot") {
+				t.Errorf("%s: CountByParam() = %d, %v, want the error of the nil snapshot", name, got, err)
+			}
+		}
+	})
+
 	t.Run("rejected value", func(t *testing.T) {
 		// A QueryChainer does not filter by an int32 and keeps the error.
 		param := inGroup(group)
@@ -191,6 +206,15 @@ func TestAggregationByParam(t *testing.T) {
 		param.Scores = model.NewQueryChainer().Equal(map[string]int{"a": 1})
 		if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "invalid filter of Scores") {
 			t.Errorf("CountByParam() = %d, %v, want the error of the map filter", got, err)
+		}
+
+		// An empty map filters by nothing.
+		for name, scores := range map[string]map[string]float64{"empty": {}, "nil": nil} {
+			param = inGroup(group)
+			param.Scores = model.NewQueryChainer().Equal(scores)
+			if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "invalid filter of Scores") {
+				t.Errorf("%s: CountByParam() = %d, %v, want the error of the map filter", name, got, err)
+			}
 		}
 	})
 
