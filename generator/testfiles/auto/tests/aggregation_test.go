@@ -280,6 +280,18 @@ func TestAggregationByParam(t *testing.T) {
 			t.Errorf("CountByParam() = %d, %v, want the error of the index filter", got, err)
 		}
 
+		// The repository writes no equality index of Code, so a filter by equality would find nothing.
+		for name, qc := range map[string]*model.QueryChainer{
+			"add":    model.NewQueryChainer().Filters("ABC"),
+			"suffix": model.NewQueryChainer().Filters("ABC", model.FilterTypeAddSuffix),
+		} {
+			param = inGroup(group)
+			param.Code = qc
+			if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "has no index of") {
+				t.Errorf("%s: CountByParam() = %d, %v, want the error of the equality filter", name, got, err)
+			}
+		}
+
 		// A filter without a token is left out of the indexes, even beside one with a token.
 		for name, qc := range map[string]*model.QueryChainer{
 			"bi-unigrams": model.NewQueryChainer().Filters("a b", model.FilterTypeAddPrefix, model.FilterTypeAddBiunigrams),

@@ -124,9 +124,19 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 {{- 				if ne $indexerInfo "" }}
 		{{ print $indexerInfo }}
 {{- 				end }}
+{{- 				$EqualUse := false }}
+{{- 				range $fi.Indexes }}
+{{- 					if and (HasSuffix .ConstName "Equal") .Use }}
+{{- 						$EqualUse = true }}
+{{- 					end }}
+{{- 				end }}
 		for _, filter := range param.{{ $fi.Field }}.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+{{- 				if not $EqualUse }}
+			// The repository writes no equality index of {{ $fi.Field }}, so a filter by equality finds nothing.
+			equality := false
+{{- 				end }}
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -154,6 +164,9 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 				case FilterTypeAdd:
 					fallthrough
 				default:
+{{- 				if not $EqualUse }}
+					equality = true
+{{- 				end }}
 					if !ok {
 						target.AddSomething({{ $EqualLabel }}, param.{{ $fi.Field }}.Filter.Value)
 						continue
@@ -165,6 +178,11 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %#v gives no token to filter by", param.{{ $fi.Field }}.Filter.Value)
 				}
+{{- 				if not $EqualUse }}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %#v is filtered by equality, which {{ $fi.Field }} has no index of", param.{{ $fi.Field }}.Filter.Value)
+				}
+{{- 				end }}
 			}
 		}
 {{- 			end }}
