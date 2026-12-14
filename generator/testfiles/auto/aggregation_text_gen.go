@@ -53,6 +53,10 @@ type AggregatedTextRepository interface {
 	// Aggregation
 	CountByParam(ctx context.Context, param *AggregatedTextSearchParam) (int64, error)
 	CountByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *AggregatedTextSearchParam) (int64, error)
+	SumByParam(ctx context.Context, param *AggregatedTextSearchParam, field string) (float64, error)
+	SumByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *AggregatedTextSearchParam, field string) (float64, error)
+	AvgByParam(ctx context.Context, param *AggregatedTextSearchParam, field string) (*float64, error)
+	AvgByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *AggregatedTextSearchParam, field string) (*float64, error)
 	// misc
 	GetCollection() *firestore.CollectionRef
 	GetCollectionName() string
@@ -1504,10 +1508,76 @@ func (repo *aggregatedTextRepository) countByParam(ctx context.Context, tx *fire
 	return value.GetIntegerValue(), nil
 }
 
+// SumByParam - sum the numbers in field, the name of a number field in Firestore, of the documents that the
+// search param finds, as CountByParam counts them. Firestore sums integers as an integer unless it
+// overflows: the result is a float64 either way, exact up to 2^53
+func (repo *aggregatedTextRepository) SumByParam(ctx context.Context, param *AggregatedTextSearchParam, field string) (float64, error) {
+	return repo.sumByParam(ctx, nil, param, field)
+}
+
+// SumByParamWithTx - SumByParam in a transaction, before its writes as CountByParamWithTx
+func (repo *aggregatedTextRepository) SumByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *AggregatedTextSearchParam, field string) (float64, error) {
+	if tx == nil {
+		return 0, xerrors.New("SumByParamWithTx needs a transaction")
+	}
+
+	return repo.sumByParam(ctx, tx, param, field)
+}
+
+func (repo *aggregatedTextRepository) sumByParam(ctx context.Context, tx *firestore.Transaction, param *AggregatedTextSearchParam, field string) (float64, error) {
+	value, err := repo.aggregateByParam(ctx, tx, param, "sum", field)
+	if err != nil {
+		return 0, err
+	}
+
+	if _, ok := value.GetValueType().(*firestorepb.Value_IntegerValue); ok {
+		return float64(value.GetIntegerValue()), nil
+	}
+
+	return value.GetDoubleValue(), nil
+}
+
+// AvgByParam - average the numbers in field, the name of a number field in Firestore, of the documents
+// that the search param finds, as CountByParam counts them. It is nil when no document has a number in
+// field
+func (repo *aggregatedTextRepository) AvgByParam(ctx context.Context, param *AggregatedTextSearchParam, field string) (*float64, error) {
+	return repo.avgByParam(ctx, nil, param, field)
+}
+
+// AvgByParamWithTx - AvgByParam in a transaction, before its writes as CountByParamWithTx
+func (repo *aggregatedTextRepository) AvgByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *AggregatedTextSearchParam, field string) (*float64, error) {
+	if tx == nil {
+		return nil, xerrors.New("AvgByParamWithTx needs a transaction")
+	}
+
+	return repo.avgByParam(ctx, tx, param, field)
+}
+
+func (repo *aggregatedTextRepository) avgByParam(ctx context.Context, tx *firestore.Transaction, param *AggregatedTextSearchParam, field string) (*float64, error) {
+	value, err := repo.aggregateByParam(ctx, tx, param, "avg", field)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, ok := value.GetValueType().(*firestorepb.Value_DoubleValue); !ok {
+		return nil, nil
+	}
+	avg := value.GetDoubleValue()
+
+	return &avg, nil
+}
+
 // aggregateByParam runs one aggregation, count, sum or avg, of the documents that param finds, in tx
 // unless it is nil. field is the field of sum and avg.
 func (repo *aggregatedTextRepository) aggregateByParam(ctx context.Context, tx *firestore.Transaction, param *AggregatedTextSearchParam, kind, field string) (*firestorepb.Value, error) {
 	var path firestore.FieldPath
+	if kind != "count" {
+		// A field without numbers would give zero, or nil, rather than an error.
+		switch field {
+		default:
+			return nil, xerrors.Errorf("%q is not a number field of AggregatedText", field)
+		}
+	}
 
 	query, _, _, _, _, err := repo.buildSearchQuery(param, true)
 	if err != nil {

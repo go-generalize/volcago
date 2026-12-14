@@ -39,6 +39,10 @@ const (
 	AggregatedIndexLabelCodeLike        = "c7"  // like-match of Code
 	AggregatedIndexLabelCodePrefix      = "c5"  // prefix-match of Code
 	AggregatedIndexLabelCodeSuffix      = "c6"  // suffix-match of Code
+	AggregatedIndexLabelTenantIDEqual   = "t4"  // perfect-match of TenantID
+	AggregatedIndexLabelTenantIDLike    = "t3"  // like-match of TenantID
+	AggregatedIndexLabelTenantIDPrefix  = "t1"  // prefix-match of TenantID
+	AggregatedIndexLabelTenantIDSuffix  = "t2"  // suffix-match of TenantID
 	AggregatedIndexLabelCreatedAtPrefix = "c9"  // prefix-match of CreatedAt
 	AggregatedIndexLabelCreatedAtSuffix = "cr1" // suffix-match of CreatedAt
 	AggregatedIndexLabelCreatedAtLike   = "cr2" // like-match of CreatedAt

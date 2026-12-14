@@ -42,6 +42,36 @@ func (m *MockAggregatedTextRepository) EXPECT() *MockAggregatedTextRepositoryMoc
 	return m.recorder
 }
 
+// AvgByParam mocks base method.
+func (m *MockAggregatedTextRepository) AvgByParam(ctx context.Context, param *model.AggregatedTextSearchParam, field string) (*float64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AvgByParam", ctx, param, field)
+	ret0, _ := ret[0].(*float64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AvgByParam indicates an expected call of AvgByParam.
+func (mr *MockAggregatedTextRepositoryMockRecorder) AvgByParam(ctx, param, field any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AvgByParam", reflect.TypeOf((*MockAggregatedTextRepository)(nil).AvgByParam), ctx, param, field)
+}
+
+// AvgByParamWithTx mocks base method.
+func (m *MockAggregatedTextRepository) AvgByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *model.AggregatedTextSearchParam, field string) (*float64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AvgByParamWithTx", ctx, tx, param, field)
+	ret0, _ := ret[0].(*float64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AvgByParamWithTx indicates an expected call of AvgByParamWithTx.
+func (mr *MockAggregatedTextRepositoryMockRecorder) AvgByParamWithTx(ctx, tx, param, field any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AvgByParamWithTx", reflect.TypeOf((*MockAggregatedTextRepository)(nil).AvgByParamWithTx), ctx, tx, param, field)
+}
+
 // CountByParam mocks base method.
 func (m *MockAggregatedTextRepository) CountByParam(ctx context.Context, param *model.AggregatedTextSearchParam) (int64, error) {
 	m.ctrl.T.Helper()
@@ -558,6 +588,36 @@ func (mr *MockAggregatedTextRepositoryMockRecorder) StrictUpdateWithTx(tx, id, p
 	mr.mock.ctrl.T.Helper()
 	varargs := append([]any{tx, id, param}, opts...)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "StrictUpdateWithTx", reflect.TypeOf((*MockAggregatedTextRepository)(nil).StrictUpdateWithTx), varargs...)
+}
+
+// SumByParam mocks base method.
+func (m *MockAggregatedTextRepository) SumByParam(ctx context.Context, param *model.AggregatedTextSearchParam, field string) (float64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SumByParam", ctx, param, field)
+	ret0, _ := ret[0].(float64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SumByParam indicates an expected call of SumByParam.
+func (mr *MockAggregatedTextRepositoryMockRecorder) SumByParam(ctx, param, field any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SumByParam", reflect.TypeOf((*MockAggregatedTextRepository)(nil).SumByParam), ctx, param, field)
+}
+
+// SumByParamWithTx mocks base method.
+func (m *MockAggregatedTextRepository) SumByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *model.AggregatedTextSearchParam, field string) (float64, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "SumByParamWithTx", ctx, tx, param, field)
+	ret0, _ := ret[0].(float64)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// SumByParamWithTx indicates an expected call of SumByParamWithTx.
+func (mr *MockAggregatedTextRepositoryMockRecorder) SumByParamWithTx(ctx, tx, param, field any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SumByParamWithTx", reflect.TypeOf((*MockAggregatedTextRepository)(nil).SumByParamWithTx), ctx, tx, param, field)
 }
 
 // Update mocks base method.

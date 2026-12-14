@@ -372,6 +372,7 @@ type AggregatedSearchParam struct {
 	Net       *QueryChainer
 	Scores    *QueryChainer
 	Code      *QueryChainer
+	TenantID  *QueryChainer
 	CreatedAt *QueryChainer
 	CreatedBy *QueryChainer
 	UpdatedAt *QueryChainer
@@ -406,6 +407,7 @@ type AggregatedUpdateParam struct {
 	Net       interface{}
 	Scores    interface{}
 	Code      interface{}
+	TenantID  interface{}
 	CreatedAt interface{}
 	CreatedBy interface{}
 	UpdatedAt interface{}
@@ -1936,6 +1938,60 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %#v gives no token to filter by", param.Code.Filter.Value)
+				}
+			}
+		}
+	}
+	if param.TenantID != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.TenantID.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of TenantID: %w", err)
+		}
+		if strict {
+			return query, 0, false, false, "", xerrors.New("invalid filter of TenantID: the search would read another path than the one of the field")
+		}
+		if err := param.TenantID.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of TenantID: %w", err)
+		}
+		for _, chain := range param.TenantID.QueryGroup {
+			query = query.Where("tenant.id", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.TenantID.OrderByDirection == 0 {
+					unordered = "tenant.id"
+				}
+			}
+		}
+		if direction := param.TenantID.OrderByDirection; direction > 0 {
+			query = query.OrderBy("tenant.id", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.TenantID.cursor.values) != 0
+			cursors = append(cursors, param.TenantID)
+		}
+		value, ok := param.TenantID.Filter.Value.(string)
+		for _, filter := range param.TenantID.Filter.FilterTypes {
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(AggregatedIndexLabelTenantIDEqual, param.TenantID.Filter.Value)
+						continue
+					}
+					target.Add(AggregatedIndexLabelTenantIDEqual, value)
+				}
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of TenantID: %#v gives no token to filter by", param.TenantID.Filter.Value)
 				}
 			}
 		}

@@ -206,7 +206,7 @@ func (qc *QueryChainer) cursorError(ordered bool) error {
 		return xerrors.New("a QueryChainer keeps one cursor, which another replaced")
 	case len(c.values) == 0:
 		return xerrors.New("the cursor has no value")
-	case qc.OrderByDirection == 0:
+	case qc.OrderByDirection != firestore.Asc && qc.OrderByDirection != firestore.Desc:
 		return xerrors.New("the cursor needs an order of the same QueryChainer")
 	}
 
