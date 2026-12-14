@@ -24,8 +24,8 @@ func TestAggregationByParam(t *testing.T) {
 	other := group + "-other"
 	half, oneAndHalf := 0.5, 1.5
 	subjects := []*model.Aggregated{
-		{Name: group + "-a", Group: group, Count: 1, Price: 1.5},
-		{Name: group + "-b", Group: group, Count: 2, Price: 2.5, Discount: &half},
+		{Name: group + "-a", Group: group, Count: 1, Price: 1.5, Elapsed: time.Second},
+		{Name: group + "-b", Group: group, Count: 2, Price: 2.5, Discount: &half, Elapsed: 2 * time.Second},
 		{Name: group + "-c", Group: group, Count: 3, Price: 3, Discount: &oneAndHalf},
 		{Name: group + "-d", Group: other, Count: 10, Price: 10},
 	}
@@ -88,6 +88,7 @@ func TestAggregationByParam(t *testing.T) {
 			"int":          {inGroup(group), "count", 3},
 			"float":        {inGroup(group), "price", 4},
 			"pointer":      {inGroup(group), "discount", 0.5},
+			"named type":   {inGroup(group), "elapsed", float64(3 * time.Second)},
 			"no documents": {inGroup(group + "-none"), "price", 0},
 		} {
 			got, err := repo.SumByParam(ctx, tc.param, tc.field)
