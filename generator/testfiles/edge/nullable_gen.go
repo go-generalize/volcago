@@ -1345,6 +1345,12 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		if err := param.ID.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
 		}
+		if err := param.ID.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
+		}
+		if strict && len(param.ID.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1372,6 +1378,9 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.First.Name.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of First.Name: %w", err)
+		}
+		if err := param.First.Name.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of First.Name: %w", err)
 		}
 		for _, chain := range param.First.Name.QueryGroup {
 			query = query.Where("first.name", chain.Operator, chain.Value)
@@ -1422,6 +1431,9 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		if err := param.Second.Name.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Second.Name: %w", err)
 		}
+		if err := param.Second.Name.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Second.Name: %w", err)
+		}
 		for _, chain := range param.Second.Name.QueryGroup {
 			query = query.Where("second.name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1470,6 +1482,9 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Third.Left.Name.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Left.Name: %w", err)
+		}
+		if err := param.Third.Left.Name.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Third.Left.Name: %w", err)
 		}
 		for _, chain := range param.Third.Left.Name.QueryGroup {
 			query = query.Where("third.left.name", chain.Operator, chain.Value)
@@ -1520,6 +1535,9 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		if err := param.Third.Right.Name.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Right.Name: %w", err)
 		}
+		if err := param.Third.Right.Name.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Third.Right.Name: %w", err)
+		}
 		for _, chain := range param.Third.Right.Name.QueryGroup {
 			query = query.Where("third.right.name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1568,6 +1586,9 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Third.Note.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Note: %w", err)
+		}
+		if err := param.Third.Note.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Third.Note: %w", err)
 		}
 		for _, chain := range param.Third.Note.QueryGroup {
 			query = query.Where("third.note", chain.Operator, chain.Value)
@@ -1618,6 +1639,9 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		if err := param.Plain.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Plain: %w", err)
 		}
+		if err := param.Plain.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Plain: %w", err)
+		}
 		for _, chain := range param.Plain.QueryGroup {
 			query = query.Where("plain", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1667,6 +1691,9 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		if err := param.Value.Name.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Value.Name: %w", err)
 		}
+		if err := param.Value.Name.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Value.Name: %w", err)
+		}
 		for _, chain := range param.Value.Name.QueryGroup {
 			query = query.Where("value.name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1715,6 +1742,9 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Last.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Last: %w", err)
+		}
+		if err := param.Last.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Last: %w", err)
 		}
 		for _, chain := range param.Last.QueryGroup {
 			query = query.Where("last", chain.Operator, chain.Value)

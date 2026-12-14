@@ -1250,6 +1250,12 @@ func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearch
 		if err := param.ID.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
 		}
+		if err := param.ID.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
+		}
+		if strict && len(param.ID.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1278,6 +1284,12 @@ func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearch
 		if err := param.Details.Left.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Details.Left: %w", err)
 		}
+		if err := param.Details.Left.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Details.Left: %w", err)
+		}
+		if strict && len(param.Details.Left.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Details.Left: the field has no index to filter by")
+		}
 		for _, chain := range param.Details.Left.QueryGroup {
 			query = query.Where("Details.Left", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1299,6 +1311,12 @@ func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearch
 		if err := param.Details.Right.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Details.Right: %w", err)
 		}
+		if err := param.Details.Right.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Details.Right: %w", err)
+		}
+		if strict && len(param.Details.Right.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Details.Right: the field has no index to filter by")
+		}
 		for _, chain := range param.Details.Right.QueryGroup {
 			query = query.Where("Details.Right", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1319,6 +1337,12 @@ func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearch
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Winner.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Winner: %w", err)
+		}
+		if err := param.Winner.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Winner: %w", err)
+		}
+		if strict && len(param.Winner.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Winner: the field has no index to filter by")
 		}
 		for _, chain := range param.Winner.QueryGroup {
 			query = query.Where("Winner", chain.Operator, chain.Value)

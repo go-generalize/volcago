@@ -1254,6 +1254,12 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 		if err := param.ID.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
 		}
+		if err := param.ID.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
+		}
+		if strict && len(param.ID.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1282,6 +1288,12 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 		if err := param.Public.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Public: %w", err)
 		}
+		if err := param.Public.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Public: %w", err)
+		}
+		if strict && len(param.Public.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Public: the field has no index to filter by")
+		}
 		for _, chain := range param.Public.QueryGroup {
 			query = query.Where("Public", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1302,6 +1314,12 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.A.B.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of A.B: %w", err)
+		}
+		if err := param.A.B.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of A.B: %w", err)
+		}
+		if strict && len(param.A.B.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of A.B: the field has no index to filter by")
 		}
 		for _, chain := range param.A.B.QueryGroup {
 			query = query.Where("a.b", chain.Operator, chain.Value)
@@ -1324,6 +1342,12 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 		if err := param.A_B.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of A_B: %w", err)
 		}
+		if err := param.A_B.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of A_B: %w", err)
+		}
+		if strict && len(param.A_B.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of A_B: the field has no index to filter by")
+		}
 		for _, chain := range param.A_B.QueryGroup {
 			query = query.Where("a_b", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1345,6 +1369,12 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 		if err := param.C.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of C: %w", err)
 		}
+		if err := param.C.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of C: %w", err)
+		}
+		if strict && len(param.C.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of C: the field has no index to filter by")
+		}
 		for _, chain := range param.C.QueryGroup {
 			query = query.Where("c", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1365,6 +1395,12 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Note.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Note: %w", err)
+		}
+		if err := param.Note.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Note: %w", err)
+		}
+		if strict && len(param.Note.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Note: the field has no index to filter by")
 		}
 		for _, chain := range param.Note.QueryGroup {
 			query = query.Where("note", chain.Operator, chain.Value)

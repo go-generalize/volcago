@@ -1268,6 +1268,12 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Identity.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Identity: %w", err)
 		}
+		if err := param.Identity.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Identity: %w", err)
+		}
+		if strict && len(param.Identity.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Identity: the field has no index to filter by")
+		}
 		for _, chain := range param.Identity.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1296,6 +1302,12 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Desc.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %w", err)
 		}
+		if err := param.Desc.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Desc: %w", err)
+		}
+		if strict && len(param.Desc.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Desc: the field has no index to filter by")
+		}
 		for _, chain := range param.Desc.QueryGroup {
 			query = query.Where("description", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1316,6 +1328,12 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Desc2.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc2: %w", err)
+		}
+		if err := param.Desc2.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Desc2: %w", err)
+		}
+		if strict && len(param.Desc2.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Desc2: the field has no index to filter by")
 		}
 		for _, chain := range param.Desc2.QueryGroup {
 			query = query.Where("desc2", chain.Operator, chain.Value)
@@ -1338,6 +1356,12 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Created.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Created: %w", err)
 		}
+		if err := param.Created.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Created: %w", err)
+		}
+		if strict && len(param.Created.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Created: the field has no index to filter by")
+		}
 		for _, chain := range param.Created.QueryGroup {
 			query = query.Where("created", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1358,6 +1382,12 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.ReservedDate.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ReservedDate: %w", err)
+		}
+		if err := param.ReservedDate.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ReservedDate: %w", err)
+		}
+		if strict && len(param.ReservedDate.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of ReservedDate: the field has no index to filter by")
 		}
 		for _, chain := range param.ReservedDate.QueryGroup {
 			query = query.Where("reservedDate", chain.Operator, chain.Value)
@@ -1380,6 +1410,12 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Done.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Done: %w", err)
 		}
+		if err := param.Done.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Done: %w", err)
+		}
+		if strict && len(param.Done.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Done: the field has no index to filter by")
+		}
 		for _, chain := range param.Done.QueryGroup {
 			query = query.Where("done", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1400,6 +1436,12 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Done2.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Done2: %w", err)
+		}
+		if err := param.Done2.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Done2: %w", err)
+		}
+		if strict && len(param.Done2.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Done2: the field has no index to filter by")
 		}
 		for _, chain := range param.Done2.QueryGroup {
 			query = query.Where("done2", chain.Operator, chain.Value)
@@ -1422,6 +1464,12 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Count.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count: %w", err)
 		}
+		if err := param.Count.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Count: %w", err)
+		}
+		if strict && len(param.Count.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Count: the field has no index to filter by")
+		}
 		for _, chain := range param.Count.QueryGroup {
 			query = query.Where("count", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1442,6 +1490,12 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Count64.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count64: %w", err)
+		}
+		if err := param.Count64.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Count64: %w", err)
+		}
+		if strict && len(param.Count64.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Count64: the field has no index to filter by")
 		}
 		for _, chain := range param.Count64.QueryGroup {
 			query = query.Where("count64", chain.Operator, chain.Value)
@@ -1464,6 +1518,12 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.NameList.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of NameList: %w", err)
 		}
+		if err := param.NameList.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of NameList: %w", err)
+		}
+		if strict && len(param.NameList.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of NameList: the field has no index to filter by")
+		}
 		for _, chain := range param.NameList.QueryGroup {
 			query = query.Where("nameList", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1484,6 +1544,12 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Proportion.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Proportion: %w", err)
+		}
+		if err := param.Proportion.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Proportion: %w", err)
+		}
+		if strict && len(param.Proportion.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Proportion: the field has no index to filter by")
 		}
 		for _, chain := range param.Proportion.QueryGroup {
 			query = query.Where("proportion", chain.Operator, chain.Value)
@@ -1506,6 +1572,12 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Geo.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Geo: %w", err)
 		}
+		if err := param.Geo.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Geo: %w", err)
+		}
+		if strict && len(param.Geo.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Geo: the field has no index to filter by")
+		}
 		for _, chain := range param.Geo.QueryGroup {
 			query = query.Where("geo", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1527,6 +1599,12 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Sub.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Sub: %w", err)
 		}
+		if err := param.Sub.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Sub: %w", err)
+		}
+		if strict && len(param.Sub.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Sub: the field has no index to filter by")
+		}
 		for _, chain := range param.Sub.QueryGroup {
 			query = query.Where("sub", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1547,6 +1625,12 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Flag.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Flag: %w", err)
+		}
+		if err := param.Flag.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Flag: %w", err)
+		}
+		if strict && len(param.Flag.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Flag: the field has no index to filter by")
 		}
 		for _, chain := range param.Flag.QueryGroup {
 			query = query.Where("flag", chain.Operator, chain.Value)

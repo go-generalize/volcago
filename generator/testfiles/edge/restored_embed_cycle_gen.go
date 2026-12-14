@@ -1242,6 +1242,12 @@ func (repo *restoredEmbedCycleRepository) buildSearchQuery(param *RestoredEmbedC
 		if err := param.ID.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
 		}
+		if err := param.ID.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
+		}
+		if strict && len(param.ID.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1269,6 +1275,12 @@ func (repo *restoredEmbedCycleRepository) buildSearchQuery(param *RestoredEmbedC
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Second.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Second: %w", err)
+		}
+		if err := param.Second.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Second: %w", err)
+		}
+		if strict && len(param.Second.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Second: the field has no index to filter by")
 		}
 		for _, chain := range param.Second.QueryGroup {
 			query = query.Where("Second", chain.Operator, chain.Value)

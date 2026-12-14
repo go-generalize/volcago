@@ -1233,6 +1233,12 @@ func (repo *cursorNamedRepository) buildSearchQuery(param *CursorNamedSearchPara
 		if err := param.ID.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
 		}
+		if err := param.ID.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
+		}
+		if strict && len(param.ID.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1261,6 +1267,12 @@ func (repo *cursorNamedRepository) buildSearchQuery(param *CursorNamedSearchPara
 		if err := param.CursorBefore.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of CursorBefore: %w", err)
 		}
+		if err := param.CursorBefore.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of CursorBefore: %w", err)
+		}
+		if strict && len(param.CursorBefore.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of CursorBefore: the field has no index to filter by")
+		}
 		for _, chain := range param.CursorBefore.QueryGroup {
 			query = query.Where("cursorBefore", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1281,6 +1293,12 @@ func (repo *cursorNamedRepository) buildSearchQuery(param *CursorNamedSearchPara
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.CursorExclusive.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of CursorExclusive: %w", err)
+		}
+		if err := param.CursorExclusive.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of CursorExclusive: %w", err)
+		}
+		if strict && len(param.CursorExclusive.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of CursorExclusive: the field has no index to filter by")
 		}
 		for _, chain := range param.CursorExclusive.QueryGroup {
 			query = query.Where("cursorExclusive", chain.Operator, chain.Value)

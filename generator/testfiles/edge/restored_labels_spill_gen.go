@@ -1304,6 +1304,12 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 		if err := param.ID.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
 		}
+		if err := param.ID.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
+		}
+		if strict && len(param.ID.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1331,6 +1337,9 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Aardvark.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Aardvark: %w", err)
+		}
+		if err := param.Aardvark.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Aardvark: %w", err)
 		}
 		for _, chain := range param.Aardvark.QueryGroup {
 			query = query.Where("aardvark", chain.Operator, chain.Value)
@@ -1380,6 +1389,9 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 		if err := param.Abacus.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Abacus: %w", err)
 		}
+		if err := param.Abacus.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Abacus: %w", err)
+		}
 		for _, chain := range param.Abacus.QueryGroup {
 			query = query.Where("abacus", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1428,6 +1440,9 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 		if err := param.A1.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of A1: %w", err)
 		}
+		if err := param.A1.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of A1: %w", err)
+		}
 		for _, chain := range param.A1.QueryGroup {
 			query = query.Where("A1", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1475,6 +1490,9 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Acorn.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Acorn: %w", err)
+		}
+		if err := param.Acorn.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Acorn: %w", err)
 		}
 		for _, chain := range param.Acorn.QueryGroup {
 			query = query.Where("acorn", chain.Operator, chain.Value)

@@ -1250,6 +1250,12 @@ func (repo *ignoredRepository) buildSearchQuery(param *IgnoredSearchParam, stric
 		if err := param.ID.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
 		}
+		if err := param.ID.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
+		}
+		if strict && len(param.ID.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1278,6 +1284,12 @@ func (repo *ignoredRepository) buildSearchQuery(param *IgnoredSearchParam, stric
 		if err := param.Name.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Name: %w", err)
 		}
+		if err := param.Name.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Name: %w", err)
+		}
+		if strict && len(param.Name.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Name: the field has no index to filter by")
+		}
 		for _, chain := range param.Name.QueryGroup {
 			query = query.Where("name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1299,6 +1311,12 @@ func (repo *ignoredRepository) buildSearchQuery(param *IgnoredSearchParam, stric
 		if err := param.JSONOnly.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of JSONOnly: %w", err)
 		}
+		if err := param.JSONOnly.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of JSONOnly: %w", err)
+		}
+		if strict && len(param.JSONOnly.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of JSONOnly: the field has no index to filter by")
+		}
 		for _, chain := range param.JSONOnly.QueryGroup {
 			query = query.Where("JSONOnly", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1319,6 +1337,12 @@ func (repo *ignoredRepository) buildSearchQuery(param *IgnoredSearchParam, stric
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Nested.Kept.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Nested.Kept: %w", err)
+		}
+		if err := param.Nested.Kept.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Nested.Kept: %w", err)
+		}
+		if strict && len(param.Nested.Kept.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Nested.Kept: the field has no index to filter by")
 		}
 		for _, chain := range param.Nested.Kept.QueryGroup {
 			query = query.Where("nested.kept", chain.Operator, chain.Value)

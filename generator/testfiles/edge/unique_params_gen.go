@@ -1256,6 +1256,12 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 		if err := param.ID.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
 		}
+		if err := param.ID.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
+		}
+		if strict && len(param.ID.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1284,6 +1290,12 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 		if err := param.Ctx.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Ctx: %w", err)
 		}
+		if err := param.Ctx.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Ctx: %w", err)
+		}
+		if strict && len(param.Ctx.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Ctx: the field has no index to filter by")
+		}
 		for _, chain := range param.Ctx.QueryGroup {
 			query = query.Where("ctx", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1304,6 +1316,12 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Tx.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Tx: %w", err)
+		}
+		if err := param.Tx.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Tx: %w", err)
+		}
+		if strict && len(param.Tx.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Tx: the field has no index to filter by")
 		}
 		for _, chain := range param.Tx.QueryGroup {
 			query = query.Where("tx", chain.Operator, chain.Value)
@@ -1326,6 +1344,12 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 		if err := param.Opts.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Opts: %w", err)
 		}
+		if err := param.Opts.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Opts: %w", err)
+		}
+		if strict && len(param.Opts.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Opts: the field has no index to filter by")
+		}
 		for _, chain := range param.Opts.QueryGroup {
 			query = query.Where("opts", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1347,6 +1371,12 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 		if err := param.Repo.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Repo: %w", err)
 		}
+		if err := param.Repo.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Repo: %w", err)
+		}
+		if strict && len(param.Repo.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Repo: the field has no index to filter by")
+		}
 		for _, chain := range param.Repo.QueryGroup {
 			query = query.Where("repo", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1367,6 +1397,12 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Value.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Value: %w", err)
+		}
+		if err := param.Value.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Value: %w", err)
+		}
+		if strict && len(param.Value.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Value: the field has no index to filter by")
 		}
 		for _, chain := range param.Value.QueryGroup {
 			query = query.Where("value", chain.Operator, chain.Value)

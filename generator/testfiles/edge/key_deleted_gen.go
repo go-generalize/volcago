@@ -1242,6 +1242,12 @@ func (repo *keyDeletedRepository) buildSearchQuery(param *KeyDeletedSearchParam,
 		if err := param.Deleted.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Deleted: %w", err)
 		}
+		if err := param.Deleted.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Deleted: %w", err)
+		}
+		if strict && len(param.Deleted.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Deleted: the field has no index to filter by")
+		}
 		for _, chain := range param.Deleted.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1269,6 +1275,12 @@ func (repo *keyDeletedRepository) buildSearchQuery(param *KeyDeletedSearchParam,
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Name.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Name: %w", err)
+		}
+		if err := param.Name.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Name: %w", err)
+		}
+		if strict && len(param.Name.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Name: the field has no index to filter by")
 		}
 		for _, chain := range param.Name.QueryGroup {
 			query = query.Where("name", chain.Operator, chain.Value)

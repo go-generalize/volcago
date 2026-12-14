@@ -1316,6 +1316,12 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 		if err := param.ID.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
 		}
+		if err := param.ID.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
+		}
+		if strict && len(param.ID.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1343,6 +1349,9 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.UserName.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UserName: %w", err)
+		}
+		if err := param.UserName.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of UserName: %w", err)
 		}
 		for _, chain := range param.UserName.QueryGroup {
 			query = query.Where("userName", chain.Operator, chain.Value)
@@ -1393,6 +1402,9 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 		if err := param.UserNote.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UserNote: %w", err)
 		}
+		if err := param.UserNote.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of UserNote: %w", err)
+		}
 		for _, chain := range param.UserNote.QueryGroup {
 			query = query.Where("userNote", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1441,6 +1453,9 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.UsedName.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UsedName: %w", err)
+		}
+		if err := param.UsedName.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of UsedName: %w", err)
 		}
 		for _, chain := range param.UsedName.QueryGroup {
 			query = query.Where("usedName", chain.Operator, chain.Value)
@@ -1498,6 +1513,9 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 		if err := param.NickName.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of NickName: %w", err)
 		}
+		if err := param.NickName.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of NickName: %w", err)
+		}
 		for _, chain := range param.NickName.QueryGroup {
 			query = query.Where("nickName", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1546,6 +1564,9 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Nested.UserName.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Nested.UserName: %w", err)
+		}
+		if err := param.Nested.UserName.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Nested.UserName: %w", err)
 		}
 		for _, chain := range param.Nested.UserName.QueryGroup {
 			query = query.Where("nested.userName", chain.Operator, chain.Value)

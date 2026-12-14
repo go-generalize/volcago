@@ -1239,6 +1239,12 @@ func (repo *aggregatedTextRepository) buildSearchQuery(param *AggregatedTextSear
 		if err := param.ID.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
 		}
+		if err := param.ID.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
+		}
+		if strict && len(param.ID.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1266,6 +1272,12 @@ func (repo *aggregatedTextRepository) buildSearchQuery(param *AggregatedTextSear
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Text.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Text: %w", err)
+		}
+		if err := param.Text.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Text: %w", err)
+		}
+		if strict && len(param.Text.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Text: the field has no index to filter by")
 		}
 		for _, chain := range param.Text.QueryGroup {
 			query = query.Where("text", chain.Operator, chain.Value)
@@ -1480,6 +1492,8 @@ func (repo *aggregatedTextRepository) countByParam(ctx context.Context, tx *fire
 // aggregateByParam runs one aggregation, count, sum or avg, of the documents that param finds, in tx
 // unless it is nil. field is the field of sum and avg.
 func (repo *aggregatedTextRepository) aggregateByParam(ctx context.Context, tx *firestore.Transaction, param *AggregatedTextSearchParam, kind, field string) (*firestorepb.Value, error) {
+	var path firestore.FieldPath
+
 	query, _, _, _, _, err := repo.buildSearchQuery(param, true)
 	if err != nil {
 		return nil, err
@@ -1489,9 +1503,9 @@ func (repo *aggregatedTextRepository) aggregateByParam(ctx context.Context, tx *
 	aq := query.NewAggregationQuery()
 	switch kind {
 	case "sum":
-		aq = aq.WithSum(field, alias)
+		aq = aq.WithSumPath(path, alias)
 	case "avg":
-		aq = aq.WithAvg(field, alias)
+		aq = aq.WithAvgPath(path, alias)
 	default:
 		aq = aq.WithCount(alias)
 	}

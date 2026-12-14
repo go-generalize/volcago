@@ -1242,6 +1242,12 @@ func (repo *keyStringRepository) buildSearchQuery(param *KeyStringSearchParam, s
 		if err := param.String.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of String: %w", err)
 		}
+		if err := param.String.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of String: %w", err)
+		}
+		if strict && len(param.String.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of String: the field has no index to filter by")
+		}
 		for _, chain := range param.String.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1269,6 +1275,12 @@ func (repo *keyStringRepository) buildSearchQuery(param *KeyStringSearchParam, s
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Name.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Name: %w", err)
+		}
+		if err := param.Name.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Name: %w", err)
+		}
+		if strict && len(param.Name.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Name: the field has no index to filter by")
 		}
 		for _, chain := range param.Name.QueryGroup {
 			query = query.Where("name", chain.Operator, chain.Value)

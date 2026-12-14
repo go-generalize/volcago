@@ -1242,6 +1242,12 @@ func (repo *restoredCycleRepository) buildSearchQuery(param *RestoredCycleSearch
 		if err := param.ID.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
 		}
+		if err := param.ID.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
+		}
+		if strict && len(param.ID.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1269,6 +1275,12 @@ func (repo *restoredCycleRepository) buildSearchQuery(param *RestoredCycleSearch
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Winner.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Winner: %w", err)
+		}
+		if err := param.Winner.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Winner: %w", err)
+		}
+		if strict && len(param.Winner.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Winner: the field has no index to filter by")
 		}
 		for _, chain := range param.Winner.QueryGroup {
 			query = query.Where("Winner", chain.Operator, chain.Value)

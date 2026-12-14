@@ -1352,6 +1352,12 @@ func (repo *subTaskRepository) buildSearchQuery(param *SubTaskSearchParam, stric
 		if err := param.ID.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
 		}
+		if err := param.ID.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
+		}
+		if strict && len(param.ID.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1379,6 +1385,12 @@ func (repo *subTaskRepository) buildSearchQuery(param *SubTaskSearchParam, stric
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.IsSubCollection.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of IsSubCollection: %w", err)
+		}
+		if err := param.IsSubCollection.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of IsSubCollection: %w", err)
+		}
+		if strict && len(param.IsSubCollection.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of IsSubCollection: the field has no index to filter by")
 		}
 		for _, chain := range param.IsSubCollection.QueryGroup {
 			query = query.Where("IsSubCollection", chain.Operator, chain.Value)

@@ -1235,6 +1235,12 @@ func (repo *bookingRepository) buildSearchQuery(param *BookingSearchParam, stric
 		if err := param.Reservation.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Reservation: %w", err)
 		}
+		if err := param.Reservation.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Reservation: %w", err)
+		}
+		if strict && len(param.Reservation.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Reservation: the field has no index to filter by")
+		}
 		for _, chain := range param.Reservation.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1262,6 +1268,12 @@ func (repo *bookingRepository) buildSearchQuery(param *BookingSearchParam, stric
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Note.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Note: %w", err)
+		}
+		if err := param.Note.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Note: %w", err)
+		}
+		if strict && len(param.Note.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Note: the field has no index to filter by")
 		}
 		for _, chain := range param.Note.QueryGroup {
 			query = query.Where("note", chain.Operator, chain.Value)

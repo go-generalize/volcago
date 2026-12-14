@@ -27,6 +27,10 @@ const (
 	AggregatedIndexLabelElapsedSuffix   = "e2"  // suffix-match of Elapsed
 	AggregatedIndexLabelElapsedLike     = "e3"  // like-match of Elapsed
 	AggregatedIndexLabelElapsedEqual    = "e4"  // perfect-match of Elapsed
+	AggregatedIndexLabelNetPrefix       = "n5"  // prefix-match of Net
+	AggregatedIndexLabelNetSuffix       = "n6"  // suffix-match of Net
+	AggregatedIndexLabelNetLike         = "n7"  // like-match of Net
+	AggregatedIndexLabelNetEqual        = "n8"  // perfect-match of Net
 	AggregatedIndexLabelScoresPrefix    = "s1"  // prefix-match of Scores
 	AggregatedIndexLabelScoresSuffix    = "s2"  // suffix-match of Scores
 	AggregatedIndexLabelScoresLike      = "s3"  // like-match of Scores

@@ -1376,6 +1376,12 @@ func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam, str
 		if err := param.ID.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
 		}
+		if err := param.ID.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
+		}
+		if strict && len(param.ID.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1404,6 +1410,12 @@ func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam, str
 		if err := param.Text.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Text: %w", err)
 		}
+		if err := param.Text.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Text: %w", err)
+		}
+		if strict && len(param.Text.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Text: the field has no index to filter by")
+		}
 		for _, chain := range param.Text.QueryGroup {
 			query = query.Where("text", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1424,6 +1436,12 @@ func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam, str
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Flag.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Flag: %w", err)
+		}
+		if err := param.Flag.cursorError(false); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Flag: %w", err)
+		}
+		if strict && len(param.Flag.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Flag: the field has no index to filter by")
 		}
 		for _, chain := range param.Flag.QueryGroup {
 			items, ok := chain.Value.(map[string]float64)
@@ -1450,6 +1468,12 @@ func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam, str
 		if err := param.CreatedAt.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedAt: %w", err)
 		}
+		if err := param.CreatedAt.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of CreatedAt: %w", err)
+		}
+		if strict && len(param.CreatedAt.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of CreatedAt: the field has no index to filter by")
+		}
 		for _, chain := range param.CreatedAt.QueryGroup {
 			query = query.Where("createdAt", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1470,6 +1494,12 @@ func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam, str
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.CreatedBy.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedBy: %w", err)
+		}
+		if err := param.CreatedBy.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of CreatedBy: %w", err)
+		}
+		if strict && len(param.CreatedBy.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of CreatedBy: the field has no index to filter by")
 		}
 		for _, chain := range param.CreatedBy.QueryGroup {
 			query = query.Where("createdBy", chain.Operator, chain.Value)
@@ -1492,6 +1522,12 @@ func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam, str
 		if err := param.UpdatedAt.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedAt: %w", err)
 		}
+		if err := param.UpdatedAt.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of UpdatedAt: %w", err)
+		}
+		if strict && len(param.UpdatedAt.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of UpdatedAt: the field has no index to filter by")
+		}
 		for _, chain := range param.UpdatedAt.QueryGroup {
 			query = query.Where("updatedAt", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1512,6 +1548,12 @@ func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam, str
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.UpdatedBy.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedBy: %w", err)
+		}
+		if err := param.UpdatedBy.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of UpdatedBy: %w", err)
+		}
+		if strict && len(param.UpdatedBy.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of UpdatedBy: the field has no index to filter by")
 		}
 		for _, chain := range param.UpdatedBy.QueryGroup {
 			query = query.Where("updatedBy", chain.Operator, chain.Value)
@@ -1534,6 +1576,12 @@ func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam, str
 		if err := param.DeletedAt.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedAt: %w", err)
 		}
+		if err := param.DeletedAt.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of DeletedAt: %w", err)
+		}
+		if strict && len(param.DeletedAt.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of DeletedAt: the field has no index to filter by")
+		}
 		for _, chain := range param.DeletedAt.QueryGroup {
 			query = query.Where("deletedAt", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1555,6 +1603,12 @@ func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam, str
 		if err := param.DeletedBy.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedBy: %w", err)
 		}
+		if err := param.DeletedBy.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of DeletedBy: %w", err)
+		}
+		if strict && len(param.DeletedBy.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of DeletedBy: the field has no index to filter by")
+		}
 		for _, chain := range param.DeletedBy.QueryGroup {
 			query = query.Where("deletedBy", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1575,6 +1629,12 @@ func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam, str
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Version.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Version: %w", err)
+		}
+		if err := param.Version.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Version: %w", err)
+		}
+		if strict && len(param.Version.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Version: the field has no index to filter by")
 		}
 		for _, chain := range param.Version.QueryGroup {
 			query = query.Where("version", chain.Operator, chain.Value)

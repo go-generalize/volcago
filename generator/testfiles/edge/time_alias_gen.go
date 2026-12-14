@@ -1395,6 +1395,12 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		if err := param.ID.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
 		}
+		if err := param.ID.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
+		}
+		if strict && len(param.ID.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1423,6 +1429,12 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		if err := param.Name.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Name: %w", err)
 		}
+		if err := param.Name.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Name: %w", err)
+		}
+		if strict && len(param.Name.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Name: the field has no index to filter by")
+		}
 		for _, chain := range param.Name.QueryGroup {
 			query = query.Where("name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1443,6 +1455,12 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.CreatedAt.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedAt: %w", err)
+		}
+		if err := param.CreatedAt.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of CreatedAt: %w", err)
+		}
+		if strict && len(param.CreatedAt.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of CreatedAt: the field has no index to filter by")
 		}
 		for _, chain := range param.CreatedAt.QueryGroup {
 			query = query.Where("createdAt", chain.Operator, chain.Value)
@@ -1465,6 +1483,12 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		if err := param.CreatedBy.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedBy: %w", err)
 		}
+		if err := param.CreatedBy.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of CreatedBy: %w", err)
+		}
+		if strict && len(param.CreatedBy.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of CreatedBy: the field has no index to filter by")
+		}
 		for _, chain := range param.CreatedBy.QueryGroup {
 			query = query.Where("createdBy", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1485,6 +1509,12 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.UpdatedAt.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedAt: %w", err)
+		}
+		if err := param.UpdatedAt.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of UpdatedAt: %w", err)
+		}
+		if strict && len(param.UpdatedAt.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of UpdatedAt: the field has no index to filter by")
 		}
 		for _, chain := range param.UpdatedAt.QueryGroup {
 			query = query.Where("updatedAt", chain.Operator, chain.Value)
@@ -1507,6 +1537,12 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		if err := param.UpdatedBy.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedBy: %w", err)
 		}
+		if err := param.UpdatedBy.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of UpdatedBy: %w", err)
+		}
+		if strict && len(param.UpdatedBy.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of UpdatedBy: the field has no index to filter by")
+		}
 		for _, chain := range param.UpdatedBy.QueryGroup {
 			query = query.Where("updatedBy", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1527,6 +1563,12 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.DeletedAt.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedAt: %w", err)
+		}
+		if err := param.DeletedAt.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of DeletedAt: %w", err)
+		}
+		if strict && len(param.DeletedAt.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of DeletedAt: the field has no index to filter by")
 		}
 		for _, chain := range param.DeletedAt.QueryGroup {
 			query = query.Where("deletedAt", chain.Operator, chain.Value)
@@ -1549,6 +1591,12 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		if err := param.DeletedBy.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedBy: %w", err)
 		}
+		if err := param.DeletedBy.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of DeletedBy: %w", err)
+		}
+		if strict && len(param.DeletedBy.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of DeletedBy: the field has no index to filter by")
+		}
 		for _, chain := range param.DeletedBy.QueryGroup {
 			query = query.Where("deletedBy", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1569,6 +1617,12 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Version.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Version: %w", err)
+		}
+		if err := param.Version.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Version: %w", err)
+		}
+		if strict && len(param.Version.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Version: the field has no index to filter by")
 		}
 		for _, chain := range param.Version.QueryGroup {
 			query = query.Where("version", chain.Operator, chain.Value)
@@ -1591,6 +1645,12 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		if err := param.Pointer.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Pointer: %w", err)
 		}
+		if err := param.Pointer.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Pointer: %w", err)
+		}
+		if strict && len(param.Pointer.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Pointer: the field has no index to filter by")
+		}
 		for _, chain := range param.Pointer.QueryGroup {
 			query = query.Where("pointer", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1611,6 +1671,12 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.List.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of List: %w", err)
+		}
+		if err := param.List.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of List: %w", err)
+		}
+		if strict && len(param.List.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of List: the field has no index to filter by")
 		}
 		for _, chain := range param.List.QueryGroup {
 			query = query.Where("list", chain.Operator, chain.Value)
@@ -1633,6 +1699,12 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		if err := param.PtrList.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of PtrList: %w", err)
 		}
+		if err := param.PtrList.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of PtrList: %w", err)
+		}
+		if strict && len(param.PtrList.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of PtrList: the field has no index to filter by")
+		}
 		for _, chain := range param.PtrList.QueryGroup {
 			query = query.Where("ptrList", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1653,6 +1725,12 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Map.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Map: %w", err)
+		}
+		if err := param.Map.cursorError(false); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Map: %w", err)
+		}
+		if strict && len(param.Map.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Map: the field has no index to filter by")
 		}
 		for _, chain := range param.Map.QueryGroup {
 			items, ok := chain.Value.(map[string]interface{})
@@ -1679,6 +1757,12 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		if err := param.Nested.At.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Nested.At: %w", err)
 		}
+		if err := param.Nested.At.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Nested.At: %w", err)
+		}
+		if strict && len(param.Nested.At.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Nested.At: the field has no index to filter by")
+		}
 		for _, chain := range param.Nested.At.QueryGroup {
 			query = query.Where("nested.at", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1699,6 +1783,12 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.Nested.Ptr.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Nested.Ptr: %w", err)
+		}
+		if err := param.Nested.Ptr.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Nested.Ptr: %w", err)
+		}
+		if strict && len(param.Nested.Ptr.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Nested.Ptr: the field has no index to filter by")
 		}
 		for _, chain := range param.Nested.Ptr.QueryGroup {
 			query = query.Where("nested.ptr", chain.Operator, chain.Value)

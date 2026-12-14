@@ -1244,6 +1244,12 @@ func (repo *restoredUnsupportedRepository) buildSearchQuery(param *RestoredUnsup
 		if err := param.ID.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
 		}
+		if err := param.ID.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
+		}
+		if strict && len(param.ID.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1272,6 +1278,12 @@ func (repo *restoredUnsupportedRepository) buildSearchQuery(param *RestoredUnsup
 		if err := param.R.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of R: %w", err)
 		}
+		if err := param.R.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of R: %w", err)
+		}
+		if strict && len(param.R.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of R: the field has no index to filter by")
+		}
 		for _, chain := range param.R.QueryGroup {
 			query = query.Where("R", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1292,6 +1304,12 @@ func (repo *restoredUnsupportedRepository) buildSearchQuery(param *RestoredUnsup
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.S.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of S: %w", err)
+		}
+		if err := param.S.cursorError(true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of S: %w", err)
+		}
+		if strict && len(param.S.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of S: the field has no index to filter by")
 		}
 		for _, chain := range param.S.QueryGroup {
 			query = query.Where("S", chain.Operator, chain.Value)
