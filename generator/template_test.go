@@ -1,6 +1,9 @@
 package generator
 
 import (
+	"go/token"
+	gotypes "go/types"
+	"path"
 	"reflect"
 	"strings"
 	"testing"
@@ -141,5 +144,31 @@ func TestAggregationStoredPaths(t *testing.T) {
 	const want = "\t\tcase \"price\", \"kept.fee\":\n"
 	if got := string(contentOf(t, files, "model_gen.go")); !strings.Contains(got, want) {
 		t.Errorf("the number fields of SumByParam are not %q:\n%s", want, got)
+	}
+}
+
+// TestFirestorePathsOfValues checks that the paths end at a struct that the Firestore SDK stores as one
+// value, such as a protobuf timestamp, and go on through another struct.
+func TestFirestorePathsOfValues(t *testing.T) {
+	field := func(name string, typ gotypes.Type) *gotypes.Var {
+		return gotypes.NewField(token.NoPos, nil, name, typ, false)
+	}
+	named := func(pkg, name string, under *gotypes.Struct) *gotypes.Named {
+		p := gotypes.NewPackage(pkg, path.Base(pkg))
+		return gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, p, name, nil), under, nil)
+	}
+	numbers := gotypes.NewStruct([]*gotypes.Var{
+		field("Seconds", gotypes.Typ[gotypes.Int64]), field("Nanos", gotypes.Typ[gotypes.Int32]),
+	}, nil)
+	model := gotypes.NewStruct([]*gotypes.Var{
+		field("When", gotypes.NewPointer(named("google.golang.org/protobuf/types/known/timestamppb", "Timestamp", numbers))),
+		field("Span", named("example.com/model", "Span", numbers)),
+	}, []string{`firestore:"when"`, `firestore:"span"`})
+
+	paths := map[string]bool{}
+	firestorePaths(model, "", paths, map[*gotypes.Struct]bool{})
+	want := map[string]bool{"when": true, "span.Seconds": true, "span.Nanos": true}
+	if !reflect.DeepEqual(paths, want) {
+		t.Errorf("firestorePaths() = %v, want %v", paths, want)
 	}
 }

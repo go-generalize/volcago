@@ -21,6 +21,9 @@ import (
 // indexesField is the name of the field that holds the indexes of the struct.
 const indexesField = "Indexes"
 
+// timePackage is the path of the package of time.Time.
+const timePackage = "time"
+
 // keyValueName is the name of the parameter and of the variables that hold the key in the generated code.
 const keyValueName = "id"
 
@@ -380,7 +383,7 @@ func metaTimeAssignable(want string, field, timeType gotypes.Type) bool {
 
 	n, ok := t.(*gotypes.Named)
 
-	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "time" && n.Obj().Name() == "Time"
+	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == timePackage && n.Obj().Name() == "Time"
 }
 
 // findPackage returns the package with the path, among pkg and the packages that it imports, directly
@@ -694,10 +697,37 @@ func firestorePaths(s *gotypes.Struct, prefix string, paths map[string]bool, onP
 			continue
 		}
 		path := strings.Join(sliceutil.RemoveEmpty([]string{prefix, name}), ".")
-		if inner := goStructOf(fs[0].Type()); inner != nil {
+		if inner := goStructOf(fs[0].Type()); inner != nil && !storedAsValue(fs[0].Type()) {
 			firestorePaths(inner, path, paths, onPath)
 			continue
 		}
 		paths[path] = true
 	}
+}
+
+// valuePackages are the packages whose structs the Firestore SDK stores as one value, such as a
+// timestamp or a reference, and not as a map of their fields.
+var valuePackages = map[string]bool{
+	timePackage: true,
+	"google.golang.org/protobuf/types/known/timestamppb": true,
+	"google.golang.org/genproto/googleapis/type/latlng":  true,
+	"cloud.google.com/go/firestore":                      true,
+}
+
+// storedAsValue is whether t, or what it points to, is a struct of valuePackages.
+func storedAsValue(t gotypes.Type) bool {
+	t = gotypes.Unalias(t)
+	for {
+		p, ok := t.(*gotypes.Pointer)
+		if !ok {
+			break
+		}
+		t = gotypes.Unalias(p.Elem())
+	}
+	named, ok := t.(*gotypes.Named)
+	if !ok || named.Obj().Pkg() == nil {
+		return false
+	}
+
+	return valuePackages[named.Obj().Pkg().Path()]
 }
