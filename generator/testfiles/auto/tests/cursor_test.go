@@ -115,6 +115,41 @@ func TestSearchByParamCursorDirection(t *testing.T) {
 		}
 	})
 
+	t.Run("RangeFilterOrdered", func(t *testing.T) {
+		param := newParam(ids[5], true, true, 2)
+		param.Count = model.NewQueryChainer().GreaterThan(0).Asc()
+		tasks, paging, err := taskRepo.SearchByParam(ctx, param)
+		if err != nil {
+			t.Fatalf("%+v", err)
+		}
+		got := make([]int, 0, len(tasks))
+		for _, tk := range tasks {
+			got = append(got, tk.Count)
+		}
+		if !reflect.DeepEqual(got, []int{3, 4}) || paging.NextCursorKey != ids[3] {
+			t.Fatalf("got %v and next %q, want [3 4] and %q", got, paging.NextCursorKey, ids[3])
+		}
+	})
+
+	// Firestore orders by a range-filtered field that the query does not order by after the document
+	// ID once a cursor is given, so the pages could skip or repeat documents.
+	for _, tt := range []struct {
+		name              string
+		before, exclusive bool
+	}{
+		{name: "RangeFilterNeedsOrderByBefore", before: true},
+		{name: "RangeFilterNeedsOrderByExclusive", exclusive: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			param := newParam(ids[3], tt.before, tt.exclusive, 2)
+			param.Count64 = model.NewQueryChainer().GreaterThanOrEqual(0)
+			_, _, err := taskRepo.SearchByParam(ctx, param)
+			if err == nil || !strings.Contains(err.Error(), "need an OrderBy on count64") {
+				t.Fatalf("err = %v, want the error for the range filter on count64 without an OrderBy", err)
+			}
+		})
+	}
+
 	t.Run("WithTx", func(t *testing.T) {
 		err := taskRepo.RunInTransaction()(ctx, func(cx context.Context, tx *firestore.Transaction) error {
 			tasks, paging, err := taskRepo.SearchByParamWithTx(tx, newParam(ids[5], true, true, 2))
