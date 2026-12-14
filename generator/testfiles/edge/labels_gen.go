@@ -8,7 +8,6 @@ import (
 	"cloud.google.com/go/firestore"
 	"github.com/go-utils/xim"
 	"golang.org/x/xerrors"
-	"google.golang.org/api/iterator"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -332,6 +331,11 @@ type LabelsSearchParam struct {
 
 	CursorKey   string
 	CursorLimit int
+	// CursorBefore takes the documents before CursorKey, or the last ones without it, instead of those
+	// after it. They are returned in the order of the query, which needs an OrderBy.
+	CursorBefore bool
+	// CursorExclusive leaves the document of CursorKey out.
+	CursorExclusive bool
 }
 
 // LabelsUpdateParam - params for strict updates
@@ -1216,19 +1220,15 @@ func (repo *labelsRepository) runQuery(v interface{}, query firestore.Query) ([]
 		return nil, xerrors.Errorf("invalid type: %v", v)
 	}
 
-	defer iter.Stop()
+	// GetAll, not Next: Next refuses a query with LimitToLast, which GetAll also returns in order.
+	docs, err := iter.GetAll()
+	if err != nil {
+		return nil, xerrors.Errorf("error in GetAll method: %w", err)
+	}
 
-	subjects := make([]*Labels, 0)
+	subjects := make([]*Labels, 0, len(docs))
 
-	for {
-		doc, err := iter.Next()
-		if err == iterator.Done {
-			break
-		}
-		if err != nil {
-			return nil, xerrors.Errorf("error in Next method: %w", err)
-		}
-
+	for _, doc := range docs {
 		subject := new(Labels)
 
 		if err = doc.DataTo(&subject); err != nil {
@@ -1247,6 +1247,8 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 	query := func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
+	// ordered is whether the param orders the query, which CursorBefore needs.
+	ordered := false
 	filters := xim.NewFilters(&xim.Config{
 		IgnoreCase:         true,
 		SaveNoFiltersIndex: true,
@@ -1271,6 +1273,7 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 		}
 		if direction := param.ID.OrderByDirection; direction > 0 {
 			query = query.OrderBy(firestore.DocumentID, direction)
+			ordered = true
 			query = param.ID.BuildCursorQuery(query)
 		}
 	}
@@ -1280,6 +1283,7 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 		}
 		if direction := param.UserName.OrderByDirection; direction > 0 {
 			query = query.OrderBy("userName", direction)
+			ordered = true
 			query = param.UserName.BuildCursorQuery(query)
 		}
 		value, ok := param.UserName.Filter.Value.(string)
@@ -1304,6 +1308,7 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 		}
 		if direction := param.UserNote.OrderByDirection; direction > 0 {
 			query = query.OrderBy("userNote", direction)
+			ordered = true
 			query = param.UserNote.BuildCursorQuery(query)
 		}
 		value, ok := param.UserNote.Filter.Value.(string)
@@ -1328,6 +1333,7 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 		}
 		if direction := param.UsedName.OrderByDirection; direction > 0 {
 			query = query.OrderBy("usedName", direction)
+			ordered = true
 			query = param.UsedName.BuildCursorQuery(query)
 		}
 		value, ok := param.UsedName.Filter.Value.(string)
@@ -1356,6 +1362,7 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 		}
 		if direction := param.NickName.OrderByDirection; direction > 0 {
 			query = query.OrderBy("nickName", direction)
+			ordered = true
 			query = param.NickName.BuildCursorQuery(query)
 		}
 		value, ok := param.NickName.Filter.Value.(string)
@@ -1380,6 +1387,7 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 		}
 		if direction := param.Nested.UserName.OrderByDirection; direction > 0 {
 			query = query.OrderBy("nested.userName", direction)
+			ordered = true
 			query = param.Nested.UserName.BuildCursorQuery(query)
 		}
 		value, ok := param.Nested.UserName.Filter.Value.(string)
@@ -1409,6 +1417,10 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 
 	limit := param.CursorLimit + 1
 
+	if param.CursorBefore && !ordered {
+		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
+	}
+
 	if param.CursorKey != "" {
 		var (
 			ds  *firestore.DocumentSnapshot
@@ -1428,11 +1440,24 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 			}
 			return nil, nil, xerrors.Errorf("error in Get method: %w", err)
 		}
-		query = query.StartAt(ds)
+		switch {
+		case param.CursorBefore && param.CursorExclusive:
+			query = query.EndBefore(ds)
+		case param.CursorBefore:
+			query = query.EndAt(ds)
+		case param.CursorExclusive:
+			query = query.StartAfter(ds)
+		default:
+			query = query.StartAt(ds)
+		}
 	}
 
 	if limit > 1 {
-		query = query.Limit(limit)
+		if param.CursorBefore {
+			query = query.LimitToLast(limit)
+		} else {
+			query = query.Limit(limit)
+		}
 	}
 
 	subjects, err := repo.runQuery(v, query)
@@ -1444,9 +1469,24 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 		Length: len(subjects),
 	}
 	if limit > 1 && limit == pagingResult.Length {
-		next := pagingResult.Length - 1
-		pagingResult.NextCursorKey = subjects[next].ID
-		subjects = subjects[:next]
+		// One more subject than the limit was read. NextCursorKey is the key that gives the next page
+		// with the same CursorBefore and CursorExclusive: the extra subject, which the next page
+		// includes, or the last subject returned, which it leaves out.
+		if param.CursorBefore {
+			// The extra subject is the first: the page goes back from the cursor.
+			pagingResult.NextCursorKey = subjects[0].ID
+			subjects = subjects[1:]
+			if param.CursorExclusive {
+				pagingResult.NextCursorKey = subjects[0].ID
+			}
+		} else {
+			next := pagingResult.Length - 1
+			pagingResult.NextCursorKey = subjects[next].ID
+			subjects = subjects[:next]
+			if param.CursorExclusive {
+				pagingResult.NextCursorKey = subjects[next-1].ID
+			}
+		}
 		pagingResult.Length--
 	}
 

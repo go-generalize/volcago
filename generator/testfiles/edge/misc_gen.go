@@ -38,6 +38,8 @@ type DeleteOption struct {
 
 // PagingResult - paging result
 type PagingResult struct {
+	// NextCursorKey gives the next page when it is passed back as CursorKey with the same CursorBefore
+	// and CursorExclusive. It is empty on the last page.
 	NextCursorKey string
 	Length        int
 }

@@ -7,7 +7,6 @@ import (
 
 	"cloud.google.com/go/firestore"
 	"golang.org/x/xerrors"
-	"google.golang.org/api/iterator"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -315,6 +314,11 @@ type TaskSearchParam struct {
 
 	CursorKey   string
 	CursorLimit int
+	// CursorBefore takes the documents before CursorKey, or the last ones without it, instead of those
+	// after it. They are returned in the order of the query, which needs an OrderBy.
+	CursorBefore bool
+	// CursorExclusive leaves the document of CursorKey out.
+	CursorExclusive bool
 }
 
 // TaskUpdateParam - params for strict updates
@@ -1173,19 +1177,15 @@ func (repo *taskRepository) runQuery(v interface{}, query firestore.Query) ([]*T
 		return nil, xerrors.Errorf("invalid type: %v", v)
 	}
 
-	defer iter.Stop()
+	// GetAll, not Next: Next refuses a query with LimitToLast, which GetAll also returns in order.
+	docs, err := iter.GetAll()
+	if err != nil {
+		return nil, xerrors.Errorf("error in GetAll method: %w", err)
+	}
 
-	subjects := make([]*Task, 0)
+	subjects := make([]*Task, 0, len(docs))
 
-	for {
-		doc, err := iter.Next()
-		if err == iterator.Done {
-			break
-		}
-		if err != nil {
-			return nil, xerrors.Errorf("error in Next method: %w", err)
-		}
-
+	for _, doc := range docs {
 		subject := new(Task)
 
 		if err = doc.DataTo(&subject); err != nil {
@@ -1204,6 +1204,8 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 	query := func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
+	// ordered is whether the param orders the query, which CursorBefore needs.
+	ordered := false
 	if param.Identity != nil {
 		for _, chain := range param.Identity.QueryGroup {
 			var value interface{}
@@ -1223,6 +1225,7 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 		}
 		if direction := param.Identity.OrderByDirection; direction > 0 {
 			query = query.OrderBy(firestore.DocumentID, direction)
+			ordered = true
 			query = param.Identity.BuildCursorQuery(query)
 		}
 	}
@@ -1232,6 +1235,7 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 		}
 		if direction := param.Desc.OrderByDirection; direction > 0 {
 			query = query.OrderBy("description", direction)
+			ordered = true
 			query = param.Desc.BuildCursorQuery(query)
 		}
 	}
@@ -1241,6 +1245,7 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 		}
 		if direction := param.Desc2.OrderByDirection; direction > 0 {
 			query = query.OrderBy("desc2", direction)
+			ordered = true
 			query = param.Desc2.BuildCursorQuery(query)
 		}
 	}
@@ -1250,6 +1255,7 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 		}
 		if direction := param.Created.OrderByDirection; direction > 0 {
 			query = query.OrderBy("created", direction)
+			ordered = true
 			query = param.Created.BuildCursorQuery(query)
 		}
 	}
@@ -1259,6 +1265,7 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 		}
 		if direction := param.ReservedDate.OrderByDirection; direction > 0 {
 			query = query.OrderBy("reservedDate", direction)
+			ordered = true
 			query = param.ReservedDate.BuildCursorQuery(query)
 		}
 	}
@@ -1268,6 +1275,7 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 		}
 		if direction := param.Done.OrderByDirection; direction > 0 {
 			query = query.OrderBy("done", direction)
+			ordered = true
 			query = param.Done.BuildCursorQuery(query)
 		}
 	}
@@ -1277,6 +1285,7 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 		}
 		if direction := param.Done2.OrderByDirection; direction > 0 {
 			query = query.OrderBy("done2", direction)
+			ordered = true
 			query = param.Done2.BuildCursorQuery(query)
 		}
 	}
@@ -1286,6 +1295,7 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 		}
 		if direction := param.Count.OrderByDirection; direction > 0 {
 			query = query.OrderBy("count", direction)
+			ordered = true
 			query = param.Count.BuildCursorQuery(query)
 		}
 	}
@@ -1295,6 +1305,7 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 		}
 		if direction := param.Count64.OrderByDirection; direction > 0 {
 			query = query.OrderBy("count64", direction)
+			ordered = true
 			query = param.Count64.BuildCursorQuery(query)
 		}
 	}
@@ -1304,6 +1315,7 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 		}
 		if direction := param.NameList.OrderByDirection; direction > 0 {
 			query = query.OrderBy("nameList", direction)
+			ordered = true
 			query = param.NameList.BuildCursorQuery(query)
 		}
 	}
@@ -1313,6 +1325,7 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 		}
 		if direction := param.Proportion.OrderByDirection; direction > 0 {
 			query = query.OrderBy("proportion", direction)
+			ordered = true
 			query = param.Proportion.BuildCursorQuery(query)
 		}
 	}
@@ -1322,6 +1335,7 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 		}
 		if direction := param.Geo.OrderByDirection; direction > 0 {
 			query = query.OrderBy("geo", direction)
+			ordered = true
 			query = param.Geo.BuildCursorQuery(query)
 		}
 	}
@@ -1331,6 +1345,7 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 		}
 		if direction := param.Sub.OrderByDirection; direction > 0 {
 			query = query.OrderBy("sub", direction)
+			ordered = true
 			query = param.Sub.BuildCursorQuery(query)
 		}
 	}
@@ -1340,11 +1355,16 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 		}
 		if direction := param.Flag.OrderByDirection; direction > 0 {
 			query = query.OrderBy("flag", direction)
+			ordered = true
 			query = param.Flag.BuildCursorQuery(query)
 		}
 	}
 
 	limit := param.CursorLimit + 1
+
+	if param.CursorBefore && !ordered {
+		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
+	}
 
 	if param.CursorKey != "" {
 		var (
@@ -1365,11 +1385,24 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 			}
 			return nil, nil, xerrors.Errorf("error in Get method: %w", err)
 		}
-		query = query.StartAt(ds)
+		switch {
+		case param.CursorBefore && param.CursorExclusive:
+			query = query.EndBefore(ds)
+		case param.CursorBefore:
+			query = query.EndAt(ds)
+		case param.CursorExclusive:
+			query = query.StartAfter(ds)
+		default:
+			query = query.StartAt(ds)
+		}
 	}
 
 	if limit > 1 {
-		query = query.Limit(limit)
+		if param.CursorBefore {
+			query = query.LimitToLast(limit)
+		} else {
+			query = query.Limit(limit)
+		}
 	}
 
 	subjects, err := repo.runQuery(v, query)
@@ -1381,9 +1414,24 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 		Length: len(subjects),
 	}
 	if limit > 1 && limit == pagingResult.Length {
-		next := pagingResult.Length - 1
-		pagingResult.NextCursorKey = subjects[next].Identity
-		subjects = subjects[:next]
+		// One more subject than the limit was read. NextCursorKey is the key that gives the next page
+		// with the same CursorBefore and CursorExclusive: the extra subject, which the next page
+		// includes, or the last subject returned, which it leaves out.
+		if param.CursorBefore {
+			// The extra subject is the first: the page goes back from the cursor.
+			pagingResult.NextCursorKey = subjects[0].Identity
+			subjects = subjects[1:]
+			if param.CursorExclusive {
+				pagingResult.NextCursorKey = subjects[0].Identity
+			}
+		} else {
+			next := pagingResult.Length - 1
+			pagingResult.NextCursorKey = subjects[next].Identity
+			subjects = subjects[:next]
+			if param.CursorExclusive {
+				pagingResult.NextCursorKey = subjects[next-1].Identity
+			}
+		}
 		pagingResult.Length--
 	}
 

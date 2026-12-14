@@ -8,7 +8,6 @@ import (
 
 	"cloud.google.com/go/firestore"
 	"golang.org/x/xerrors"
-	"google.golang.org/api/iterator"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -347,6 +346,11 @@ type LockSearchParam struct {
 	IncludeSoftDeleted bool
 	CursorKey          string
 	CursorLimit        int
+	// CursorBefore takes the documents before CursorKey, or the last ones without it, instead of those
+	// after it. They are returned in the order of the query, which needs an OrderBy.
+	CursorBefore bool
+	// CursorExclusive leaves the document of CursorKey out.
+	CursorExclusive bool
 }
 
 // LockUpdateParam - params for strict updates
@@ -1283,19 +1287,15 @@ func (repo *lockRepository) runQuery(v interface{}, query firestore.Query) ([]*L
 		return nil, xerrors.Errorf("invalid type: %v", v)
 	}
 
-	defer iter.Stop()
+	// GetAll, not Next: Next refuses a query with LimitToLast, which GetAll also returns in order.
+	docs, err := iter.GetAll()
+	if err != nil {
+		return nil, xerrors.Errorf("error in GetAll method: %w", err)
+	}
 
-	subjects := make([]*Lock, 0)
+	subjects := make([]*Lock, 0, len(docs))
 
-	for {
-		doc, err := iter.Next()
-		if err == iterator.Done {
-			break
-		}
-		if err != nil {
-			return nil, xerrors.Errorf("error in Next method: %w", err)
-		}
-
+	for _, doc := range docs {
 		subject := new(Lock)
 
 		if err = doc.DataTo(&subject); err != nil {
@@ -1314,6 +1314,8 @@ func (repo *lockRepository) searchByParam(v interface{}, param *LockSearchParam)
 	query := func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
+	// ordered is whether the param orders the query, which CursorBefore needs.
+	ordered := false
 	if param.ID != nil {
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
@@ -1333,6 +1335,7 @@ func (repo *lockRepository) searchByParam(v interface{}, param *LockSearchParam)
 		}
 		if direction := param.ID.OrderByDirection; direction > 0 {
 			query = query.OrderBy(firestore.DocumentID, direction)
+			ordered = true
 			query = param.ID.BuildCursorQuery(query)
 		}
 	}
@@ -1342,6 +1345,7 @@ func (repo *lockRepository) searchByParam(v interface{}, param *LockSearchParam)
 		}
 		if direction := param.Text.OrderByDirection; direction > 0 {
 			query = query.OrderBy("text", direction)
+			ordered = true
 			query = param.Text.BuildCursorQuery(query)
 		}
 	}
@@ -1351,6 +1355,7 @@ func (repo *lockRepository) searchByParam(v interface{}, param *LockSearchParam)
 		}
 		if direction := param.Text2.OrderByDirection; direction > 0 {
 			query = query.OrderBy("text2", direction)
+			ordered = true
 			query = param.Text2.BuildCursorQuery(query)
 		}
 	}
@@ -1371,6 +1376,7 @@ func (repo *lockRepository) searchByParam(v interface{}, param *LockSearchParam)
 		}
 		if direction := param.CreatedAt.OrderByDirection; direction > 0 {
 			query = query.OrderBy("createdAt", direction)
+			ordered = true
 			query = param.CreatedAt.BuildCursorQuery(query)
 		}
 	}
@@ -1380,6 +1386,7 @@ func (repo *lockRepository) searchByParam(v interface{}, param *LockSearchParam)
 		}
 		if direction := param.CreatedBy.OrderByDirection; direction > 0 {
 			query = query.OrderBy("createdBy", direction)
+			ordered = true
 			query = param.CreatedBy.BuildCursorQuery(query)
 		}
 	}
@@ -1389,6 +1396,7 @@ func (repo *lockRepository) searchByParam(v interface{}, param *LockSearchParam)
 		}
 		if direction := param.UpdatedAt.OrderByDirection; direction > 0 {
 			query = query.OrderBy("updatedAt", direction)
+			ordered = true
 			query = param.UpdatedAt.BuildCursorQuery(query)
 		}
 	}
@@ -1398,6 +1406,7 @@ func (repo *lockRepository) searchByParam(v interface{}, param *LockSearchParam)
 		}
 		if direction := param.UpdatedBy.OrderByDirection; direction > 0 {
 			query = query.OrderBy("updatedBy", direction)
+			ordered = true
 			query = param.UpdatedBy.BuildCursorQuery(query)
 		}
 	}
@@ -1407,6 +1416,7 @@ func (repo *lockRepository) searchByParam(v interface{}, param *LockSearchParam)
 		}
 		if direction := param.DeletedAt.OrderByDirection; direction > 0 {
 			query = query.OrderBy("deletedAt", direction)
+			ordered = true
 			query = param.DeletedAt.BuildCursorQuery(query)
 		}
 	}
@@ -1416,6 +1426,7 @@ func (repo *lockRepository) searchByParam(v interface{}, param *LockSearchParam)
 		}
 		if direction := param.DeletedBy.OrderByDirection; direction > 0 {
 			query = query.OrderBy("deletedBy", direction)
+			ordered = true
 			query = param.DeletedBy.BuildCursorQuery(query)
 		}
 	}
@@ -1425,6 +1436,7 @@ func (repo *lockRepository) searchByParam(v interface{}, param *LockSearchParam)
 		}
 		if direction := param.Version.OrderByDirection; direction > 0 {
 			query = query.OrderBy("version", direction)
+			ordered = true
 			query = param.Version.BuildCursorQuery(query)
 		}
 	}
@@ -1433,6 +1445,10 @@ func (repo *lockRepository) searchByParam(v interface{}, param *LockSearchParam)
 	}
 
 	limit := param.CursorLimit + 1
+
+	if param.CursorBefore && !ordered {
+		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
+	}
 
 	if param.CursorKey != "" {
 		var (
@@ -1453,11 +1469,24 @@ func (repo *lockRepository) searchByParam(v interface{}, param *LockSearchParam)
 			}
 			return nil, nil, xerrors.Errorf("error in Get method: %w", err)
 		}
-		query = query.StartAt(ds)
+		switch {
+		case param.CursorBefore && param.CursorExclusive:
+			query = query.EndBefore(ds)
+		case param.CursorBefore:
+			query = query.EndAt(ds)
+		case param.CursorExclusive:
+			query = query.StartAfter(ds)
+		default:
+			query = query.StartAt(ds)
+		}
 	}
 
 	if limit > 1 {
-		query = query.Limit(limit)
+		if param.CursorBefore {
+			query = query.LimitToLast(limit)
+		} else {
+			query = query.Limit(limit)
+		}
 	}
 
 	subjects, err := repo.runQuery(v, query)
@@ -1469,9 +1498,24 @@ func (repo *lockRepository) searchByParam(v interface{}, param *LockSearchParam)
 		Length: len(subjects),
 	}
 	if limit > 1 && limit == pagingResult.Length {
-		next := pagingResult.Length - 1
-		pagingResult.NextCursorKey = subjects[next].ID
-		subjects = subjects[:next]
+		// One more subject than the limit was read. NextCursorKey is the key that gives the next page
+		// with the same CursorBefore and CursorExclusive: the extra subject, which the next page
+		// includes, or the last subject returned, which it leaves out.
+		if param.CursorBefore {
+			// The extra subject is the first: the page goes back from the cursor.
+			pagingResult.NextCursorKey = subjects[0].ID
+			subjects = subjects[1:]
+			if param.CursorExclusive {
+				pagingResult.NextCursorKey = subjects[0].ID
+			}
+		} else {
+			next := pagingResult.Length - 1
+			pagingResult.NextCursorKey = subjects[next].ID
+			subjects = subjects[:next]
+			if param.CursorExclusive {
+				pagingResult.NextCursorKey = subjects[next-1].ID
+			}
+		}
 		pagingResult.Length--
 	}
 
