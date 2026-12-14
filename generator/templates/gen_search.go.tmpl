@@ -11,6 +11,12 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 	}()
 	// ordered is whether the param orders the query, which CursorBefore needs.
 	ordered := false
+{{- if .CursorDirection }}
+	before, exclusive := param.CursorBefore, param.CursorExclusive
+{{- else }}
+	// SearchParam has a field of the model named CursorBefore or CursorExclusive instead.
+	before, exclusive := false, false
+{{- end }}
 {{- if .EnableIndexes }}
 	filters := xim.NewFilters(&xim.Config{
 		IgnoreCase:         true,
@@ -119,7 +125,7 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 {{ end }}
 	limit := param.CursorLimit + 1
 
-	if param.CursorBefore && !ordered {
+	if before && !ordered {
 		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
 	}
 
@@ -143,11 +149,11 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 			return nil, nil, xerrors.Errorf("error in Get method: %w", err)
 		}
 		switch {
-		case param.CursorBefore && param.CursorExclusive:
+		case before && exclusive:
 			query = query.EndBefore(ds)
-		case param.CursorBefore:
+		case before:
 			query = query.EndAt(ds)
-		case param.CursorExclusive:
+		case exclusive:
 			query = query.StartAfter(ds)
 		default:
 			query = query.StartAt(ds)
@@ -155,14 +161,18 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 	}
 
 	if limit > 1 {
-		if param.CursorBefore {
+		if before {
 			query = query.LimitToLast(limit)
 		} else {
 			query = query.Limit(limit)
 		}
 	}
 
-	subjects, err := repo.runQuery(v, query)
+	run := repo.runQuery
+	if before && limit > 1 {
+		run = repo.runQueryToLast
+	}
+	subjects, err := run(v, query)
 	if err != nil {
 		return nil, nil, xerrors.Errorf("error in runQuery method: %w", err)
 	}
@@ -174,18 +184,18 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 		// One more subject than the limit was read. NextCursorKey is the key that gives the next page
 		// with the same CursorBefore and CursorExclusive: the extra subject, which the next page
 		// includes, or the last subject returned, which it leaves out.
-		if param.CursorBefore {
+		if before {
 			// The extra subject is the first: the page goes back from the cursor.
 			pagingResult.NextCursorKey = subjects[0].{{ .KeyFieldName }}
 			subjects = subjects[1:]
-			if param.CursorExclusive {
+			if exclusive {
 				pagingResult.NextCursorKey = subjects[0].{{ .KeyFieldName }}
 			}
 		} else {
 			next := pagingResult.Length-1
 			pagingResult.NextCursorKey = subjects[next].{{ .KeyFieldName }}
 			subjects = subjects[:next]
-			if param.CursorExclusive {
+			if exclusive {
 				pagingResult.NextCursorKey = subjects[next-1].{{ .KeyFieldName }}
 			}
 		}
