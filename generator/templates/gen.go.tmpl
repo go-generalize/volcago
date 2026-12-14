@@ -71,12 +71,10 @@ type {{ .RepositoryInterfaceName }} interface {
 	// Aggregation
 	{{ template "CountByParamFunc" . }}
 	{{ template "CountByParamWithTxFunc" . }}
-{{- if .NumericFields }}
 	{{ template "SumByParamFunc" . }}
 	{{ template "SumByParamWithTxFunc" . }}
 	{{ template "AvgByParamFunc" . }}
 	{{ template "AvgByParamWithTxFunc" . }}
-{{- end }}
 {{- end }}
 	// misc
 	GetCollection() *firestore.CollectionRef

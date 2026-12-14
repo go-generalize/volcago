@@ -27,7 +27,6 @@ func (repo *{{ .RepositoryStructName }}) countByParam(ctx context.Context, tx *f
 
 	return value.GetIntegerValue(), nil
 }
-{{- if .NumericFields }}
 
 // SumByParam - sum the numbers in field, the name of a number field in Firestore, of the documents that the
 // search param finds, as CountByParam counts them. Firestore sums integers as an integer unless it
@@ -87,13 +86,11 @@ func (repo *{{ .RepositoryStructName }}) avgByParam(ctx context.Context, tx *fir
 
 	return &avg, nil
 }
-{{- end }}
 
 // aggregateByParam runs one aggregation, count, sum or avg, of the documents that param finds, in tx
 // unless it is nil. field is the field of sum and avg.
 func (repo *{{ .RepositoryStructName }}) aggregateByParam(ctx context.Context, tx *firestore.Transaction, param *{{ .StructName }}SearchParam, kind, field string) (*firestorepb.Value, error) {
 	var path firestore.FieldPath
-{{- if .NumericFields }}
 	if kind != "count" {
 		// A field without numbers would give zero, or nil, rather than an error.
 		switch field {
@@ -105,7 +102,6 @@ func (repo *{{ .RepositoryStructName }}) aggregateByParam(ctx context.Context, t
 			return nil, xerrors.Errorf("%q is not a number field of {{ .StructName }}", field)
 		}
 	}
-{{- end }}
 
 	query, _, _, _, _, err := repo.buildSearchQuery(param, true)
 	if err != nil {
