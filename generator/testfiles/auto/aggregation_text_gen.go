@@ -1247,6 +1247,13 @@ func (repo *aggregatedTextRepository) buildSearchQuery(param *AggregatedTextSear
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		if strict {
+			for _, chain := range param.ID.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of ID: a nil query")
+				}
+			}
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1280,6 +1287,13 @@ func (repo *aggregatedTextRepository) buildSearchQuery(param *AggregatedTextSear
 		}
 		if err := param.Text.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Text: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Text.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Text: a nil query")
+				}
+			}
 		}
 		if strict && len(param.Text.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Text: the field has no index to filter by")

@@ -1245,6 +1245,13 @@ func (repo *customUniqueTwinRepository) buildSearchQuery(param *CustomUniqueTwin
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		if strict {
+			for _, chain := range param.ID.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of ID: a nil query")
+				}
+			}
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1278,6 +1285,13 @@ func (repo *customUniqueTwinRepository) buildSearchQuery(param *CustomUniqueTwin
 		}
 		if err := param.Email.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Email: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Email.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Email: a nil query")
+				}
+			}
 		}
 		if strict && len(param.Email.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Email: the field has no index to filter by")

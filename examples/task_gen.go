@@ -1355,6 +1355,13 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		if strict {
+			for _, chain := range param.ID.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of ID: a nil query")
+				}
+			}
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1388,6 +1395,13 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		if err := param.Desc.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Desc: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Desc.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Desc: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.Desc.QueryGroup {
 			query = query.Where("description", chain.Operator, chain.Value)
@@ -1463,6 +1477,13 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Created.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Created: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Created.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Created: a nil query")
+				}
+			}
+		}
 		for _, chain := range param.Created.QueryGroup {
 			query = query.Where("created", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1519,6 +1540,13 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		if err := param.ReservedDate.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ReservedDate: %w", err)
+		}
+		if strict {
+			for _, chain := range param.ReservedDate.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of ReservedDate: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.ReservedDate.QueryGroup {
 			query = query.Where("reservedDate", chain.Operator, chain.Value)
@@ -1577,6 +1605,13 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Done.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Done: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Done.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Done: a nil query")
+				}
+			}
+		}
 		for _, chain := range param.Done.QueryGroup {
 			query = query.Where("done", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1633,6 +1668,13 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		if err := param.Done2.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Done2: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Done2.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Done2: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.Done2.QueryGroup {
 			query = query.Where("done2", chain.Operator, chain.Value)
@@ -1691,6 +1733,13 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Count.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Count: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Count.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Count: a nil query")
+				}
+			}
+		}
 		for _, chain := range param.Count.QueryGroup {
 			query = query.Where("count", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1747,6 +1796,13 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		if err := param.Count64.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Count64: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Count64.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Count64: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.Count64.QueryGroup {
 			query = query.Where("count64", chain.Operator, chain.Value)
@@ -1805,6 +1861,13 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.NameList.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of NameList: %w", err)
 		}
+		if strict {
+			for _, chain := range param.NameList.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of NameList: a nil query")
+				}
+			}
+		}
 		for _, chain := range param.NameList.QueryGroup {
 			query = query.Where("nameList", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1862,6 +1925,13 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Proportion.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Proportion: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Proportion.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Proportion: a nil query")
+				}
+			}
+		}
 		for _, chain := range param.Proportion.QueryGroup {
 			query = query.Where("proportion", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1913,6 +1983,13 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		if err := param.TaskKind.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of TaskKind: %w", err)
+		}
+		if strict {
+			for _, chain := range param.TaskKind.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of TaskKind: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.TaskKind.QueryGroup {
 			query = query.Where("taskKind", chain.Operator, chain.Value)
@@ -1966,6 +2043,13 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Flag.cursorError(false); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Flag: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Flag.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Flag: a nil query")
+				}
+			}
+		}
 		if strict && len(param.Flag.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Flag: the field has no index to filter by")
 		}
@@ -1996,6 +2080,13 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		if err := param.Inner.A.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Inner.A: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Inner.A.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Inner.A: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.Inner.A.QueryGroup {
 			query = query.Where("inner.a", chain.Operator, chain.Value)
@@ -2049,6 +2140,13 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Inner.Code.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Inner.Code: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Inner.Code.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Inner.Code: a nil query")
+				}
+			}
+		}
 		for _, chain := range param.Inner.Code.QueryGroup {
 			query = query.Where("inner.code", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -2100,6 +2198,13 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		if err := param.Inner.Email.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Inner.Email: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Inner.Email.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Inner.Email: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.Inner.Email.QueryGroup {
 			query = query.Where("inner.Email", chain.Operator, chain.Value)
@@ -2153,6 +2258,13 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.InnerRef.A.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of InnerRef.A: %w", err)
 		}
+		if strict {
+			for _, chain := range param.InnerRef.A.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of InnerRef.A: a nil query")
+				}
+			}
+		}
 		for _, chain := range param.InnerRef.A.QueryGroup {
 			query = query.Where("innerRef.a", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -2204,6 +2316,13 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		if err := param.InnerRef.Code.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of InnerRef.Code: %w", err)
+		}
+		if strict {
+			for _, chain := range param.InnerRef.Code.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of InnerRef.Code: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.InnerRef.Code.QueryGroup {
 			query = query.Where("innerRef.code", chain.Operator, chain.Value)
@@ -2257,6 +2376,13 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.InnerRef.Email.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of InnerRef.Email: %w", err)
 		}
+		if strict {
+			for _, chain := range param.InnerRef.Email.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of InnerRef.Email: a nil query")
+				}
+			}
+		}
 		for _, chain := range param.InnerRef.Email.QueryGroup {
 			query = query.Where("innerRef.Email", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -2308,6 +2434,13 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		if err := param.InnerMap.cursorError(false); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of InnerMap: %w", err)
+		}
+		if strict {
+			for _, chain := range param.InnerMap.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of InnerMap: a nil query")
+				}
+			}
 		}
 		if strict && len(param.InnerMap.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of InnerMap: the field has no index to filter by")

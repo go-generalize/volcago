@@ -1308,6 +1308,13 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		if strict {
+			for _, chain := range param.ID.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of ID: a nil query")
+				}
+			}
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1341,6 +1348,13 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 		}
 		if err := param.Aardvark.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Aardvark: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Aardvark.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Aardvark: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.Aardvark.QueryGroup {
 			query = query.Where("aardvark", chain.Operator, chain.Value)
@@ -1399,6 +1413,13 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 		if err := param.Abacus.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Abacus: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Abacus.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Abacus: a nil query")
+				}
+			}
+		}
 		for _, chain := range param.Abacus.QueryGroup {
 			query = query.Where("abacus", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1456,6 +1477,13 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 		if err := param.A1.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of A1: %w", err)
 		}
+		if strict {
+			for _, chain := range param.A1.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of A1: a nil query")
+				}
+			}
+		}
 		for _, chain := range param.A1.QueryGroup {
 			query = query.Where("A1", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1512,6 +1540,13 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 		}
 		if err := param.Acorn.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Acorn: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Acorn.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Acorn: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.Acorn.QueryGroup {
 			query = query.Where("acorn", chain.Operator, chain.Value)

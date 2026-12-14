@@ -1254,6 +1254,13 @@ func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearch
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		if strict {
+			for _, chain := range param.ID.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of ID: a nil query")
+				}
+			}
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1288,6 +1295,13 @@ func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearch
 		if err := param.Details.Left.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Details.Left: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Details.Left.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Details.Left: a nil query")
+				}
+			}
+		}
 		if strict && len(param.Details.Left.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Details.Left: the field has no index to filter by")
 		}
@@ -1315,6 +1329,13 @@ func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearch
 		if err := param.Details.Right.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Details.Right: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Details.Right.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Details.Right: a nil query")
+				}
+			}
+		}
 		if strict && len(param.Details.Right.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Details.Right: the field has no index to filter by")
 		}
@@ -1341,6 +1362,13 @@ func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearch
 		}
 		if err := param.Winner.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Winner: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Winner.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Winner: a nil query")
+				}
+			}
 		}
 		if strict && len(param.Winner.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Winner: the field has no index to filter by")

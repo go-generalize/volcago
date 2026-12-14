@@ -1246,6 +1246,13 @@ func (repo *keyTxRepository) buildSearchQuery(param *KeyTxSearchParam, strict bo
 		if err := param.Tx.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Tx: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Tx.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Tx: a nil query")
+				}
+			}
+		}
 		if strict && len(param.Tx.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Tx: the field has no index to filter by")
 		}
@@ -1279,6 +1286,13 @@ func (repo *keyTxRepository) buildSearchQuery(param *KeyTxSearchParam, strict bo
 		}
 		if err := param.Name.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Name: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Name.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Name: a nil query")
+				}
+			}
 		}
 		if strict && len(param.Name.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Name: the field has no index to filter by")

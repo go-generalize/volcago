@@ -1254,6 +1254,13 @@ func (repo *ignoredRepository) buildSearchQuery(param *IgnoredSearchParam, stric
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		if strict {
+			for _, chain := range param.ID.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of ID: a nil query")
+				}
+			}
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1288,6 +1295,13 @@ func (repo *ignoredRepository) buildSearchQuery(param *IgnoredSearchParam, stric
 		if err := param.Name.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Name: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Name.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Name: a nil query")
+				}
+			}
+		}
 		if strict && len(param.Name.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Name: the field has no index to filter by")
 		}
@@ -1315,6 +1329,13 @@ func (repo *ignoredRepository) buildSearchQuery(param *IgnoredSearchParam, stric
 		if err := param.JSONOnly.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of JSONOnly: %w", err)
 		}
+		if strict {
+			for _, chain := range param.JSONOnly.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of JSONOnly: a nil query")
+				}
+			}
+		}
 		if strict && len(param.JSONOnly.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of JSONOnly: the field has no index to filter by")
 		}
@@ -1341,6 +1362,13 @@ func (repo *ignoredRepository) buildSearchQuery(param *IgnoredSearchParam, stric
 		}
 		if err := param.Nested.Kept.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Nested.Kept: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Nested.Kept.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Nested.Kept: a nil query")
+				}
+			}
 		}
 		if strict && len(param.Nested.Kept.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Nested.Kept: the field has no index to filter by")

@@ -1462,6 +1462,13 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		if strict {
+			for _, chain := range param.ID.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of ID: a nil query")
+				}
+			}
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1495,6 +1502,13 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		if err := param.Name.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Name: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Name.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Name: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.Name.QueryGroup {
 			query = query.Where("name", chain.Operator, chain.Value)
@@ -1553,6 +1567,13 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if err := param.Group.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Group: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Group.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Group: a nil query")
+				}
+			}
+		}
 		for _, chain := range param.Group.QueryGroup {
 			query = query.Where("group", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1609,6 +1630,13 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		if err := param.Count.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Count: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Count.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Count: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.Count.QueryGroup {
 			query = query.Where("count", chain.Operator, chain.Value)
@@ -1667,6 +1695,13 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if err := param.Price.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Price: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Price.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Price: a nil query")
+				}
+			}
+		}
 		for _, chain := range param.Price.QueryGroup {
 			query = query.Where("price", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1723,6 +1758,13 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		if err := param.Discount.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Discount: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Discount.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Discount: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.Discount.QueryGroup {
 			query = query.Where("discount", chain.Operator, chain.Value)
@@ -1781,6 +1823,13 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if err := param.Elapsed.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Elapsed: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Elapsed.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Elapsed: a nil query")
+				}
+			}
+		}
 		for _, chain := range param.Elapsed.QueryGroup {
 			query = query.Where("elapsed", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1837,6 +1886,13 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		if err := param.Net.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Net: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Net.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Net: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.Net.QueryGroup {
 			query = query.Where("net/total", chain.Operator, chain.Value)
@@ -1895,6 +1951,13 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if err := param.Scores.cursorError(false); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Scores: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Scores.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Scores: a nil query")
+				}
+			}
+		}
 		if strict && len(param.Scores.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Scores: the field has no index to filter by")
 		}
@@ -1925,6 +1988,13 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		if err := param.Code.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Code: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Code.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Code: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.Code.QueryGroup {
 			query = query.Where("code", chain.Operator, chain.Value)
@@ -2001,6 +2071,13 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if err := param.TenantID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of TenantID: %w", err)
 		}
+		if strict {
+			for _, chain := range param.TenantID.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of TenantID: a nil query")
+				}
+			}
+		}
 		for _, chain := range param.TenantID.QueryGroup {
 			query = query.Where("tenant.id", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -2057,6 +2134,13 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		if err := param.CreatedAt.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of CreatedAt: %w", err)
+		}
+		if strict {
+			for _, chain := range param.CreatedAt.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of CreatedAt: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.CreatedAt.QueryGroup {
 			query = query.Where("createdAt", chain.Operator, chain.Value)
@@ -2115,6 +2199,13 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if err := param.CreatedBy.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of CreatedBy: %w", err)
 		}
+		if strict {
+			for _, chain := range param.CreatedBy.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of CreatedBy: a nil query")
+				}
+			}
+		}
 		for _, chain := range param.CreatedBy.QueryGroup {
 			query = query.Where("createdBy", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -2171,6 +2262,13 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		if err := param.UpdatedAt.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of UpdatedAt: %w", err)
+		}
+		if strict {
+			for _, chain := range param.UpdatedAt.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of UpdatedAt: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.UpdatedAt.QueryGroup {
 			query = query.Where("updatedAt", chain.Operator, chain.Value)
@@ -2229,6 +2327,13 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if err := param.UpdatedBy.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of UpdatedBy: %w", err)
 		}
+		if strict {
+			for _, chain := range param.UpdatedBy.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of UpdatedBy: a nil query")
+				}
+			}
+		}
 		for _, chain := range param.UpdatedBy.QueryGroup {
 			query = query.Where("updatedBy", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -2285,6 +2390,13 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		if err := param.DeletedAt.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of DeletedAt: %w", err)
+		}
+		if strict {
+			for _, chain := range param.DeletedAt.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of DeletedAt: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.DeletedAt.QueryGroup {
 			query = query.Where("deletedAt", chain.Operator, chain.Value)
@@ -2343,6 +2455,13 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if err := param.DeletedBy.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of DeletedBy: %w", err)
 		}
+		if strict {
+			for _, chain := range param.DeletedBy.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of DeletedBy: a nil query")
+				}
+			}
+		}
 		for _, chain := range param.DeletedBy.QueryGroup {
 			query = query.Where("deletedBy", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -2399,6 +2518,13 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		if err := param.Version.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Version: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Version.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Version: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.Version.QueryGroup {
 			query = query.Where("version", chain.Operator, chain.Value)

@@ -1246,6 +1246,13 @@ func (repo *keyDeletedRepository) buildSearchQuery(param *KeyDeletedSearchParam,
 		if err := param.Deleted.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Deleted: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Deleted.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Deleted: a nil query")
+				}
+			}
+		}
 		if strict && len(param.Deleted.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Deleted: the field has no index to filter by")
 		}
@@ -1279,6 +1286,13 @@ func (repo *keyDeletedRepository) buildSearchQuery(param *KeyDeletedSearchParam,
 		}
 		if err := param.Name.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Name: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Name.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Name: a nil query")
+				}
+			}
 		}
 		if strict && len(param.Name.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Name: the field has no index to filter by")

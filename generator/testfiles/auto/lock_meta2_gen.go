@@ -1378,6 +1378,13 @@ func (repo *lockMeta2Repository) buildSearchQuery(param *LockMeta2SearchParam, s
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		if strict {
+			for _, chain := range param.ID.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of ID: a nil query")
+				}
+			}
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1412,6 +1419,13 @@ func (repo *lockMeta2Repository) buildSearchQuery(param *LockMeta2SearchParam, s
 		if err := param.Text.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Text: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Text.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Text: a nil query")
+				}
+			}
+		}
 		if strict && len(param.Text.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Text: the field has no index to filter by")
 		}
@@ -1438,6 +1452,13 @@ func (repo *lockMeta2Repository) buildSearchQuery(param *LockMeta2SearchParam, s
 		}
 		if err := param.Flag.cursorError(false); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Flag: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Flag.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Flag: a nil query")
+				}
+			}
 		}
 		if strict && len(param.Flag.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Flag: the field has no index to filter by")
@@ -1470,6 +1491,13 @@ func (repo *lockMeta2Repository) buildSearchQuery(param *LockMeta2SearchParam, s
 		if err := param.CreatedAt.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of CreatedAt: %w", err)
 		}
+		if strict {
+			for _, chain := range param.CreatedAt.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of CreatedAt: a nil query")
+				}
+			}
+		}
 		if strict && len(param.CreatedAt.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of CreatedAt: the field has no index to filter by")
 		}
@@ -1496,6 +1524,13 @@ func (repo *lockMeta2Repository) buildSearchQuery(param *LockMeta2SearchParam, s
 		}
 		if err := param.CreatedBy.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of CreatedBy: %w", err)
+		}
+		if strict {
+			for _, chain := range param.CreatedBy.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of CreatedBy: a nil query")
+				}
+			}
 		}
 		if strict && len(param.CreatedBy.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of CreatedBy: the field has no index to filter by")
@@ -1524,6 +1559,13 @@ func (repo *lockMeta2Repository) buildSearchQuery(param *LockMeta2SearchParam, s
 		if err := param.UpdatedAt.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of UpdatedAt: %w", err)
 		}
+		if strict {
+			for _, chain := range param.UpdatedAt.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of UpdatedAt: a nil query")
+				}
+			}
+		}
 		if strict && len(param.UpdatedAt.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of UpdatedAt: the field has no index to filter by")
 		}
@@ -1550,6 +1592,13 @@ func (repo *lockMeta2Repository) buildSearchQuery(param *LockMeta2SearchParam, s
 		}
 		if err := param.UpdatedBy.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of UpdatedBy: %w", err)
+		}
+		if strict {
+			for _, chain := range param.UpdatedBy.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of UpdatedBy: a nil query")
+				}
+			}
 		}
 		if strict && len(param.UpdatedBy.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of UpdatedBy: the field has no index to filter by")
@@ -1578,6 +1627,13 @@ func (repo *lockMeta2Repository) buildSearchQuery(param *LockMeta2SearchParam, s
 		if err := param.DeletedAt.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of DeletedAt: %w", err)
 		}
+		if strict {
+			for _, chain := range param.DeletedAt.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of DeletedAt: a nil query")
+				}
+			}
+		}
 		if strict && len(param.DeletedAt.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of DeletedAt: the field has no index to filter by")
 		}
@@ -1605,6 +1661,13 @@ func (repo *lockMeta2Repository) buildSearchQuery(param *LockMeta2SearchParam, s
 		if err := param.DeletedBy.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of DeletedBy: %w", err)
 		}
+		if strict {
+			for _, chain := range param.DeletedBy.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of DeletedBy: a nil query")
+				}
+			}
+		}
 		if strict && len(param.DeletedBy.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of DeletedBy: the field has no index to filter by")
 		}
@@ -1631,6 +1694,13 @@ func (repo *lockMeta2Repository) buildSearchQuery(param *LockMeta2SearchParam, s
 		}
 		if err := param.Version.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Version: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Version.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Version: a nil query")
+				}
+			}
 		}
 		if strict && len(param.Version.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Version: the field has no index to filter by")

@@ -1241,6 +1241,13 @@ func (repo *jsonignoredRepository) buildSearchQuery(param *JSONIgnoredSearchPara
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		if strict {
+			for _, chain := range param.ID.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of ID: a nil query")
+				}
+			}
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1275,6 +1282,13 @@ func (repo *jsonignoredRepository) buildSearchQuery(param *JSONIgnoredSearchPara
 		if err := param.First.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of First: %w", err)
 		}
+		if strict {
+			for _, chain := range param.First.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of First: a nil query")
+				}
+			}
+		}
 		if strict && len(param.First.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of First: the field has no index to filter by")
 		}
@@ -1301,6 +1315,13 @@ func (repo *jsonignoredRepository) buildSearchQuery(param *JSONIgnoredSearchPara
 		}
 		if err := param.Second.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Second: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Second.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Second: a nil query")
+				}
+			}
 		}
 		if strict && len(param.Second.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Second: the field has no index to filter by")

@@ -1239,6 +1239,13 @@ func (repo *bookingRepository) buildSearchQuery(param *BookingSearchParam, stric
 		if err := param.Reservation.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Reservation: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Reservation.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Reservation: a nil query")
+				}
+			}
+		}
 		if strict && len(param.Reservation.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Reservation: the field has no index to filter by")
 		}
@@ -1272,6 +1279,13 @@ func (repo *bookingRepository) buildSearchQuery(param *BookingSearchParam, stric
 		}
 		if err := param.Note.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Note: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Note.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Note: a nil query")
+				}
+			}
 		}
 		if strict && len(param.Note.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Note: the field has no index to filter by")

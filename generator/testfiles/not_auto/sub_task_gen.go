@@ -1356,6 +1356,13 @@ func (repo *subTaskRepository) buildSearchQuery(param *SubTaskSearchParam, stric
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		if strict {
+			for _, chain := range param.ID.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of ID: a nil query")
+				}
+			}
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1393,6 +1400,13 @@ func (repo *subTaskRepository) buildSearchQuery(param *SubTaskSearchParam, stric
 		}
 		if err := param.IsSubCollection.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of IsSubCollection: %w", err)
+		}
+		if strict {
+			for _, chain := range param.IsSubCollection.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of IsSubCollection: a nil query")
+				}
+			}
 		}
 		if strict && len(param.IsSubCollection.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of IsSubCollection: the field has no index to filter by")

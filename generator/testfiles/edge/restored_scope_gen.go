@@ -1258,6 +1258,13 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		if strict {
+			for _, chain := range param.ID.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of ID: a nil query")
+				}
+			}
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1292,6 +1299,13 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 		if err := param.Public.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Public: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Public.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Public: a nil query")
+				}
+			}
+		}
 		if strict && len(param.Public.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Public: the field has no index to filter by")
 		}
@@ -1318,6 +1332,13 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 		}
 		if err := param.A.B.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of A.B: %w", err)
+		}
+		if strict {
+			for _, chain := range param.A.B.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of A.B: a nil query")
+				}
+			}
 		}
 		if strict && len(param.A.B.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of A.B: the field has no index to filter by")
@@ -1346,6 +1367,13 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 		if err := param.A_B.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of A_B: %w", err)
 		}
+		if strict {
+			for _, chain := range param.A_B.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of A_B: a nil query")
+				}
+			}
+		}
 		if strict && len(param.A_B.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of A_B: the field has no index to filter by")
 		}
@@ -1373,6 +1401,13 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 		if err := param.C.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of C: %w", err)
 		}
+		if strict {
+			for _, chain := range param.C.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of C: a nil query")
+				}
+			}
+		}
 		if strict && len(param.C.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of C: the field has no index to filter by")
 		}
@@ -1399,6 +1434,13 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 		}
 		if err := param.Note.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Note: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Note.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Note: a nil query")
+				}
+			}
 		}
 		if strict && len(param.Note.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Note: the field has no index to filter by")

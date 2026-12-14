@@ -1349,6 +1349,13 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		if strict {
+			for _, chain := range param.ID.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of ID: a nil query")
+				}
+			}
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1382,6 +1389,13 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		}
 		if err := param.First.Name.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of First.Name: %w", err)
+		}
+		if strict {
+			for _, chain := range param.First.Name.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of First.Name: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.First.Name.QueryGroup {
 			query = query.Where("first.name", chain.Operator, chain.Value)
@@ -1435,6 +1449,13 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		if err := param.Second.Name.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Second.Name: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Second.Name.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Second.Name: a nil query")
+				}
+			}
+		}
 		for _, chain := range param.Second.Name.QueryGroup {
 			query = query.Where("second.name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1486,6 +1507,13 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		}
 		if err := param.Third.Left.Name.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Third.Left.Name: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Third.Left.Name.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Third.Left.Name: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.Third.Left.Name.QueryGroup {
 			query = query.Where("third.left.name", chain.Operator, chain.Value)
@@ -1539,6 +1567,13 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		if err := param.Third.Right.Name.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Third.Right.Name: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Third.Right.Name.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Third.Right.Name: a nil query")
+				}
+			}
+		}
 		for _, chain := range param.Third.Right.Name.QueryGroup {
 			query = query.Where("third.right.name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1590,6 +1625,13 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		}
 		if err := param.Third.Note.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Third.Note: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Third.Note.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Third.Note: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.Third.Note.QueryGroup {
 			query = query.Where("third.note", chain.Operator, chain.Value)
@@ -1643,6 +1685,13 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		if err := param.Plain.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Plain: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Plain.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Plain: a nil query")
+				}
+			}
+		}
 		for _, chain := range param.Plain.QueryGroup {
 			query = query.Where("plain", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1695,6 +1744,13 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		if err := param.Value.Name.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Value.Name: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Value.Name.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Value.Name: a nil query")
+				}
+			}
+		}
 		for _, chain := range param.Value.Name.QueryGroup {
 			query = query.Where("value.name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1746,6 +1802,13 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		}
 		if err := param.Last.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Last: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Last.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Last: a nil query")
+				}
+			}
 		}
 		for _, chain := range param.Last.QueryGroup {
 			query = query.Where("last", chain.Operator, chain.Value)

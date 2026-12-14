@@ -1260,6 +1260,13 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		if strict {
+			for _, chain := range param.ID.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of ID: a nil query")
+				}
+			}
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1294,6 +1301,13 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 		if err := param.Ctx.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Ctx: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Ctx.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Ctx: a nil query")
+				}
+			}
+		}
 		if strict && len(param.Ctx.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Ctx: the field has no index to filter by")
 		}
@@ -1320,6 +1334,13 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 		}
 		if err := param.Tx.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Tx: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Tx.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Tx: a nil query")
+				}
+			}
 		}
 		if strict && len(param.Tx.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Tx: the field has no index to filter by")
@@ -1348,6 +1369,13 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 		if err := param.Opts.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Opts: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Opts.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Opts: a nil query")
+				}
+			}
+		}
 		if strict && len(param.Opts.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Opts: the field has no index to filter by")
 		}
@@ -1375,6 +1403,13 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 		if err := param.Repo.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Repo: %w", err)
 		}
+		if strict {
+			for _, chain := range param.Repo.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Repo: a nil query")
+				}
+			}
+		}
 		if strict && len(param.Repo.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Repo: the field has no index to filter by")
 		}
@@ -1401,6 +1436,13 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 		}
 		if err := param.Value.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Value: %w", err)
+		}
+		if strict {
+			for _, chain := range param.Value.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Value: a nil query")
+				}
+			}
 		}
 		if strict && len(param.Value.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Value: the field has no index to filter by")
