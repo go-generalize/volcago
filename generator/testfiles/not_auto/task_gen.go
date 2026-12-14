@@ -1220,13 +1220,14 @@ func (repo *taskRepository) runQueryToLast(v interface{}, query firestore.Query)
 		return nil, xerrors.Errorf("invalid type: %v", v)
 	}
 
-	docs, err := iter.GetAll()
+	// The name differs from that of the model, which the function also refers to.
+	snapshotsOfTask, err := iter.GetAll()
 	if err != nil {
 		return nil, xerrors.Errorf("error in GetAll method: %w", err)
 	}
 
-	subjects := make([]*Task, 0, len(docs))
-	for _, doc := range docs {
+	subjects := make([]*Task, 0, len(snapshotsOfTask))
+	for _, doc := range snapshotsOfTask {
 		subject := new(Task)
 
 		if err = doc.DataTo(&subject); err != nil {
@@ -1452,6 +1453,11 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 	}
 	if (before || exclusive) && unordered != "" {
 		return nil, nil, xerrors.Errorf("CursorBefore and CursorExclusive need an OrderBy on %s, which has a range filter", unordered)
+	}
+	if exclusive && !ordered {
+		// Order by the document ID, as Firestore does without an order, on every page: some versions of the
+		// SDK order a query with a cursor by the field of an in or array-contains filter first.
+		query = query.OrderBy(firestore.DocumentID, firestore.Asc)
 	}
 
 	if param.CursorKey != "" {

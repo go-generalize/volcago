@@ -1251,13 +1251,14 @@ func (repo *restoredLabelsSpillRepository) runQueryToLast(v interface{}, query f
 		return nil, xerrors.Errorf("invalid type: %v", v)
 	}
 
-	docs, err := iter.GetAll()
+	// The name differs from that of the model, which the function also refers to.
+	snapshotsOfRestoredLabelsSpill, err := iter.GetAll()
 	if err != nil {
 		return nil, xerrors.Errorf("error in GetAll method: %w", err)
 	}
 
-	subjects := make([]*RestoredLabelsSpill, 0, len(docs))
-	for _, doc := range docs {
+	subjects := make([]*RestoredLabelsSpill, 0, len(snapshotsOfRestoredLabelsSpill))
+	for _, doc := range snapshotsOfRestoredLabelsSpill {
 		subject := new(RestoredLabelsSpill)
 
 		if err = doc.DataTo(&subject); err != nil {
@@ -1435,6 +1436,11 @@ func (repo *restoredLabelsSpillRepository) searchByParam(v interface{}, param *R
 	}
 	if (before || exclusive) && unordered != "" {
 		return nil, nil, xerrors.Errorf("CursorBefore and CursorExclusive need an OrderBy on %s, which has a range filter", unordered)
+	}
+	if exclusive && !ordered {
+		// Order by the document ID, as Firestore does without an order, on every page: some versions of the
+		// SDK order a query with a cursor by the field of an in or array-contains filter first.
+		query = query.OrderBy(firestore.DocumentID, firestore.Asc)
 	}
 
 	if param.CursorKey != "" {
