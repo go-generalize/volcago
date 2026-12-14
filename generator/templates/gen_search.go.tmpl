@@ -11,6 +11,10 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 	}()
 	// ordered is whether the param orders the query, which CursorBefore needs.
 	ordered := false
+	// unordered is a field with a range filter that the param does not order by. Firestore orders the
+	// query by it after the explicit orders, but after the document ID once a cursor gives that order,
+	// so that the pages of CursorBefore and CursorExclusive could skip or repeat documents.
+	unordered := ""
 {{- if .CursorDirection }}
 	before, exclusive := param.CursorBefore, param.CursorExclusive
 {{- else }}
@@ -39,6 +43,9 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 			}
 			for key, value := range items {
 				query = query.WherePath(firestore.FieldPath{{ $bracketsStart }}"{{ $fi.FsTag }}", key{{ $bracketsEnd }}, chain.Operator, value)
+				if isRangeOp(chain.Operator) {
+					unordered = "{{ $fi.FsTag }}." + key
+				}
 			}
 		}
 {{- 		else if $fi.IsDocumentID }}
@@ -66,6 +73,9 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 {{- 		else }}
 		for _, chain := range param.{{ $fi.Field }}.QueryGroup {
 			query = query.Where("{{ $fi.FsTag }}", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.{{ $fi.Field }}.OrderByDirection == 0 {
+				unordered = "{{ $fi.FsTag }}"
+			}
 		}
 		if direction := param.{{ $fi.Field }}.OrderByDirection; direction > 0 {
 			query = query.OrderBy("{{ $fi.FsTag }}", direction)
@@ -127,6 +137,9 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 
 	if before && !ordered {
 		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
+	}
+	if (before || exclusive) && unordered != "" {
+		return nil, nil, xerrors.Errorf("CursorBefore and CursorExclusive need an OrderBy on %s, which has a range filter", unordered)
 	}
 
 	if param.CursorKey != "" {
