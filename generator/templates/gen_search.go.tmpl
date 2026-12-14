@@ -141,6 +141,11 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 	if (before || exclusive) && unordered != "" {
 		return nil, nil, xerrors.Errorf("CursorBefore and CursorExclusive need an OrderBy on %s, which has a range filter", unordered)
 	}
+	if exclusive && !ordered {
+		// Order by the document ID, as Firestore does without an order, on every page: some versions of the
+		// SDK order a query with a cursor by the field of an in or array-contains filter first.
+		query = query.OrderBy(firestore.DocumentID, firestore.Asc)
+	}
 
 	if param.CursorKey != "" {
 		var (
