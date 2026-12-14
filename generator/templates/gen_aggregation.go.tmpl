@@ -12,6 +12,10 @@ func (repo *{{ .RepositoryStructName }}) {{ template "CountByParamFunc" . }} {
 // CountByParamWithTx - CountByParam in a transaction. Call it before the writes of the transaction:
 // after them it does not fail, unlike SearchByParamWithTx, but it does not see them
 func (repo *{{ .RepositoryStructName }}) {{ template "CountByParamWithTxFunc" . }} {
+	if tx == nil {
+		return 0, xerrors.New("CountByParamWithTx needs a transaction")
+	}
+
 	return repo.countByParam(ctx, tx, param)
 }
 
@@ -34,6 +38,10 @@ func (repo *{{ .RepositoryStructName }}) {{ template "SumByParamFunc" . }} {
 
 // SumByParamWithTx - SumByParam in a transaction, before its writes as CountByParamWithTx
 func (repo *{{ .RepositoryStructName }}) {{ template "SumByParamWithTxFunc" . }} {
+	if tx == nil {
+		return 0, xerrors.New("SumByParamWithTx needs a transaction")
+	}
+
 	return repo.sumByParam(ctx, tx, param, field)
 }
 
@@ -59,6 +67,10 @@ func (repo *{{ .RepositoryStructName }}) {{ template "AvgByParamFunc" . }} {
 
 // AvgByParamWithTx - AvgByParam in a transaction, before its writes as CountByParamWithTx
 func (repo *{{ .RepositoryStructName }}) {{ template "AvgByParamWithTxFunc" . }} {
+	if tx == nil {
+		return nil, xerrors.New("AvgByParamWithTx needs a transaction")
+	}
+
 	return repo.avgByParam(ctx, tx, param, field)
 }
 
