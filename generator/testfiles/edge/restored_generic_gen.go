@@ -305,7 +305,8 @@ type RestoredGenericSearchParam struct {
 	CursorKey   string
 	CursorLimit int
 	// CursorBefore takes the documents before CursorKey, or the last ones without it, instead of those
-	// after it. They are returned in the order of the query, which needs an OrderBy.
+	// after it. They are returned in the order of the query, which needs an OrderBy. It needs
+	// cloud.google.com/go/firestore v1.15.0 or later, which corrects the cursors with LimitToLast.
 	CursorBefore bool
 	// CursorExclusive leaves the document of CursorKey out.
 	CursorExclusive bool
