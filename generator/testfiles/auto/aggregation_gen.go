@@ -2634,6 +2634,10 @@ func (repo *aggregatedRepository) avgByParam(ctx context.Context, tx *firestore.
 // aggregateByParam runs one aggregation, count, sum or avg, of the documents that param finds, in tx
 // unless it is nil. field is the field of sum and avg.
 func (repo *aggregatedRepository) aggregateByParam(ctx context.Context, tx *firestore.Transaction, param *AggregatedSearchParam, kind, field string) (*firestorepb.Value, error) {
+	if param == nil {
+		return nil, xerrors.New("the aggregation needs a search parameter")
+	}
+
 	var path firestore.FieldPath
 	if kind != "count" {
 		// A field without numbers would give zero, or nil, rather than an error.
