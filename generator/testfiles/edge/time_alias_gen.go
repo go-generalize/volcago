@@ -1381,9 +1381,9 @@ func (repo *aliasedTimeRepository) runQueryToLast(v interface{}, query firestore
 // does not order by. Firestore orders the query by it after the explicit orders, but after the document
 // ID once a cursor gives that order, so that the pages of CursorBefore and CursorExclusive could skip or
 // repeat documents. With strict, a filter that a QueryChainer, the type of a map field or an indexer
-// leaves out is an error, and so is a cursor that the query rejects, whose error a later cursor would
-// clear. The search, unlike an aggregation, has always ignored them, and its CursorKey replaces the
-// cursors of the QueryChainers.
+// leaves out is an error, as are an empty map filter, a cursor with a nil snapshot and a cursor that
+// the query rejects, whose error a later cursor would clear. The search, unlike an aggregation, has
+// always ignored them, and its CursorKey replaces the cursors of the QueryChainers.
 func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchParam, strict bool) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
@@ -1662,6 +1662,9 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 				}
 				continue
 			}
+			if strict && len(items) == 0 {
+				return query, 0, false, false, "", xerrors.New("invalid filter of Map: an empty map filters by nothing")
+			}
 			for key, value := range items {
 				query = query.WherePath(firestore.FieldPath{"map", key}, chain.Operator, value)
 				switch chain.Operator {
@@ -1726,6 +1729,12 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		}
 	}
 	for _, qc := range cursors {
+		// The SDK takes a nil snapshot as a cursor without a bound.
+		for _, v := range qc.cursor.values {
+			if ds, ok := v.(*firestore.DocumentSnapshot); ok && ds == nil && strict {
+				return query, 0, false, false, "", xerrors.New("invalid query: a cursor has a nil DocumentSnapshot")
+			}
+		}
 		query = qc.BuildCursorQuery(query)
 		// Each cursor also clears the error of a cursor before it that the query rejected.
 		if strict {
