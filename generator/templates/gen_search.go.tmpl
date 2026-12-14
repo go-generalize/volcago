@@ -105,33 +105,46 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 		{{ print $indexerInfo }}
 {{- 				end }}
 		for _, filter := range param.{{ $fi.Field }}.Filter.FilterTypes {
-			switch filter {
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
 {{- 				$EqualLabel := "" }}
 {{- 				range $filters := $fi.Indexes }}
 {{- 					if eq (HasSuffix $filters.ConstName "Equal") true }}
-							{{- $EqualLabel = $filters.ConstName }}
+								{{- $EqualLabel = $filters.ConstName }}
 {{- 					end }}
 {{- 					if and (ne $filters.Method "AddSomething" ) (eq $filters.Use true) }}
 {{- 						if ne $filters.Method "Add" }}
-			case {{ if eq $filters.Method "AddPrefix" }}FilterTypeAddPrefix{{ else if eq $filters.Method "AddSuffix" }}FilterTypeAddSuffix{{ else if eq $filters.Method "AddBiunigrams" }}FilterTypeAddBiunigrams{{ end }}:
-				if !ok && strict {
-					return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %#v is not a string", param.{{ $fi.Field }}.Filter.Value)
-				}
-				if ok {
-					filters.{{ $filters.Method }}({{ $filters.ConstName }}, value)
-				}
+				case {{ if eq $filters.Method "AddPrefix" }}FilterTypeAddPrefix{{ else if eq $filters.Method "AddSuffix" }}FilterTypeAddSuffix{{ else if eq $filters.Method "AddBiunigrams" }}FilterTypeAddBiunigrams{{ end }}:
+					if !ok && strict {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %#v is not a string", param.{{ $fi.Field }}.Filter.Value)
+					}
+					if ok {
+						target.{{ $filters.Method }}({{ $filters.ConstName }}, value)
+					}
 {{- 						end }}
 {{- 					end }}
 {{- 				end }}
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething({{ $EqualLabel }}, param.{{ $fi.Field }}.Filter.Value)
-					continue
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething({{ $EqualLabel }}, param.{{ $fi.Field }}.Filter.Value)
+						continue
+					}
+					target.Add({{ $EqualLabel }}, value)
 				}
-				filters.Add({{ $EqualLabel }}, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %#v gives no token to filter by", param.{{ $fi.Field }}.Filter.Value)
+				}
 			}
 		}
 {{- 			end }}
