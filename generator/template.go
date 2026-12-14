@@ -97,9 +97,14 @@ func (p templateParameter) NumericFields() []*FieldInfo {
 		if !ok {
 			continue
 		}
-		// Firestore stores the integers and the floats as numbers; uintptr is not stored.
+		// The Firestore SDK stores the integers and the floats as numbers, but not uint, uint64 and uintptr.
 		basic, ok := name.Type().(*types.Basic)
-		if ok && basic.Info()&(types.IsInteger|types.IsFloat) != 0 && basic.Kind() != types.Uintptr {
+		if !ok || basic.Info()&(types.IsInteger|types.IsFloat) == 0 {
+			continue
+		}
+		switch basic.Kind() {
+		case types.Uint, types.Uint64, types.Uintptr:
+		default:
 			res = append(res, fi)
 		}
 	}
