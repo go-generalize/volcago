@@ -262,13 +262,14 @@ func (repo *{{ .RepositoryStructName }}) runQueryToLast(v interface{}, query fir
 		return nil, xerrors.Errorf("invalid type: %v", v)
 	}
 
-	docs, err := iter.GetAll()
+	// The name differs from that of the model, which the function also refers to.
+	snapshotsOf{{ .StructName }}, err := iter.GetAll()
 	if err != nil {
 		return nil, xerrors.Errorf("error in GetAll method: %w", err)
 	}
 
-	subjects := make([]*{{ .StructNameRef }}, 0, len(docs))
-	for _, doc := range docs {
+	subjects := make([]*{{ .StructNameRef }}, 0, len(snapshotsOf{{ .StructName }}))
+	for _, doc := range snapshotsOf{{ .StructName }} {
 		subject := new({{ .StructNameRef }})
 
 		if err = doc.DataTo(&subject); err != nil {
