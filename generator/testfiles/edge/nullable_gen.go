@@ -352,7 +352,8 @@ type NullableSearchParam struct {
 	// after it. They are returned in the order of the query, which needs an OrderBy. It needs
 	// cloud.google.com/go/firestore v1.15.0 or later, which corrects the cursors with LimitToLast.
 	CursorBefore bool
-	// CursorExclusive leaves the document of CursorKey out.
+	// CursorExclusive leaves the document of CursorKey out. Neither option can be used with the
+	// StartAt, StartAfter, EndAt and EndBefore of a QueryChainer.
 	CursorExclusive bool
 }
 
@@ -1322,6 +1323,9 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 	// needs. idOrdered is whether one of them is by the document ID.
 	var lastDirection firestore.Direction
 	idOrdered := false
+	// bounded is whether a QueryChainer of the param gives the query a cursor of field values, which
+	// has to have a value for each order, so that the cursor options cannot add the document ID order.
+	bounded := false
 	// unordered is a field with a range filter that the param does not order by. Firestore orders the
 	// query by it after the explicit orders, but after the document ID once a cursor gives that order,
 	// so that the pages of CursorBefore and CursorExclusive could skip or repeat documents.
@@ -1352,6 +1356,7 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 		if direction := param.ID.OrderByDirection; direction > 0 {
 			query = query.OrderBy(firestore.DocumentID, direction)
 			lastDirection, idOrdered = direction, true
+			bounded = bounded || len(param.ID.cursor.values) != 0
 			query = param.ID.BuildCursorQuery(query)
 		}
 	}
@@ -1368,6 +1373,7 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 		if direction := param.First.Name.OrderByDirection; direction > 0 {
 			query = query.OrderBy("first.name", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.First.Name.cursor.values) != 0
 			query = param.First.Name.BuildCursorQuery(query)
 		}
 		value, ok := param.First.Name.Filter.Value.(string)
@@ -1399,6 +1405,7 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 		if direction := param.Second.Name.OrderByDirection; direction > 0 {
 			query = query.OrderBy("second.name", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.Second.Name.cursor.values) != 0
 			query = param.Second.Name.BuildCursorQuery(query)
 		}
 		value, ok := param.Second.Name.Filter.Value.(string)
@@ -1430,6 +1437,7 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 		if direction := param.Third.Left.Name.OrderByDirection; direction > 0 {
 			query = query.OrderBy("third.left.name", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.Third.Left.Name.cursor.values) != 0
 			query = param.Third.Left.Name.BuildCursorQuery(query)
 		}
 		value, ok := param.Third.Left.Name.Filter.Value.(string)
@@ -1461,6 +1469,7 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 		if direction := param.Third.Right.Name.OrderByDirection; direction > 0 {
 			query = query.OrderBy("third.right.name", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.Third.Right.Name.cursor.values) != 0
 			query = param.Third.Right.Name.BuildCursorQuery(query)
 		}
 		value, ok := param.Third.Right.Name.Filter.Value.(string)
@@ -1492,6 +1501,7 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 		if direction := param.Third.Note.OrderByDirection; direction > 0 {
 			query = query.OrderBy("third.note", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.Third.Note.cursor.values) != 0
 			query = param.Third.Note.BuildCursorQuery(query)
 		}
 		value, ok := param.Third.Note.Filter.Value.(string)
@@ -1523,6 +1533,7 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 		if direction := param.Plain.OrderByDirection; direction > 0 {
 			query = query.OrderBy("plain", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.Plain.cursor.values) != 0
 			query = param.Plain.BuildCursorQuery(query)
 		}
 		value, ok := param.Plain.Filter.Value.(string)
@@ -1554,6 +1565,7 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 		if direction := param.Value.Name.OrderByDirection; direction > 0 {
 			query = query.OrderBy("value.name", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.Value.Name.cursor.values) != 0
 			query = param.Value.Name.BuildCursorQuery(query)
 		}
 		value, ok := param.Value.Name.Filter.Value.(string)
@@ -1585,6 +1597,7 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 		if direction := param.Last.OrderByDirection; direction > 0 {
 			query = query.OrderBy("last", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.Last.cursor.values) != 0
 			query = param.Last.BuildCursorQuery(query)
 		}
 		value, ok := param.Last.Filter.Value.(string)
@@ -1616,6 +1629,9 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 
 	if before && lastDirection == 0 {
 		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
+	}
+	if (before || exclusive) && bounded {
+		return nil, nil, xerrors.New("CursorBefore and CursorExclusive cannot be used with the cursors of a QueryChainer")
 	}
 	if (before || exclusive) && unordered != "" {
 		return nil, nil, xerrors.Errorf("CursorBefore and CursorExclusive need an OrderBy on %s, which has a range filter", unordered)

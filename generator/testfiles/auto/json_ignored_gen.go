@@ -305,7 +305,8 @@ type JSONIgnoredSearchParam struct {
 	// after it. They are returned in the order of the query, which needs an OrderBy. It needs
 	// cloud.google.com/go/firestore v1.15.0 or later, which corrects the cursors with LimitToLast.
 	CursorBefore bool
-	// CursorExclusive leaves the document of CursorKey out.
+	// CursorExclusive leaves the document of CursorKey out. Neither option can be used with the
+	// StartAt, StartAfter, EndAt and EndBefore of a QueryChainer.
 	CursorExclusive bool
 }
 
@@ -1219,6 +1220,9 @@ func (repo *jsonignoredRepository) searchByParam(v interface{}, param *JSONIgnor
 	// needs. idOrdered is whether one of them is by the document ID.
 	var lastDirection firestore.Direction
 	idOrdered := false
+	// bounded is whether a QueryChainer of the param gives the query a cursor of field values, which
+	// has to have a value for each order, so that the cursor options cannot add the document ID order.
+	bounded := false
 	// unordered is a field with a range filter that the param does not order by. Firestore orders the
 	// query by it after the explicit orders, but after the document ID once a cursor gives that order,
 	// so that the pages of CursorBefore and CursorExclusive could skip or repeat documents.
@@ -1244,6 +1248,7 @@ func (repo *jsonignoredRepository) searchByParam(v interface{}, param *JSONIgnor
 		if direction := param.ID.OrderByDirection; direction > 0 {
 			query = query.OrderBy(firestore.DocumentID, direction)
 			lastDirection, idOrdered = direction, true
+			bounded = bounded || len(param.ID.cursor.values) != 0
 			query = param.ID.BuildCursorQuery(query)
 		}
 	}
@@ -1260,6 +1265,7 @@ func (repo *jsonignoredRepository) searchByParam(v interface{}, param *JSONIgnor
 		if direction := param.First.OrderByDirection; direction > 0 {
 			query = query.OrderBy("first", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.First.cursor.values) != 0
 			query = param.First.BuildCursorQuery(query)
 		}
 	}
@@ -1276,6 +1282,7 @@ func (repo *jsonignoredRepository) searchByParam(v interface{}, param *JSONIgnor
 		if direction := param.Second.OrderByDirection; direction > 0 {
 			query = query.OrderBy("second", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.Second.cursor.values) != 0
 			query = param.Second.BuildCursorQuery(query)
 		}
 	}
@@ -1284,6 +1291,9 @@ func (repo *jsonignoredRepository) searchByParam(v interface{}, param *JSONIgnor
 
 	if before && lastDirection == 0 {
 		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
+	}
+	if (before || exclusive) && bounded {
+		return nil, nil, xerrors.New("CursorBefore and CursorExclusive cannot be used with the cursors of a QueryChainer")
 	}
 	if (before || exclusive) && unordered != "" {
 		return nil, nil, xerrors.Errorf("CursorBefore and CursorExclusive need an OrderBy on %s, which has a range filter", unordered)

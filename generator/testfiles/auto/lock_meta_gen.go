@@ -347,7 +347,8 @@ type LockMetaSearchParam struct {
 	// after it. They are returned in the order of the query, which needs an OrderBy. It needs
 	// cloud.google.com/go/firestore v1.15.0 or later, which corrects the cursors with LimitToLast.
 	CursorBefore bool
-	// CursorExclusive leaves the document of CursorKey out.
+	// CursorExclusive leaves the document of CursorKey out. Neither option can be used with the
+	// StartAt, StartAfter, EndAt and EndBefore of a QueryChainer.
 	CursorExclusive bool
 }
 
@@ -1356,6 +1357,9 @@ func (repo *lockMetaRepository) searchByParam(v interface{}, param *LockMetaSear
 	// needs. idOrdered is whether one of them is by the document ID.
 	var lastDirection firestore.Direction
 	idOrdered := false
+	// bounded is whether a QueryChainer of the param gives the query a cursor of field values, which
+	// has to have a value for each order, so that the cursor options cannot add the document ID order.
+	bounded := false
 	// unordered is a field with a range filter that the param does not order by. Firestore orders the
 	// query by it after the explicit orders, but after the document ID once a cursor gives that order,
 	// so that the pages of CursorBefore and CursorExclusive could skip or repeat documents.
@@ -1381,6 +1385,7 @@ func (repo *lockMetaRepository) searchByParam(v interface{}, param *LockMetaSear
 		if direction := param.ID.OrderByDirection; direction > 0 {
 			query = query.OrderBy(firestore.DocumentID, direction)
 			lastDirection, idOrdered = direction, true
+			bounded = bounded || len(param.ID.cursor.values) != 0
 			query = param.ID.BuildCursorQuery(query)
 		}
 	}
@@ -1397,6 +1402,7 @@ func (repo *lockMetaRepository) searchByParam(v interface{}, param *LockMetaSear
 		if direction := param.Text.OrderByDirection; direction > 0 {
 			query = query.OrderBy("text", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.Text.cursor.values) != 0
 			query = param.Text.BuildCursorQuery(query)
 		}
 	}
@@ -1428,6 +1434,7 @@ func (repo *lockMetaRepository) searchByParam(v interface{}, param *LockMetaSear
 		if direction := param.CreatedAt.OrderByDirection; direction > 0 {
 			query = query.OrderBy("createdAt", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.CreatedAt.cursor.values) != 0
 			query = param.CreatedAt.BuildCursorQuery(query)
 		}
 	}
@@ -1444,6 +1451,7 @@ func (repo *lockMetaRepository) searchByParam(v interface{}, param *LockMetaSear
 		if direction := param.CreatedBy.OrderByDirection; direction > 0 {
 			query = query.OrderBy("createdBy", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.CreatedBy.cursor.values) != 0
 			query = param.CreatedBy.BuildCursorQuery(query)
 		}
 	}
@@ -1460,6 +1468,7 @@ func (repo *lockMetaRepository) searchByParam(v interface{}, param *LockMetaSear
 		if direction := param.UpdatedAt.OrderByDirection; direction > 0 {
 			query = query.OrderBy("updatedAt", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.UpdatedAt.cursor.values) != 0
 			query = param.UpdatedAt.BuildCursorQuery(query)
 		}
 	}
@@ -1476,6 +1485,7 @@ func (repo *lockMetaRepository) searchByParam(v interface{}, param *LockMetaSear
 		if direction := param.UpdatedBy.OrderByDirection; direction > 0 {
 			query = query.OrderBy("updatedBy", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.UpdatedBy.cursor.values) != 0
 			query = param.UpdatedBy.BuildCursorQuery(query)
 		}
 	}
@@ -1492,6 +1502,7 @@ func (repo *lockMetaRepository) searchByParam(v interface{}, param *LockMetaSear
 		if direction := param.DeletedAt.OrderByDirection; direction > 0 {
 			query = query.OrderBy("deletedAt", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.DeletedAt.cursor.values) != 0
 			query = param.DeletedAt.BuildCursorQuery(query)
 		}
 	}
@@ -1508,6 +1519,7 @@ func (repo *lockMetaRepository) searchByParam(v interface{}, param *LockMetaSear
 		if direction := param.DeletedBy.OrderByDirection; direction > 0 {
 			query = query.OrderBy("deletedBy", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.DeletedBy.cursor.values) != 0
 			query = param.DeletedBy.BuildCursorQuery(query)
 		}
 	}
@@ -1524,6 +1536,7 @@ func (repo *lockMetaRepository) searchByParam(v interface{}, param *LockMetaSear
 		if direction := param.Version.OrderByDirection; direction > 0 {
 			query = query.OrderBy("version", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.Version.cursor.values) != 0
 			query = param.Version.BuildCursorQuery(query)
 		}
 	}
@@ -1535,6 +1548,9 @@ func (repo *lockMetaRepository) searchByParam(v interface{}, param *LockMetaSear
 
 	if before && lastDirection == 0 {
 		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
+	}
+	if (before || exclusive) && bounded {
+		return nil, nil, xerrors.New("CursorBefore and CursorExclusive cannot be used with the cursors of a QueryChainer")
 	}
 	if (before || exclusive) && unordered != "" {
 		return nil, nil, xerrors.Errorf("CursorBefore and CursorExclusive need an OrderBy on %s, which has a range filter", unordered)

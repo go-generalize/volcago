@@ -336,7 +336,8 @@ type LabelsSearchParam struct {
 	// after it. They are returned in the order of the query, which needs an OrderBy. It needs
 	// cloud.google.com/go/firestore v1.15.0 or later, which corrects the cursors with LimitToLast.
 	CursorBefore bool
-	// CursorExclusive leaves the document of CursorKey out.
+	// CursorExclusive leaves the document of CursorKey out. Neither option can be used with the
+	// StartAt, StartAfter, EndAt and EndBefore of a QueryChainer.
 	CursorExclusive bool
 }
 
@@ -1293,6 +1294,9 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 	// needs. idOrdered is whether one of them is by the document ID.
 	var lastDirection firestore.Direction
 	idOrdered := false
+	// bounded is whether a QueryChainer of the param gives the query a cursor of field values, which
+	// has to have a value for each order, so that the cursor options cannot add the document ID order.
+	bounded := false
 	// unordered is a field with a range filter that the param does not order by. Firestore orders the
 	// query by it after the explicit orders, but after the document ID once a cursor gives that order,
 	// so that the pages of CursorBefore and CursorExclusive could skip or repeat documents.
@@ -1323,6 +1327,7 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 		if direction := param.ID.OrderByDirection; direction > 0 {
 			query = query.OrderBy(firestore.DocumentID, direction)
 			lastDirection, idOrdered = direction, true
+			bounded = bounded || len(param.ID.cursor.values) != 0
 			query = param.ID.BuildCursorQuery(query)
 		}
 	}
@@ -1339,6 +1344,7 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 		if direction := param.UserName.OrderByDirection; direction > 0 {
 			query = query.OrderBy("userName", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.UserName.cursor.values) != 0
 			query = param.UserName.BuildCursorQuery(query)
 		}
 		value, ok := param.UserName.Filter.Value.(string)
@@ -1370,6 +1376,7 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 		if direction := param.UserNote.OrderByDirection; direction > 0 {
 			query = query.OrderBy("userNote", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.UserNote.cursor.values) != 0
 			query = param.UserNote.BuildCursorQuery(query)
 		}
 		value, ok := param.UserNote.Filter.Value.(string)
@@ -1401,6 +1408,7 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 		if direction := param.UsedName.OrderByDirection; direction > 0 {
 			query = query.OrderBy("usedName", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.UsedName.cursor.values) != 0
 			query = param.UsedName.BuildCursorQuery(query)
 		}
 		value, ok := param.UsedName.Filter.Value.(string)
@@ -1436,6 +1444,7 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 		if direction := param.NickName.OrderByDirection; direction > 0 {
 			query = query.OrderBy("nickName", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.NickName.cursor.values) != 0
 			query = param.NickName.BuildCursorQuery(query)
 		}
 		value, ok := param.NickName.Filter.Value.(string)
@@ -1467,6 +1476,7 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 		if direction := param.Nested.UserName.OrderByDirection; direction > 0 {
 			query = query.OrderBy("nested.userName", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.Nested.UserName.cursor.values) != 0
 			query = param.Nested.UserName.BuildCursorQuery(query)
 		}
 		value, ok := param.Nested.UserName.Filter.Value.(string)
@@ -1498,6 +1508,9 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 
 	if before && lastDirection == 0 {
 		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
+	}
+	if (before || exclusive) && bounded {
+		return nil, nil, xerrors.New("CursorBefore and CursorExclusive cannot be used with the cursors of a QueryChainer")
 	}
 	if (before || exclusive) && unordered != "" {
 		return nil, nil, xerrors.Errorf("CursorBefore and CursorExclusive need an OrderBy on %s, which has a range filter", unordered)

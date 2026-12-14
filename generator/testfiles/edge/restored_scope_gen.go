@@ -310,7 +310,8 @@ type RestoredScopeSearchParam struct {
 	// after it. They are returned in the order of the query, which needs an OrderBy. It needs
 	// cloud.google.com/go/firestore v1.15.0 or later, which corrects the cursors with LimitToLast.
 	CursorBefore bool
-	// CursorExclusive leaves the document of CursorKey out.
+	// CursorExclusive leaves the document of CursorKey out. Neither option can be used with the
+	// StartAt, StartAfter, EndAt and EndBefore of a QueryChainer.
 	CursorExclusive bool
 }
 
@@ -1236,6 +1237,9 @@ func (repo *restoredScopeRepository) searchByParam(v interface{}, param *Restore
 	// needs. idOrdered is whether one of them is by the document ID.
 	var lastDirection firestore.Direction
 	idOrdered := false
+	// bounded is whether a QueryChainer of the param gives the query a cursor of field values, which
+	// has to have a value for each order, so that the cursor options cannot add the document ID order.
+	bounded := false
 	// unordered is a field with a range filter that the param does not order by. Firestore orders the
 	// query by it after the explicit orders, but after the document ID once a cursor gives that order,
 	// so that the pages of CursorBefore and CursorExclusive could skip or repeat documents.
@@ -1261,6 +1265,7 @@ func (repo *restoredScopeRepository) searchByParam(v interface{}, param *Restore
 		if direction := param.ID.OrderByDirection; direction > 0 {
 			query = query.OrderBy(firestore.DocumentID, direction)
 			lastDirection, idOrdered = direction, true
+			bounded = bounded || len(param.ID.cursor.values) != 0
 			query = param.ID.BuildCursorQuery(query)
 		}
 	}
@@ -1277,6 +1282,7 @@ func (repo *restoredScopeRepository) searchByParam(v interface{}, param *Restore
 		if direction := param.Public.OrderByDirection; direction > 0 {
 			query = query.OrderBy("Public", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.Public.cursor.values) != 0
 			query = param.Public.BuildCursorQuery(query)
 		}
 	}
@@ -1293,6 +1299,7 @@ func (repo *restoredScopeRepository) searchByParam(v interface{}, param *Restore
 		if direction := param.A.B.OrderByDirection; direction > 0 {
 			query = query.OrderBy("a.b", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.A.B.cursor.values) != 0
 			query = param.A.B.BuildCursorQuery(query)
 		}
 	}
@@ -1309,6 +1316,7 @@ func (repo *restoredScopeRepository) searchByParam(v interface{}, param *Restore
 		if direction := param.A_B.OrderByDirection; direction > 0 {
 			query = query.OrderBy("a_b", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.A_B.cursor.values) != 0
 			query = param.A_B.BuildCursorQuery(query)
 		}
 	}
@@ -1325,6 +1333,7 @@ func (repo *restoredScopeRepository) searchByParam(v interface{}, param *Restore
 		if direction := param.C.OrderByDirection; direction > 0 {
 			query = query.OrderBy("c", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.C.cursor.values) != 0
 			query = param.C.BuildCursorQuery(query)
 		}
 	}
@@ -1341,6 +1350,7 @@ func (repo *restoredScopeRepository) searchByParam(v interface{}, param *Restore
 		if direction := param.Note.OrderByDirection; direction > 0 {
 			query = query.OrderBy("note", direction)
 			lastDirection = direction
+			bounded = bounded || len(param.Note.cursor.values) != 0
 			query = param.Note.BuildCursorQuery(query)
 		}
 	}
@@ -1349,6 +1359,9 @@ func (repo *restoredScopeRepository) searchByParam(v interface{}, param *Restore
 
 	if before && lastDirection == 0 {
 		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
+	}
+	if (before || exclusive) && bounded {
+		return nil, nil, xerrors.New("CursorBefore and CursorExclusive cannot be used with the cursors of a QueryChainer")
 	}
 	if (before || exclusive) && unordered != "" {
 		return nil, nil, xerrors.Errorf("CursorBefore and CursorExclusive need an OrderBy on %s, which has a range filter", unordered)
