@@ -1359,6 +1359,10 @@ func (repo *historyRepository) buildSearchQuery(param *HistorySearchParam, stric
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
+		// A repository of a collection group has no references to filter its documents by.
+		if strict && repo.collectionGroup != nil && len(param.ID.QueryGroup) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of ID: a collection group has no document references to filter by")
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
