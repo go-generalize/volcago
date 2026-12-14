@@ -1345,6 +1345,8 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
+	// The cursors of the QueryChainers are set last, after the check of the filters.
+	var cursors []*QueryChainer
 	filters := xim.NewFilters(&xim.Config{
 		IgnoreCase:         true,
 		SaveNoFiltersIndex: true,
@@ -1371,7 +1373,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy(firestore.DocumentID, direction)
 			lastDirection, idOrdered = direction, true
 			bounded = bounded || len(param.ID.cursor.values) != 0
-			query = param.ID.BuildCursorQuery(query)
+			cursors = append(cursors, param.ID)
 		}
 	}
 	if param.Desc != nil {
@@ -1388,7 +1390,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("description", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Desc.cursor.values) != 0
-			query = param.Desc.BuildCursorQuery(query)
+			cursors = append(cursors, param.Desc)
 		}
 		value, ok := param.Desc.Filter.Value.(string)
 		// The value of the "indexer" tag = "e,p,s,l"
@@ -1433,7 +1435,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("created", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Created.cursor.values) != 0
-			query = param.Created.BuildCursorQuery(query)
+			cursors = append(cursors, param.Created)
 		}
 		value, ok := param.Created.Filter.Value.(string)
 		for _, filter := range param.Created.Filter.FilterTypes {
@@ -1464,7 +1466,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("done", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Done.cursor.values) != 0
-			query = param.Done.BuildCursorQuery(query)
+			cursors = append(cursors, param.Done)
 		}
 		value, ok := param.Done.Filter.Value.(string)
 		for _, filter := range param.Done.Filter.FilterTypes {
@@ -1495,7 +1497,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("done2", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Done2.cursor.values) != 0
-			query = param.Done2.BuildCursorQuery(query)
+			cursors = append(cursors, param.Done2)
 		}
 		value, ok := param.Done2.Filter.Value.(string)
 		for _, filter := range param.Done2.Filter.FilterTypes {
@@ -1526,7 +1528,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("count", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Count.cursor.values) != 0
-			query = param.Count.BuildCursorQuery(query)
+			cursors = append(cursors, param.Count)
 		}
 		value, ok := param.Count.Filter.Value.(string)
 		for _, filter := range param.Count.Filter.FilterTypes {
@@ -1557,7 +1559,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("count64", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Count64.cursor.values) != 0
-			query = param.Count64.BuildCursorQuery(query)
+			cursors = append(cursors, param.Count64)
 		}
 		value, ok := param.Count64.Filter.Value.(string)
 		for _, filter := range param.Count64.Filter.FilterTypes {
@@ -1588,7 +1590,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("nameList", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.NameList.cursor.values) != 0
-			query = param.NameList.BuildCursorQuery(query)
+			cursors = append(cursors, param.NameList)
 		}
 		value, ok := param.NameList.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
@@ -1620,7 +1622,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("proportion", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Proportion.cursor.values) != 0
-			query = param.Proportion.BuildCursorQuery(query)
+			cursors = append(cursors, param.Proportion)
 		}
 		value, ok := param.Proportion.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
@@ -1667,7 +1669,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("slice_sub_task", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.SliceSubTask.cursor.values) != 0
-			query = param.SliceSubTask.BuildCursorQuery(query)
+			cursors = append(cursors, param.SliceSubTask)
 		}
 		value, ok := param.SliceSubTask.Filter.Value.(string)
 		for _, filter := range param.SliceSubTask.Filter.FilterTypes {
@@ -1698,7 +1700,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("nested_sub_task.name", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.NestedSubTask.Name.cursor.values) != 0
-			query = param.NestedSubTask.Name.BuildCursorQuery(query)
+			cursors = append(cursors, param.NestedSubTask.Name)
 		}
 		value, ok := param.NestedSubTask.Name.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
@@ -1730,7 +1732,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("nested_sub_task.nested_sub_task.name", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.NestedSubTask.NestedSubSubTask.Name.cursor.values) != 0
-			query = param.NestedSubTask.NestedSubSubTask.Name.BuildCursorQuery(query)
+			cursors = append(cursors, param.NestedSubTask.NestedSubSubTask.Name)
 		}
 		value, ok := param.NestedSubTask.NestedSubSubTask.Name.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
@@ -1762,7 +1764,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("nested_sub_task.nested_ref_sub_task.name", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.NestedSubTask.NestedRefSubSubTask.Name.cursor.values) != 0
-			query = param.NestedSubTask.NestedRefSubSubTask.Name.BuildCursorQuery(query)
+			cursors = append(cursors, param.NestedSubTask.NestedRefSubSubTask.Name)
 		}
 		value, ok := param.NestedSubTask.NestedRefSubSubTask.Name.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
@@ -1794,7 +1796,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("nested_ref_sub_task.name", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.NestedRefSubTask.Name.cursor.values) != 0
-			query = param.NestedRefSubTask.Name.BuildCursorQuery(query)
+			cursors = append(cursors, param.NestedRefSubTask.Name)
 		}
 		value, ok := param.NestedRefSubTask.Name.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
@@ -1826,7 +1828,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("nested_ref_sub_task.nested_sub_task.name", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.NestedRefSubTask.NestedSubSubTask.Name.cursor.values) != 0
-			query = param.NestedRefSubTask.NestedSubSubTask.Name.BuildCursorQuery(query)
+			cursors = append(cursors, param.NestedRefSubTask.NestedSubSubTask.Name)
 		}
 		value, ok := param.NestedRefSubTask.NestedSubSubTask.Name.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
@@ -1858,7 +1860,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("nested_ref_sub_task.nested_ref_sub_task.name", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.NestedRefSubTask.NestedRefSubSubTask.Name.cursor.values) != 0
-			query = param.NestedRefSubTask.NestedRefSubSubTask.Name.BuildCursorQuery(query)
+			cursors = append(cursors, param.NestedRefSubTask.NestedRefSubSubTask.Name)
 		}
 		value, ok := param.NestedRefSubTask.NestedRefSubSubTask.Name.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
@@ -1890,7 +1892,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("memo", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Memo.cursor.values) != 0
-			query = param.Memo.BuildCursorQuery(query)
+			cursors = append(cursors, param.Memo)
 		}
 		value, ok := param.Memo.Filter.Value.(string)
 		for _, filter := range param.Memo.Filter.FilterTypes {
@@ -1914,6 +1916,18 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 	}
 	for key := range build {
 		query = query.WherePath(firestore.FieldPath{"indexes", key}, OpTypeEqual, true)
+	}
+
+	if bounded {
+		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
+		// query would then run without that filter: return the error first. Firestore matches the values
+		// of the cursors to the orders when the query runs, so setting them last changes nothing else.
+		if _, err := query.Serialize(); err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid query: %w", err)
+		}
+	}
+	for _, qc := range cursors {
+		query = qc.BuildCursorQuery(query)
 	}
 
 	return query, lastDirection, idOrdered, bounded, unordered, nil
@@ -1952,8 +1966,9 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 
 	if param.CursorKey != "" {
 		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
-		// search would then run without that filter: return the error first. A cursor of a QueryChainer
-		// has cleared it already, and Serialize could refuse such a cursor that this one replaces.
+		// search would then run without that filter: return the error first. buildSearchQuery has checked
+		// the query before a cursor of a QueryChainer, and Serialize could refuse such a cursor that this
+		// one replaces.
 		if !bounded {
 			if _, err := query.Serialize(); err != nil {
 				return nil, nil, xerrors.Errorf("invalid query: %w", err)

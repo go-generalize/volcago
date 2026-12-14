@@ -1368,6 +1368,8 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam) (query fire
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
+	// The cursors of the QueryChainers are set last, after the check of the filters.
+	var cursors []*QueryChainer
 	if param.ID != nil {
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
@@ -1389,7 +1391,7 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam) (query fire
 			query = query.OrderBy(firestore.DocumentID, direction)
 			lastDirection, idOrdered = direction, true
 			bounded = bounded || len(param.ID.cursor.values) != 0
-			query = param.ID.BuildCursorQuery(query)
+			cursors = append(cursors, param.ID)
 		}
 	}
 	if param.Text != nil {
@@ -1406,7 +1408,7 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam) (query fire
 			query = query.OrderBy("text", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Text.cursor.values) != 0
-			query = param.Text.BuildCursorQuery(query)
+			cursors = append(cursors, param.Text)
 		}
 	}
 	if param.Text2 != nil {
@@ -1423,7 +1425,7 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam) (query fire
 			query = query.OrderBy("text2", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Text2.cursor.values) != 0
-			query = param.Text2.BuildCursorQuery(query)
+			cursors = append(cursors, param.Text2)
 		}
 	}
 	if param.Flag != nil {
@@ -1455,7 +1457,7 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam) (query fire
 			query = query.OrderBy("createdAt", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.CreatedAt.cursor.values) != 0
-			query = param.CreatedAt.BuildCursorQuery(query)
+			cursors = append(cursors, param.CreatedAt)
 		}
 	}
 	if param.CreatedBy != nil {
@@ -1472,7 +1474,7 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam) (query fire
 			query = query.OrderBy("createdBy", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.CreatedBy.cursor.values) != 0
-			query = param.CreatedBy.BuildCursorQuery(query)
+			cursors = append(cursors, param.CreatedBy)
 		}
 	}
 	if param.UpdatedAt != nil {
@@ -1489,7 +1491,7 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam) (query fire
 			query = query.OrderBy("updatedAt", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.UpdatedAt.cursor.values) != 0
-			query = param.UpdatedAt.BuildCursorQuery(query)
+			cursors = append(cursors, param.UpdatedAt)
 		}
 	}
 	if param.UpdatedBy != nil {
@@ -1506,7 +1508,7 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam) (query fire
 			query = query.OrderBy("updatedBy", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.UpdatedBy.cursor.values) != 0
-			query = param.UpdatedBy.BuildCursorQuery(query)
+			cursors = append(cursors, param.UpdatedBy)
 		}
 	}
 	if param.DeletedAt != nil {
@@ -1523,7 +1525,7 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam) (query fire
 			query = query.OrderBy("deletedAt", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.DeletedAt.cursor.values) != 0
-			query = param.DeletedAt.BuildCursorQuery(query)
+			cursors = append(cursors, param.DeletedAt)
 		}
 	}
 	if param.DeletedBy != nil {
@@ -1540,7 +1542,7 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam) (query fire
 			query = query.OrderBy("deletedBy", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.DeletedBy.cursor.values) != 0
-			query = param.DeletedBy.BuildCursorQuery(query)
+			cursors = append(cursors, param.DeletedBy)
 		}
 	}
 	if param.Version != nil {
@@ -1557,11 +1559,23 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam) (query fire
 			query = query.OrderBy("version", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Version.cursor.values) != 0
-			query = param.Version.BuildCursorQuery(query)
+			cursors = append(cursors, param.Version)
 		}
 	}
 	if !param.IncludeSoftDeleted {
 		query = query.Where("deletedAt", OpTypeEqual, nil)
+	}
+
+	if bounded {
+		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
+		// query would then run without that filter: return the error first. Firestore matches the values
+		// of the cursors to the orders when the query runs, so setting them last changes nothing else.
+		if _, err := query.Serialize(); err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid query: %w", err)
+		}
+	}
+	for _, qc := range cursors {
+		query = qc.BuildCursorQuery(query)
 	}
 
 	return query, lastDirection, idOrdered, bounded, unordered, nil
@@ -1600,8 +1614,9 @@ func (repo *lockRepository) searchByParam(v interface{}, param *LockSearchParam)
 
 	if param.CursorKey != "" {
 		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
-		// search would then run without that filter: return the error first. A cursor of a QueryChainer
-		// has cleared it already, and Serialize could refuse such a cursor that this one replaces.
+		// search would then run without that filter: return the error first. buildSearchQuery has checked
+		// the query before a cursor of a QueryChainer, and Serialize could refuse such a cursor that this
+		// one replaces.
 		if !bounded {
 			if _, err := query.Serialize(); err != nil {
 				return nil, nil, xerrors.Errorf("invalid query: %w", err)

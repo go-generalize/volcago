@@ -1301,6 +1301,8 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam) (query 
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
+	// The cursors of the QueryChainers are set last, after the check of the filters.
+	var cursors []*QueryChainer
 	filters := xim.NewFilters(&xim.Config{
 		IgnoreCase:         true,
 		SaveNoFiltersIndex: true,
@@ -1327,7 +1329,7 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam) (query 
 			query = query.OrderBy(firestore.DocumentID, direction)
 			lastDirection, idOrdered = direction, true
 			bounded = bounded || len(param.ID.cursor.values) != 0
-			query = param.ID.BuildCursorQuery(query)
+			cursors = append(cursors, param.ID)
 		}
 	}
 	if param.UserName != nil {
@@ -1344,7 +1346,7 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam) (query 
 			query = query.OrderBy("userName", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.UserName.cursor.values) != 0
-			query = param.UserName.BuildCursorQuery(query)
+			cursors = append(cursors, param.UserName)
 		}
 		value, ok := param.UserName.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
@@ -1376,7 +1378,7 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam) (query 
 			query = query.OrderBy("userNote", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.UserNote.cursor.values) != 0
-			query = param.UserNote.BuildCursorQuery(query)
+			cursors = append(cursors, param.UserNote)
 		}
 		value, ok := param.UserNote.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
@@ -1408,7 +1410,7 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam) (query 
 			query = query.OrderBy("usedName", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.UsedName.cursor.values) != 0
-			query = param.UsedName.BuildCursorQuery(query)
+			cursors = append(cursors, param.UsedName)
 		}
 		value, ok := param.UsedName.Filter.Value.(string)
 		// The value of the "indexer" tag = "e,p"
@@ -1444,7 +1446,7 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam) (query 
 			query = query.OrderBy("nickName", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.NickName.cursor.values) != 0
-			query = param.NickName.BuildCursorQuery(query)
+			cursors = append(cursors, param.NickName)
 		}
 		value, ok := param.NickName.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
@@ -1476,7 +1478,7 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam) (query 
 			query = query.OrderBy("nested.userName", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Nested.UserName.cursor.values) != 0
-			query = param.Nested.UserName.BuildCursorQuery(query)
+			cursors = append(cursors, param.Nested.UserName)
 		}
 		value, ok := param.Nested.UserName.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
@@ -1501,6 +1503,18 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam) (query 
 	}
 	for key := range build {
 		query = query.WherePath(firestore.FieldPath{"indexes", key}, OpTypeEqual, true)
+	}
+
+	if bounded {
+		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
+		// query would then run without that filter: return the error first. Firestore matches the values
+		// of the cursors to the orders when the query runs, so setting them last changes nothing else.
+		if _, err := query.Serialize(); err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid query: %w", err)
+		}
+	}
+	for _, qc := range cursors {
+		query = qc.BuildCursorQuery(query)
 	}
 
 	return query, lastDirection, idOrdered, bounded, unordered, nil
@@ -1539,8 +1553,9 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 
 	if param.CursorKey != "" {
 		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
-		// search would then run without that filter: return the error first. A cursor of a QueryChainer
-		// has cleared it already, and Serialize could refuse such a cursor that this one replaces.
+		// search would then run without that filter: return the error first. buildSearchQuery has checked
+		// the query before a cursor of a QueryChainer, and Serialize could refuse such a cursor that this
+		// one replaces.
 		if !bounded {
 			if _, err := query.Serialize(); err != nil {
 				return nil, nil, xerrors.Errorf("invalid query: %w", err)

@@ -1330,6 +1330,8 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam) (qu
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
+	// The cursors of the QueryChainers are set last, after the check of the filters.
+	var cursors []*QueryChainer
 	filters := xim.NewFilters(&xim.Config{
 		IgnoreCase:         true,
 		SaveNoFiltersIndex: true,
@@ -1356,7 +1358,7 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam) (qu
 			query = query.OrderBy(firestore.DocumentID, direction)
 			lastDirection, idOrdered = direction, true
 			bounded = bounded || len(param.ID.cursor.values) != 0
-			query = param.ID.BuildCursorQuery(query)
+			cursors = append(cursors, param.ID)
 		}
 	}
 	if param.First.Name != nil {
@@ -1373,7 +1375,7 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam) (qu
 			query = query.OrderBy("first.name", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.First.Name.cursor.values) != 0
-			query = param.First.Name.BuildCursorQuery(query)
+			cursors = append(cursors, param.First.Name)
 		}
 		value, ok := param.First.Name.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
@@ -1405,7 +1407,7 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam) (qu
 			query = query.OrderBy("second.name", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Second.Name.cursor.values) != 0
-			query = param.Second.Name.BuildCursorQuery(query)
+			cursors = append(cursors, param.Second.Name)
 		}
 		value, ok := param.Second.Name.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
@@ -1437,7 +1439,7 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam) (qu
 			query = query.OrderBy("third.left.name", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Third.Left.Name.cursor.values) != 0
-			query = param.Third.Left.Name.BuildCursorQuery(query)
+			cursors = append(cursors, param.Third.Left.Name)
 		}
 		value, ok := param.Third.Left.Name.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
@@ -1469,7 +1471,7 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam) (qu
 			query = query.OrderBy("third.right.name", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Third.Right.Name.cursor.values) != 0
-			query = param.Third.Right.Name.BuildCursorQuery(query)
+			cursors = append(cursors, param.Third.Right.Name)
 		}
 		value, ok := param.Third.Right.Name.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
@@ -1501,7 +1503,7 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam) (qu
 			query = query.OrderBy("third.note", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Third.Note.cursor.values) != 0
-			query = param.Third.Note.BuildCursorQuery(query)
+			cursors = append(cursors, param.Third.Note)
 		}
 		value, ok := param.Third.Note.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
@@ -1533,7 +1535,7 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam) (qu
 			query = query.OrderBy("plain", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Plain.cursor.values) != 0
-			query = param.Plain.BuildCursorQuery(query)
+			cursors = append(cursors, param.Plain)
 		}
 		value, ok := param.Plain.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
@@ -1565,7 +1567,7 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam) (qu
 			query = query.OrderBy("value.name", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Value.Name.cursor.values) != 0
-			query = param.Value.Name.BuildCursorQuery(query)
+			cursors = append(cursors, param.Value.Name)
 		}
 		value, ok := param.Value.Name.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
@@ -1597,7 +1599,7 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam) (qu
 			query = query.OrderBy("last", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Last.cursor.values) != 0
-			query = param.Last.BuildCursorQuery(query)
+			cursors = append(cursors, param.Last)
 		}
 		value, ok := param.Last.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
@@ -1622,6 +1624,18 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam) (qu
 	}
 	for key := range build {
 		query = query.WherePath(firestore.FieldPath{"indexes", key}, OpTypeEqual, true)
+	}
+
+	if bounded {
+		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
+		// query would then run without that filter: return the error first. Firestore matches the values
+		// of the cursors to the orders when the query runs, so setting them last changes nothing else.
+		if _, err := query.Serialize(); err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid query: %w", err)
+		}
+	}
+	for _, qc := range cursors {
+		query = qc.BuildCursorQuery(query)
 	}
 
 	return query, lastDirection, idOrdered, bounded, unordered, nil
@@ -1660,8 +1674,9 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 
 	if param.CursorKey != "" {
 		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
-		// search would then run without that filter: return the error first. A cursor of a QueryChainer
-		// has cleared it already, and Serialize could refuse such a cursor that this one replaces.
+		// search would then run without that filter: return the error first. buildSearchQuery has checked
+		// the query before a cursor of a QueryChainer, and Serialize could refuse such a cursor that this
+		// one replaces.
 		if !bounded {
 			if _, err := query.Serialize(); err != nil {
 				return nil, nil, xerrors.Errorf("invalid query: %w", err)

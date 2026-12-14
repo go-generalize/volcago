@@ -1258,6 +1258,8 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
+	// The cursors of the QueryChainers are set last, after the check of the filters.
+	var cursors []*QueryChainer
 	if param.Identity != nil {
 		for _, chain := range param.Identity.QueryGroup {
 			var value interface{}
@@ -1279,7 +1281,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy(firestore.DocumentID, direction)
 			lastDirection, idOrdered = direction, true
 			bounded = bounded || len(param.Identity.cursor.values) != 0
-			query = param.Identity.BuildCursorQuery(query)
+			cursors = append(cursors, param.Identity)
 		}
 	}
 	if param.Desc != nil {
@@ -1296,7 +1298,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("description", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Desc.cursor.values) != 0
-			query = param.Desc.BuildCursorQuery(query)
+			cursors = append(cursors, param.Desc)
 		}
 	}
 	if param.Desc2 != nil {
@@ -1313,7 +1315,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("desc2", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Desc2.cursor.values) != 0
-			query = param.Desc2.BuildCursorQuery(query)
+			cursors = append(cursors, param.Desc2)
 		}
 	}
 	if param.Created != nil {
@@ -1330,7 +1332,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("created", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Created.cursor.values) != 0
-			query = param.Created.BuildCursorQuery(query)
+			cursors = append(cursors, param.Created)
 		}
 	}
 	if param.ReservedDate != nil {
@@ -1347,7 +1349,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("reservedDate", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.ReservedDate.cursor.values) != 0
-			query = param.ReservedDate.BuildCursorQuery(query)
+			cursors = append(cursors, param.ReservedDate)
 		}
 	}
 	if param.Done != nil {
@@ -1364,7 +1366,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("done", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Done.cursor.values) != 0
-			query = param.Done.BuildCursorQuery(query)
+			cursors = append(cursors, param.Done)
 		}
 	}
 	if param.Done2 != nil {
@@ -1381,7 +1383,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("done2", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Done2.cursor.values) != 0
-			query = param.Done2.BuildCursorQuery(query)
+			cursors = append(cursors, param.Done2)
 		}
 	}
 	if param.Count != nil {
@@ -1398,7 +1400,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("count", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Count.cursor.values) != 0
-			query = param.Count.BuildCursorQuery(query)
+			cursors = append(cursors, param.Count)
 		}
 	}
 	if param.Count64 != nil {
@@ -1415,7 +1417,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("count64", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Count64.cursor.values) != 0
-			query = param.Count64.BuildCursorQuery(query)
+			cursors = append(cursors, param.Count64)
 		}
 	}
 	if param.NameList != nil {
@@ -1432,7 +1434,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("nameList", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.NameList.cursor.values) != 0
-			query = param.NameList.BuildCursorQuery(query)
+			cursors = append(cursors, param.NameList)
 		}
 	}
 	if param.Proportion != nil {
@@ -1449,7 +1451,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("proportion", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Proportion.cursor.values) != 0
-			query = param.Proportion.BuildCursorQuery(query)
+			cursors = append(cursors, param.Proportion)
 		}
 	}
 	if param.Geo != nil {
@@ -1466,7 +1468,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("geo", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Geo.cursor.values) != 0
-			query = param.Geo.BuildCursorQuery(query)
+			cursors = append(cursors, param.Geo)
 		}
 	}
 	if param.Sub != nil {
@@ -1483,7 +1485,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("sub", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Sub.cursor.values) != 0
-			query = param.Sub.BuildCursorQuery(query)
+			cursors = append(cursors, param.Sub)
 		}
 	}
 	if param.Flag != nil {
@@ -1500,8 +1502,20 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam) (query fire
 			query = query.OrderBy("flag", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Flag.cursor.values) != 0
-			query = param.Flag.BuildCursorQuery(query)
+			cursors = append(cursors, param.Flag)
 		}
+	}
+
+	if bounded {
+		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
+		// query would then run without that filter: return the error first. Firestore matches the values
+		// of the cursors to the orders when the query runs, so setting them last changes nothing else.
+		if _, err := query.Serialize(); err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid query: %w", err)
+		}
+	}
+	for _, qc := range cursors {
+		query = qc.BuildCursorQuery(query)
 	}
 
 	return query, lastDirection, idOrdered, bounded, unordered, nil
@@ -1540,8 +1554,9 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 
 	if param.CursorKey != "" {
 		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
-		// search would then run without that filter: return the error first. A cursor of a QueryChainer
-		// has cleared it already, and Serialize could refuse such a cursor that this one replaces.
+		// search would then run without that filter: return the error first. buildSearchQuery has checked
+		// the query before a cursor of a QueryChainer, and Serialize could refuse such a cursor that this
+		// one replaces.
 		if !bounded {
 			if _, err := query.Serialize(); err != nil {
 				return nil, nil, xerrors.Errorf("invalid query: %w", err)

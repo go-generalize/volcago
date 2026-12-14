@@ -1290,6 +1290,8 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
+	// The cursors of the QueryChainers are set last, after the check of the filters.
+	var cursors []*QueryChainer
 	filters := xim.NewFilters(&xim.Config{
 		IgnoreCase:         true,
 		SaveNoFiltersIndex: true,
@@ -1316,7 +1318,7 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 			query = query.OrderBy(firestore.DocumentID, direction)
 			lastDirection, idOrdered = direction, true
 			bounded = bounded || len(param.ID.cursor.values) != 0
-			query = param.ID.BuildCursorQuery(query)
+			cursors = append(cursors, param.ID)
 		}
 	}
 	if param.A != nil {
@@ -1333,7 +1335,7 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 			query = query.OrderBy("A", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.A.cursor.values) != 0
-			query = param.A.BuildCursorQuery(query)
+			cursors = append(cursors, param.A)
 		}
 		value, ok := param.A.Filter.Value.(string)
 		for _, filter := range param.A.Filter.FilterTypes {
@@ -1364,7 +1366,7 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 			query = query.OrderBy("a1", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.A1.cursor.values) != 0
-			query = param.A1.BuildCursorQuery(query)
+			cursors = append(cursors, param.A1)
 		}
 		value, ok := param.A1.Filter.Value.(string)
 		for _, filter := range param.A1.Filter.FilterTypes {
@@ -1395,7 +1397,7 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 			query = query.OrderBy("aad", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Aad.cursor.values) != 0
-			query = param.Aad.BuildCursorQuery(query)
+			cursors = append(cursors, param.Aad)
 		}
 		value, ok := param.Aad.Filter.Value.(string)
 		for _, filter := range param.Aad.Filter.FilterTypes {
@@ -1426,7 +1428,7 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 			query = query.OrderBy("a12b", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.A12B.cursor.values) != 0
-			query = param.A12B.BuildCursorQuery(query)
+			cursors = append(cursors, param.A12B)
 		}
 		value, ok := param.A12B.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
@@ -1451,6 +1453,18 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 	}
 	for key := range build {
 		query = query.WherePath(firestore.FieldPath{"indexes", key}, OpTypeEqual, true)
+	}
+
+	if bounded {
+		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
+		// query would then run without that filter: return the error first. Firestore matches the values
+		// of the cursors to the orders when the query runs, so setting them last changes nothing else.
+		if _, err := query.Serialize(); err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid query: %w", err)
+		}
+	}
+	for _, qc := range cursors {
+		query = qc.BuildCursorQuery(query)
 	}
 
 	return query, lastDirection, idOrdered, bounded, unordered, nil
@@ -1489,8 +1503,9 @@ func (repo *restoredLabelsRepository) searchByParam(v interface{}, param *Restor
 
 	if param.CursorKey != "" {
 		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
-		// search would then run without that filter: return the error first. A cursor of a QueryChainer
-		// has cleared it already, and Serialize could refuse such a cursor that this one replaces.
+		// search would then run without that filter: return the error first. buildSearchQuery has checked
+		// the query before a cursor of a QueryChainer, and Serialize could refuse such a cursor that this
+		// one replaces.
 		if !bounded {
 			if _, err := query.Serialize(); err != nil {
 				return nil, nil, xerrors.Errorf("invalid query: %w", err)

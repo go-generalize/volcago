@@ -1246,6 +1246,8 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
+	// The cursors of the QueryChainers are set last, after the check of the filters.
+	var cursors []*QueryChainer
 	if param.ID != nil {
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
@@ -1267,7 +1269,7 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 			query = query.OrderBy(firestore.DocumentID, direction)
 			lastDirection, idOrdered = direction, true
 			bounded = bounded || len(param.ID.cursor.values) != 0
-			query = param.ID.BuildCursorQuery(query)
+			cursors = append(cursors, param.ID)
 		}
 	}
 	if param.Ctx != nil {
@@ -1284,7 +1286,7 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 			query = query.OrderBy("ctx", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Ctx.cursor.values) != 0
-			query = param.Ctx.BuildCursorQuery(query)
+			cursors = append(cursors, param.Ctx)
 		}
 	}
 	if param.Tx != nil {
@@ -1301,7 +1303,7 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 			query = query.OrderBy("tx", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Tx.cursor.values) != 0
-			query = param.Tx.BuildCursorQuery(query)
+			cursors = append(cursors, param.Tx)
 		}
 	}
 	if param.Opts != nil {
@@ -1318,7 +1320,7 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 			query = query.OrderBy("opts", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Opts.cursor.values) != 0
-			query = param.Opts.BuildCursorQuery(query)
+			cursors = append(cursors, param.Opts)
 		}
 	}
 	if param.Repo != nil {
@@ -1335,7 +1337,7 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 			query = query.OrderBy("repo", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Repo.cursor.values) != 0
-			query = param.Repo.BuildCursorQuery(query)
+			cursors = append(cursors, param.Repo)
 		}
 	}
 	if param.Value != nil {
@@ -1352,8 +1354,20 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 			query = query.OrderBy("value", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Value.cursor.values) != 0
-			query = param.Value.BuildCursorQuery(query)
+			cursors = append(cursors, param.Value)
 		}
+	}
+
+	if bounded {
+		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
+		// query would then run without that filter: return the error first. Firestore matches the values
+		// of the cursors to the orders when the query runs, so setting them last changes nothing else.
+		if _, err := query.Serialize(); err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid query: %w", err)
+		}
+	}
+	for _, qc := range cursors {
+		query = qc.BuildCursorQuery(query)
 	}
 
 	return query, lastDirection, idOrdered, bounded, unordered, nil
@@ -1392,8 +1406,9 @@ func (repo *uniqueParamsRepository) searchByParam(v interface{}, param *UniquePa
 
 	if param.CursorKey != "" {
 		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
-		// search would then run without that filter: return the error first. A cursor of a QueryChainer
-		// has cleared it already, and Serialize could refuse such a cursor that this one replaces.
+		// search would then run without that filter: return the error first. buildSearchQuery has checked
+		// the query before a cursor of a QueryChainer, and Serialize could refuse such a cursor that this
+		// one replaces.
 		if !bounded {
 			if _, err := query.Serialize(); err != nil {
 				return nil, nil, xerrors.Errorf("invalid query: %w", err)

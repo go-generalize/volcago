@@ -1289,6 +1289,8 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
+	// The cursors of the QueryChainers are set last, after the check of the filters.
+	var cursors []*QueryChainer
 	filters := xim.NewFilters(&xim.Config{
 		IgnoreCase:         true,
 		SaveNoFiltersIndex: true,
@@ -1315,7 +1317,7 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 			query = query.OrderBy(firestore.DocumentID, direction)
 			lastDirection, idOrdered = direction, true
 			bounded = bounded || len(param.ID.cursor.values) != 0
-			query = param.ID.BuildCursorQuery(query)
+			cursors = append(cursors, param.ID)
 		}
 	}
 	if param.Aardvark != nil {
@@ -1332,7 +1334,7 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 			query = query.OrderBy("aardvark", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Aardvark.cursor.values) != 0
-			query = param.Aardvark.BuildCursorQuery(query)
+			cursors = append(cursors, param.Aardvark)
 		}
 		value, ok := param.Aardvark.Filter.Value.(string)
 		for _, filter := range param.Aardvark.Filter.FilterTypes {
@@ -1363,7 +1365,7 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 			query = query.OrderBy("abacus", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Abacus.cursor.values) != 0
-			query = param.Abacus.BuildCursorQuery(query)
+			cursors = append(cursors, param.Abacus)
 		}
 		value, ok := param.Abacus.Filter.Value.(string)
 		for _, filter := range param.Abacus.Filter.FilterTypes {
@@ -1394,7 +1396,7 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 			query = query.OrderBy("A1", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.A1.cursor.values) != 0
-			query = param.A1.BuildCursorQuery(query)
+			cursors = append(cursors, param.A1)
 		}
 		value, ok := param.A1.Filter.Value.(string)
 		for _, filter := range param.A1.Filter.FilterTypes {
@@ -1425,7 +1427,7 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 			query = query.OrderBy("acorn", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Acorn.cursor.values) != 0
-			query = param.Acorn.BuildCursorQuery(query)
+			cursors = append(cursors, param.Acorn)
 		}
 		value, ok := param.Acorn.Filter.Value.(string)
 		for _, filter := range param.Acorn.Filter.FilterTypes {
@@ -1449,6 +1451,18 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 	}
 	for key := range build {
 		query = query.WherePath(firestore.FieldPath{"indexes", key}, OpTypeEqual, true)
+	}
+
+	if bounded {
+		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
+		// query would then run without that filter: return the error first. Firestore matches the values
+		// of the cursors to the orders when the query runs, so setting them last changes nothing else.
+		if _, err := query.Serialize(); err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid query: %w", err)
+		}
+	}
+	for _, qc := range cursors {
+		query = qc.BuildCursorQuery(query)
 	}
 
 	return query, lastDirection, idOrdered, bounded, unordered, nil
@@ -1487,8 +1501,9 @@ func (repo *restoredLabelsSpillRepository) searchByParam(v interface{}, param *R
 
 	if param.CursorKey != "" {
 		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
-		// search would then run without that filter: return the error first. A cursor of a QueryChainer
-		// has cleared it already, and Serialize could refuse such a cursor that this one replaces.
+		// search would then run without that filter: return the error first. buildSearchQuery has checked
+		// the query before a cursor of a QueryChainer, and Serialize could refuse such a cursor that this
+		// one replaces.
 		if !bounded {
 			if _, err := query.Serialize(); err != nil {
 				return nil, nil, xerrors.Errorf("invalid query: %w", err)

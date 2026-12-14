@@ -1234,6 +1234,8 @@ func (repo *restoredUnsupportedRepository) buildSearchQuery(param *RestoredUnsup
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
+	// The cursors of the QueryChainers are set last, after the check of the filters.
+	var cursors []*QueryChainer
 	if param.ID != nil {
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
@@ -1255,7 +1257,7 @@ func (repo *restoredUnsupportedRepository) buildSearchQuery(param *RestoredUnsup
 			query = query.OrderBy(firestore.DocumentID, direction)
 			lastDirection, idOrdered = direction, true
 			bounded = bounded || len(param.ID.cursor.values) != 0
-			query = param.ID.BuildCursorQuery(query)
+			cursors = append(cursors, param.ID)
 		}
 	}
 	if param.R != nil {
@@ -1272,7 +1274,7 @@ func (repo *restoredUnsupportedRepository) buildSearchQuery(param *RestoredUnsup
 			query = query.OrderBy("R", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.R.cursor.values) != 0
-			query = param.R.BuildCursorQuery(query)
+			cursors = append(cursors, param.R)
 		}
 	}
 	if param.S != nil {
@@ -1289,8 +1291,20 @@ func (repo *restoredUnsupportedRepository) buildSearchQuery(param *RestoredUnsup
 			query = query.OrderBy("S", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.S.cursor.values) != 0
-			query = param.S.BuildCursorQuery(query)
+			cursors = append(cursors, param.S)
 		}
+	}
+
+	if bounded {
+		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
+		// query would then run without that filter: return the error first. Firestore matches the values
+		// of the cursors to the orders when the query runs, so setting them last changes nothing else.
+		if _, err := query.Serialize(); err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid query: %w", err)
+		}
+	}
+	for _, qc := range cursors {
+		query = qc.BuildCursorQuery(query)
 	}
 
 	return query, lastDirection, idOrdered, bounded, unordered, nil
@@ -1329,8 +1343,9 @@ func (repo *restoredUnsupportedRepository) searchByParam(v interface{}, param *R
 
 	if param.CursorKey != "" {
 		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
-		// search would then run without that filter: return the error first. A cursor of a QueryChainer
-		// has cleared it already, and Serialize could refuse such a cursor that this one replaces.
+		// search would then run without that filter: return the error first. buildSearchQuery has checked
+		// the query before a cursor of a QueryChainer, and Serialize could refuse such a cursor that this
+		// one replaces.
 		if !bounded {
 			if _, err := query.Serialize(); err != nil {
 				return nil, nil, xerrors.Errorf("invalid query: %w", err)
