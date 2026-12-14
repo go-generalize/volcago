@@ -1,0 +1,181 @@
+//go:build internal
+// +build internal
+
+package tests
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"cloud.google.com/go/firestore"
+	model "github.com/go-generalize/volcago/generator/testfiles/auto"
+)
+
+// TestAggregationByParam counts, sums and averages the documents that a search param finds.
+func TestAggregationByParam(t *testing.T) {
+	client := initFirestoreClient(t)
+	ctx := context.Background()
+	repo := model.NewAggregatedRepository(client)
+
+	// The emulator keeps the data of earlier runs, so the documents of this run are told apart by their Group.
+	group := fmt.Sprintf("aggregation-%d", time.Now().UnixNano())
+	other := group + "-other"
+	half, oneAndHalf := 0.5, 1.5
+	subjects := []*model.Aggregated{
+		{Name: group + "-a", Group: group, Count: 1, Price: 1.5},
+		{Name: group + "-b", Group: group, Count: 2, Price: 2.5, Discount: &half},
+		{Name: group + "-c", Group: group, Count: 3, Price: 3, Discount: &oneAndHalf},
+		{Name: group + "-d", Group: other, Count: 10, Price: 10},
+	}
+	ids, err := repo.InsertMulti(ctx, subjects)
+	if err != nil {
+		t.Fatalf("%+v", err)
+	}
+	t.Cleanup(func() {
+		// The soft-deleted document is deleted too.
+		if err := repo.DeleteMultiByIDs(ctx, ids, model.DeleteOption{Mode: model.DeleteModeHard}); err != nil {
+			t.Errorf("%+v", err)
+		}
+	})
+	// The soft-deleted document is left out unless IncludeSoftDeleted is set.
+	if err := repo.Delete(ctx, subjects[2], model.DeleteOption{Mode: model.DeleteModeSoft}); err != nil {
+		t.Fatalf("%+v", err)
+	}
+
+	inGroup := func(g string) *model.AggregatedSearchParam {
+		return &model.AggregatedSearchParam{Group: model.NewQueryChainer().Equal(g)}
+	}
+
+	t.Run("Count", func(t *testing.T) {
+		withDeleted := inGroup(group)
+		withDeleted.IncludeSoftDeleted = true
+		// The fields of the cursor are ignored.
+		withCursor := inGroup(group)
+		withCursor.CursorKey = ids[1]
+		withCursor.CursorLimit = 1
+		greater := inGroup(group)
+		greater.Count = model.NewQueryChainer().GreaterThan(1)
+
+		for name, tc := range map[string]struct {
+			param *model.AggregatedSearchParam
+			want  int64
+		}{
+			"group":         {inGroup(group), 2},
+			"soft deleted":  {withDeleted, 3},
+			"cursor":        {withCursor, 2},
+			"range":         {greater, 1},
+			"no documents":  {inGroup(group + "-none"), 0},
+			"another group": {inGroup(other), 1},
+		} {
+			got, err := repo.CountByParam(ctx, tc.param)
+			if err != nil {
+				t.Fatalf("%s: %+v", name, err)
+			}
+			if got != tc.want {
+				t.Errorf("%s: CountByParam() = %d, want %d", name, got, tc.want)
+			}
+		}
+	})
+
+	t.Run("Sum", func(t *testing.T) {
+		for name, tc := range map[string]struct {
+			param *model.AggregatedSearchParam
+			field string
+			want  float64
+		}{
+			"int":          {inGroup(group), "count", 3},
+			"float":        {inGroup(group), "price", 4},
+			"pointer":      {inGroup(group), "discount", 0.5},
+			"no documents": {inGroup(group + "-none"), "price", 0},
+		} {
+			got, err := repo.SumByParam(ctx, tc.param, tc.field)
+			if err != nil {
+				t.Fatalf("%s: %+v", name, err)
+			}
+			if got != tc.want {
+				t.Errorf("%s: SumByParam() = %v, want %v", name, got, tc.want)
+			}
+		}
+	})
+
+	t.Run("Avg", func(t *testing.T) {
+		for name, tc := range map[string]struct {
+			param *model.AggregatedSearchParam
+			field string
+			want  *float64
+		}{
+			"int":   {inGroup(group), "count", ptr(1.5)},
+			"float": {inGroup(group), "price", ptr(2)},
+			// The document without a discount is not counted.
+			"pointer":      {inGroup(group), "discount", ptr(0.5)},
+			"no numbers":   {inGroup(other), "discount", nil},
+			"no documents": {inGroup(group + "-none"), "price", nil},
+		} {
+			got, err := repo.AvgByParam(ctx, tc.param, tc.field)
+			if err != nil {
+				t.Fatalf("%s: %+v", name, err)
+			}
+			if (got == nil) != (tc.want == nil) || got != nil && *got != *tc.want {
+				t.Errorf("%s: AvgByParam() = %v, want %v", name, show(got), show(tc.want))
+			}
+		}
+	})
+
+	t.Run("not a number field", func(t *testing.T) {
+		for _, field := range []string{"name", "Count", "unknown", ""} {
+			if _, err := repo.SumByParam(ctx, inGroup(group), field); err == nil {
+				t.Errorf("SumByParam(%q) succeeded", field)
+			}
+			if _, err := repo.AvgByParam(ctx, inGroup(group), field); err == nil {
+				t.Errorf("AvgByParam(%q) succeeded", field)
+			}
+		}
+	})
+
+	t.Run("invalid param", func(t *testing.T) {
+		param := inGroup(group)
+		param.ID = model.NewQueryChainer().Equal(1)
+		if _, err := repo.CountByParam(ctx, param); err == nil {
+			t.Error("CountByParam succeeded with an ID that is not a string")
+		}
+	})
+
+	t.Run("WithTx", func(t *testing.T) {
+		err := client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+			count, err := repo.CountByParamWithTx(cx, tx, inGroup(group))
+			if err != nil {
+				return err
+			}
+			sum, err := repo.SumByParamWithTx(cx, tx, inGroup(group), "price")
+			if err != nil {
+				return err
+			}
+			avg, err := repo.AvgByParamWithTx(cx, tx, inGroup(group), "price")
+			if err != nil {
+				return err
+			}
+			if count != 2 || sum != 4 || avg == nil || *avg != 2 {
+				t.Errorf("count, sum, avg = %d, %v, %v, want 2, 4, 2", count, sum, show(avg))
+			}
+
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("%+v", err)
+		}
+	})
+}
+
+func ptr(f float64) *float64 {
+	return &f
+}
+
+func show(f *float64) interface{} {
+	if f == nil {
+		return nil
+	}
+
+	return *f
+}
