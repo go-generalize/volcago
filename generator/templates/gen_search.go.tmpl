@@ -16,6 +16,8 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 {{- end }}
 		return repo.GetCollection().Query
 	}()
+	// The cursors of the QueryChainers are set last, after the check of the filters.
+	var cursors []*QueryChainer
 {{- if .EnableIndexes }}
 	filters := xim.NewFilters(&xim.Config{
 		IgnoreCase:         true,
@@ -65,7 +67,7 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 			query = query.OrderBy(firestore.DocumentID, direction)
 			lastDirection, idOrdered = direction, true
 			bounded = bounded || len(param.{{ $fi.Field }}.cursor.values) != 0
-			query = param.{{ $fi.Field }}.BuildCursorQuery(query)
+			cursors = append(cursors, param.{{ $fi.Field }})
 		}
 {{- 		else }}
 		for _, chain := range param.{{ $fi.Field }}.QueryGroup {
@@ -81,7 +83,7 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 			query = query.OrderBy("{{ $fi.FsTag }}", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.{{ $fi.Field }}.cursor.values) != 0
-			query = param.{{ $fi.Field }}.BuildCursorQuery(query)
+			cursors = append(cursors, param.{{ $fi.Field }})
 		}
 {{- 			if and (eq $EnableIndexes true ) (ne ( len $fi.Indexes ) 0) }}
 		value, ok := param.{{ $fi.Field }}.Filter.Value.(string)
@@ -134,6 +136,18 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 		query = query.WherePath(firestore.FieldPath{{ $bracketsStart }}"{{ .FieldInfoForIndexes.FsTag }}", key{{ $bracketsEnd}}, OpTypeEqual, true)
 	}
 {{ end }}
+	if bounded {
+		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
+		// query would then run without that filter: return the error first. Firestore matches the values
+		// of the cursors to the orders when the query runs, so setting them last changes nothing else.
+		if _, err := query.Serialize(); err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid query: %w", err)
+		}
+	}
+	for _, qc := range cursors {
+		query = qc.BuildCursorQuery(query)
+	}
+
 	return query, lastDirection, idOrdered, bounded, unordered, nil
 }
 
@@ -175,8 +189,9 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 
 	if param.CursorKey != "" {
 		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
-		// search would then run without that filter: return the error first. A cursor of a QueryChainer
-		// has cleared it already, and Serialize could refuse such a cursor that this one replaces.
+		// search would then run without that filter: return the error first. buildSearchQuery has checked
+		// the query before a cursor of a QueryChainer, and Serialize could refuse such a cursor that this
+		// one replaces.
 		if !bounded {
 			if _, err := query.Serialize(); err != nil {
 				return nil, nil, xerrors.Errorf("invalid query: %w", err)
