@@ -132,10 +132,15 @@ func (p templateParameter) NumericFields() []*FieldInfo {
 }
 
 // UnstoredField is whether the Firestore SDK does not store fi at its Firestore name: under a struct
-// field tagged "-", or at a name that another field has. It is known only with -aggregation.
+// field tagged "-", or at a name that another field has. It is known only with -aggregation. A name with
+// a backslash or a double quote counts too, as the generated code writes it in a string literal without
+// escaping it, and would query another name.
 func (p templateParameter) UnstoredField(fi *FieldInfo) bool {
 	if p.storedPaths == nil || fi.IsDocumentID {
 		return false
+	}
+	if strings.ContainsAny(fi.FsTag, `\"`) {
+		return true
 	}
 	shared := 0
 	for _, other := range p.FieldInfos {

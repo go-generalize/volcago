@@ -241,6 +241,32 @@ func TestAggregationUnstoredIndexes(t *testing.T) {
 	}
 }
 
+// TestAggregationEscapedName checks that a filter on a field whose Firestore name has a backslash,
+// which the generated code would read as an escape and query another name by, is refused.
+func TestAggregationEscapedName(t *testing.T) {
+	const src = "package model\n\n" +
+		"type Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n" +
+		"\tEscaped string `firestore:\"tenant\\\\u0049d\"`\n\tTenantID string `firestore:\"tenantId\"`\n}\n"
+	gen, err := NewGenerator(writeModule(t, src))
+	if err != nil {
+		t.Fatalf("NewGenerator failed: %+v", err)
+	}
+	opt := NewDefaultGenerateOption()
+	opt.Aggregation = true
+	files, err := gen.Render("Model", opt)
+	if err != nil {
+		t.Fatalf("Render failed: %+v", err)
+	}
+	got := string(contentOf(t, files, "model_gen.go"))
+	const refused = ": the search would read another path than the one of the field"
+	if !strings.Contains(got, "invalid filter of Escaped"+refused) {
+		t.Error("a filter on Escaped, whose name has a backslash, is not refused")
+	}
+	if strings.Contains(got, "invalid filter of TenantID"+refused) {
+		t.Error("a filter on TenantID is refused")
+	}
+}
+
 // TestFirestorePathsOfValues checks that the paths end at a struct that the Firestore SDK stores as one
 // value, such as a protobuf timestamp, and go on through another struct.
 func TestFirestorePathsOfValues(t *testing.T) {
