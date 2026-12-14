@@ -1320,9 +1320,12 @@ func (repo *accountRepository) searchByParam(v interface{}, param *AccountSearch
 
 	if param.CursorKey != "" {
 		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
-		// search would then run without that filter: return the error first.
-		if _, err := query.Serialize(); err != nil {
-			return nil, nil, xerrors.Errorf("invalid query: %w", err)
+		// search would then run without that filter: return the error first. A cursor of a QueryChainer
+		// has cleared it already, and Serialize could refuse such a cursor that this one replaces.
+		if !bounded {
+			if _, err := query.Serialize(); err != nil {
+				return nil, nil, xerrors.Errorf("invalid query: %w", err)
+			}
 		}
 		var (
 			ds  *firestore.DocumentSnapshot
