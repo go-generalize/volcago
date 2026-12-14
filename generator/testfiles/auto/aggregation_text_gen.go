@@ -1414,12 +1414,14 @@ func (repo *aggregatedTextRepository) search(v interface{}, param *AggregatedTex
 }
 
 // CountByParam - count the documents that the search param finds, as SearchByParam finds them. It
-// ignores the fields of the cursor, such as CursorKey and CursorLimit
+// ignores CursorKey, CursorLimit and the other cursor fields of the search param, but the orders and
+// the cursors of its QueryChainers apply as they do to SearchByParam
 func (repo *aggregatedTextRepository) CountByParam(ctx context.Context, param *AggregatedTextSearchParam) (int64, error) {
 	return repo.countByParam(ctx, nil, param)
 }
 
-// CountByParamWithTx - CountByParam in a transaction
+// CountByParamWithTx - CountByParam in a transaction. Call it before the writes of the transaction:
+// after them it does not fail, unlike SearchByParamWithTx, but it does not see them
 func (repo *aggregatedTextRepository) CountByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *AggregatedTextSearchParam) (int64, error) {
 	return repo.countByParam(ctx, tx, param)
 }

@@ -1755,12 +1755,14 @@ func (repo *aggregatedRepository) search(v interface{}, param *AggregatedSearchP
 }
 
 // CountByParam - count the documents that the search param finds, as SearchByParam finds them. It
-// ignores the fields of the cursor, such as CursorKey and CursorLimit
+// ignores CursorKey, CursorLimit and the other cursor fields of the search param, but the orders and
+// the cursors of its QueryChainers apply as they do to SearchByParam
 func (repo *aggregatedRepository) CountByParam(ctx context.Context, param *AggregatedSearchParam) (int64, error) {
 	return repo.countByParam(ctx, nil, param)
 }
 
-// CountByParamWithTx - CountByParam in a transaction
+// CountByParamWithTx - CountByParam in a transaction. Call it before the writes of the transaction:
+// after them it does not fail, unlike SearchByParamWithTx, but it does not see them
 func (repo *aggregatedRepository) CountByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *AggregatedSearchParam) (int64, error) {
 	return repo.countByParam(ctx, tx, param)
 }
@@ -1781,7 +1783,7 @@ func (repo *aggregatedRepository) SumByParam(ctx context.Context, param *Aggrega
 	return repo.sumByParam(ctx, nil, param, field)
 }
 
-// SumByParamWithTx - SumByParam in a transaction
+// SumByParamWithTx - SumByParam in a transaction, before its writes as CountByParamWithTx
 func (repo *aggregatedRepository) SumByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *AggregatedSearchParam, field string) (float64, error) {
 	return repo.sumByParam(ctx, tx, param, field)
 }
@@ -1806,7 +1808,7 @@ func (repo *aggregatedRepository) AvgByParam(ctx context.Context, param *Aggrega
 	return repo.avgByParam(ctx, nil, param, field)
 }
 
-// AvgByParamWithTx - AvgByParam in a transaction
+// AvgByParamWithTx - AvgByParam in a transaction, before its writes as CountByParamWithTx
 func (repo *aggregatedRepository) AvgByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *AggregatedSearchParam, field string) (*float64, error) {
 	return repo.avgByParam(ctx, tx, param, field)
 }
