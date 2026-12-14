@@ -1362,6 +1362,8 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 		for _, filter := range param.A.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of A, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -1372,6 +1374,7 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(RestoredLabelsIndexLabelAEqual, param.A.Filter.Value)
 						continue
@@ -1382,6 +1385,9 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of A: %#v gives no token to filter by", param.A.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of A: %#v is filtered by equality, which A has no index of", param.A.Filter.Value)
 				}
 			}
 		}
@@ -1413,6 +1419,8 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 		for _, filter := range param.A1.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of A1, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -1423,6 +1431,7 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(RestoredLabelsIndexLabelA1Equal, param.A1.Filter.Value)
 						continue
@@ -1433,6 +1442,9 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of A1: %#v gives no token to filter by", param.A1.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of A1: %#v is filtered by equality, which A1 has no index of", param.A1.Filter.Value)
 				}
 			}
 		}
@@ -1464,6 +1476,8 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 		for _, filter := range param.Aad.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of Aad, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -1474,6 +1488,7 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(RestoredLabelsIndexLabelAadEqual, param.Aad.Filter.Value)
 						continue
@@ -1484,6 +1499,9 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Aad: %#v gives no token to filter by", param.Aad.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Aad: %#v is filtered by equality, which Aad has no index of", param.Aad.Filter.Value)
 				}
 			}
 		}

@@ -1515,6 +1515,8 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		for _, filter := range param.Name.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of Name, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -1525,6 +1527,7 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(AggregatedIndexLabelNameEqual, param.Name.Filter.Value)
 						continue
@@ -1535,6 +1538,9 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Name: %#v gives no token to filter by", param.Name.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Name: %#v is filtered by equality, which Name has no index of", param.Name.Filter.Value)
 				}
 			}
 		}
@@ -1566,6 +1572,8 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		for _, filter := range param.Group.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of Group, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -1576,6 +1584,7 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(AggregatedIndexLabelGroupEqual, param.Group.Filter.Value)
 						continue
@@ -1586,6 +1595,9 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Group: %#v gives no token to filter by", param.Group.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Group: %#v is filtered by equality, which Group has no index of", param.Group.Filter.Value)
 				}
 			}
 		}
@@ -1617,6 +1629,8 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		for _, filter := range param.Count.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of Count, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -1627,6 +1641,7 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(AggregatedIndexLabelCountEqual, param.Count.Filter.Value)
 						continue
@@ -1637,6 +1652,9 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count: %#v gives no token to filter by", param.Count.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count: %#v is filtered by equality, which Count has no index of", param.Count.Filter.Value)
 				}
 			}
 		}
@@ -1668,6 +1686,8 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		for _, filter := range param.Price.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of Price, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -1678,6 +1698,7 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(AggregatedIndexLabelPriceEqual, param.Price.Filter.Value)
 						continue
@@ -1688,6 +1709,9 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Price: %#v gives no token to filter by", param.Price.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Price: %#v is filtered by equality, which Price has no index of", param.Price.Filter.Value)
 				}
 			}
 		}
@@ -1719,6 +1743,8 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		for _, filter := range param.Discount.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of Discount, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -1729,6 +1755,7 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(AggregatedIndexLabelDiscountEqual, param.Discount.Filter.Value)
 						continue
@@ -1739,6 +1766,9 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Discount: %#v gives no token to filter by", param.Discount.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Discount: %#v is filtered by equality, which Discount has no index of", param.Discount.Filter.Value)
 				}
 			}
 		}
@@ -1770,6 +1800,8 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		for _, filter := range param.Elapsed.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of Elapsed, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -1780,6 +1812,7 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(AggregatedIndexLabelElapsedEqual, param.Elapsed.Filter.Value)
 						continue
@@ -1790,6 +1823,9 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Elapsed: %#v gives no token to filter by", param.Elapsed.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Elapsed: %#v is filtered by equality, which Elapsed has no index of", param.Elapsed.Filter.Value)
 				}
 			}
 		}
@@ -1821,6 +1857,8 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		for _, filter := range param.Net.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of Net, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -1831,6 +1869,7 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(AggregatedIndexLabelNetEqual, param.Net.Filter.Value)
 						continue
@@ -1841,6 +1880,9 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Net: %#v gives no token to filter by", param.Net.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Net: %#v is filtered by equality, which Net has no index of", param.Net.Filter.Value)
 				}
 			}
 		}
@@ -1904,6 +1946,8 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		for _, filter := range param.Code.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of Code, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -1928,6 +1972,7 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(AggregatedIndexLabelCodeEqual, param.Code.Filter.Value)
 						continue
@@ -1938,6 +1983,9 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %#v gives no token to filter by", param.Code.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %#v is filtered by equality, which Code has no index of", param.Code.Filter.Value)
 				}
 			}
 		}
@@ -1972,6 +2020,8 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		for _, filter := range param.TenantID.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of TenantID, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -1982,6 +2032,7 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(AggregatedIndexLabelTenantIDEqual, param.TenantID.Filter.Value)
 						continue
@@ -1992,6 +2043,9 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of TenantID: %#v gives no token to filter by", param.TenantID.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of TenantID: %#v is filtered by equality, which TenantID has no index of", param.TenantID.Filter.Value)
 				}
 			}
 		}
@@ -2023,6 +2077,8 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		for _, filter := range param.CreatedAt.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of CreatedAt, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -2033,6 +2089,7 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(AggregatedIndexLabelCreatedAtEqual, param.CreatedAt.Filter.Value)
 						continue
@@ -2043,6 +2100,9 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedAt: %#v gives no token to filter by", param.CreatedAt.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedAt: %#v is filtered by equality, which CreatedAt has no index of", param.CreatedAt.Filter.Value)
 				}
 			}
 		}
@@ -2074,6 +2134,8 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		for _, filter := range param.CreatedBy.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of CreatedBy, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -2084,6 +2146,7 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(AggregatedIndexLabelCreatedByEqual, param.CreatedBy.Filter.Value)
 						continue
@@ -2094,6 +2157,9 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedBy: %#v gives no token to filter by", param.CreatedBy.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedBy: %#v is filtered by equality, which CreatedBy has no index of", param.CreatedBy.Filter.Value)
 				}
 			}
 		}
@@ -2125,6 +2191,8 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		for _, filter := range param.UpdatedAt.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of UpdatedAt, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -2135,6 +2203,7 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(AggregatedIndexLabelUpdatedAtEqual, param.UpdatedAt.Filter.Value)
 						continue
@@ -2145,6 +2214,9 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedAt: %#v gives no token to filter by", param.UpdatedAt.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedAt: %#v is filtered by equality, which UpdatedAt has no index of", param.UpdatedAt.Filter.Value)
 				}
 			}
 		}
@@ -2176,6 +2248,8 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		for _, filter := range param.UpdatedBy.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of UpdatedBy, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -2186,6 +2260,7 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(AggregatedIndexLabelUpdatedByEqual, param.UpdatedBy.Filter.Value)
 						continue
@@ -2196,6 +2271,9 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedBy: %#v gives no token to filter by", param.UpdatedBy.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedBy: %#v is filtered by equality, which UpdatedBy has no index of", param.UpdatedBy.Filter.Value)
 				}
 			}
 		}
@@ -2227,6 +2305,8 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		for _, filter := range param.DeletedAt.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of DeletedAt, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -2237,6 +2317,7 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(AggregatedIndexLabelDeletedAtEqual, param.DeletedAt.Filter.Value)
 						continue
@@ -2247,6 +2328,9 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedAt: %#v gives no token to filter by", param.DeletedAt.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedAt: %#v is filtered by equality, which DeletedAt has no index of", param.DeletedAt.Filter.Value)
 				}
 			}
 		}
@@ -2278,6 +2362,8 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		for _, filter := range param.DeletedBy.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of DeletedBy, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -2288,6 +2374,7 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(AggregatedIndexLabelDeletedByEqual, param.DeletedBy.Filter.Value)
 						continue
@@ -2298,6 +2385,9 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedBy: %#v gives no token to filter by", param.DeletedBy.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedBy: %#v is filtered by equality, which DeletedBy has no index of", param.DeletedBy.Filter.Value)
 				}
 			}
 		}
@@ -2329,6 +2419,8 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		for _, filter := range param.Version.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of Version, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -2339,6 +2431,7 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(AggregatedIndexLabelVersionEqual, param.Version.Filter.Value)
 						continue
@@ -2349,6 +2442,9 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Version: %#v gives no token to filter by", param.Version.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Version: %#v is filtered by equality, which Version has no index of", param.Version.Filter.Value)
 				}
 			}
 		}

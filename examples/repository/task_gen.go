@@ -1484,6 +1484,8 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		for _, filter := range param.Created.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of Created, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -1494,6 +1496,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(TaskIndexLabelCreatedEqual, param.Created.Filter.Value)
 						continue
@@ -1504,6 +1507,9 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Created: %#v gives no token to filter by", param.Created.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Created: %#v is filtered by equality, which Created has no index of", param.Created.Filter.Value)
 				}
 			}
 		}
@@ -1535,6 +1541,8 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		for _, filter := range param.ReservedDate.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of ReservedDate, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -1545,6 +1553,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(TaskIndexLabelReservedDateEqual, param.ReservedDate.Filter.Value)
 						continue
@@ -1555,6 +1564,9 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of ReservedDate: %#v gives no token to filter by", param.ReservedDate.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of ReservedDate: %#v is filtered by equality, which ReservedDate has no index of", param.ReservedDate.Filter.Value)
 				}
 			}
 		}
@@ -1586,6 +1598,8 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		for _, filter := range param.Done.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of Done, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -1596,6 +1610,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(TaskIndexLabelDoneEqual, param.Done.Filter.Value)
 						continue
@@ -1606,6 +1621,9 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Done: %#v gives no token to filter by", param.Done.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Done: %#v is filtered by equality, which Done has no index of", param.Done.Filter.Value)
 				}
 			}
 		}
@@ -1637,6 +1655,8 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		for _, filter := range param.Done2.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of Done2, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -1647,6 +1667,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(TaskIndexLabelDone2Equal, param.Done2.Filter.Value)
 						continue
@@ -1657,6 +1678,9 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Done2: %#v gives no token to filter by", param.Done2.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Done2: %#v is filtered by equality, which Done2 has no index of", param.Done2.Filter.Value)
 				}
 			}
 		}
@@ -1688,6 +1712,8 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		for _, filter := range param.Count.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of Count, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -1698,6 +1724,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(TaskIndexLabelCountEqual, param.Count.Filter.Value)
 						continue
@@ -1708,6 +1735,9 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count: %#v gives no token to filter by", param.Count.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count: %#v is filtered by equality, which Count has no index of", param.Count.Filter.Value)
 				}
 			}
 		}
@@ -1739,6 +1769,8 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		for _, filter := range param.Count64.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of Count64, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -1749,6 +1781,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(TaskIndexLabelCount64Equal, param.Count64.Filter.Value)
 						continue
@@ -1759,6 +1792,9 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count64: %#v gives no token to filter by", param.Count64.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count64: %#v is filtered by equality, which Count64 has no index of", param.Count64.Filter.Value)
 				}
 			}
 		}
@@ -1790,6 +1826,8 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		for _, filter := range param.NameList.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// The repository writes no equality index of NameList, so a filter by equality finds nothing.
+			equality := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -1800,6 +1838,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					equality = true
 					if !ok {
 						target.AddSomething(TaskIndexLabelNameListEqual, param.NameList.Filter.Value)
 						continue
@@ -1810,6 +1849,9 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of NameList: %#v gives no token to filter by", param.NameList.Filter.Value)
+				}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of NameList: %#v is filtered by equality, which NameList has no index of", param.NameList.Filter.Value)
 				}
 			}
 		}
