@@ -176,8 +176,9 @@ cursors of its query chainers apply as they do to `SearchByParam`.
 `time.Duration`, or a pointer to one. Fields of `uint` and `uint64`, which the Firestore SDK does not store, are not
 taken, nor are fields with a dot in their Firestore name or in that of a struct around them, as the dot would be read
 as a separator of the path.
-A model with an embedded struct that has a name in its `firestore` tag is refused: the Firestore SDK stores the fields
-of that struct under the name, but volcago reads them as fields of the model.
+A model with an embedded struct that has a name or `-` in its `firestore` tag is refused: the Firestore SDK stores the
+fields of that struct under the name, or not at all, but volcago reads them as fields of the model.
+Fields that share their Firestore name with another field are not taken either.
 A sum is a `float64`, exact up to 2^53.
 In a transaction, call them before its writes: after the writes they do not fail but do not see them.
 The generated code needs `cloud.google.com/go/firestore` v1.17.0 or later.
