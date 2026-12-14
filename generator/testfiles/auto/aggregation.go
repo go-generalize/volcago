@@ -5,8 +5,8 @@ import "time"
 //api-compat:since v1.17.0
 //go:generate volcago -aggregation Aggregated
 
-// Aggregated has number fields to sum and average, one of a named type, a field with an index of
-// prefixes, and Meta to delete softly.
+// Aggregated has number fields to sum and average, one of a named type, a field with indexes of
+// prefixes and bi-unigrams, and Meta to delete softly.
 type Aggregated struct {
 	ID       string             `firestore:"-"        firestore_key:"auto"`
 	Name     string             `firestore:"name"     unique:""`
@@ -16,7 +16,7 @@ type Aggregated struct {
 	Discount *float64           `firestore:"discount"`
 	Elapsed  time.Duration      `firestore:"elapsed"`
 	Scores   map[string]float64 `firestore:"scores"`
-	Code     string             `firestore:"code" indexer:"p"`
+	Code     string             `firestore:"code" indexer:"p,l"`
 	Indexes  map[string]bool    `firestore:"indexes"`
 	Meta
 }

@@ -201,6 +201,18 @@ func TestAggregationByParam(t *testing.T) {
 			t.Errorf("CountByParam() = %d, %v, want the error of the index filter", got, err)
 		}
 
+		// A filter without a token is left out of the indexes, even beside one with a token.
+		for name, qc := range map[string]*model.QueryChainer{
+			"bi-unigrams": model.NewQueryChainer().Filters("a b", model.FilterTypeAddPrefix, model.FilterTypeAddBiunigrams),
+			"empty slice": model.NewQueryChainer().Filters([]string{}, model.FilterTypeAdd),
+		} {
+			param = inGroup(group)
+			param.Code = qc
+			if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "gives no token") {
+				t.Errorf("%s: CountByParam() = %d, %v, want the error of the index filter", name, got, err)
+			}
+		}
+
 		// Scores is a map[string]float64.
 		param = inGroup(group)
 		param.Scores = model.NewQueryChainer().Equal(map[string]int{"a": 1})
@@ -215,6 +227,18 @@ func TestAggregationByParam(t *testing.T) {
 			if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "invalid filter of Scores") {
 				t.Errorf("%s: CountByParam() = %d, %v, want the error of the map filter", name, got, err)
 			}
+		}
+	})
+
+	t.Run("nil transaction", func(t *testing.T) {
+		if _, err := repo.CountByParamWithTx(ctx, nil, inGroup(group)); err == nil {
+			t.Error("CountByParamWithTx succeeded without a transaction")
+		}
+		if _, err := repo.SumByParamWithTx(ctx, nil, inGroup(group), "price"); err == nil {
+			t.Error("SumByParamWithTx succeeded without a transaction")
+		}
+		if _, err := repo.AvgByParamWithTx(ctx, nil, inGroup(group), "price"); err == nil {
+			t.Error("AvgByParamWithTx succeeded without a transaction")
 		}
 	})
 
