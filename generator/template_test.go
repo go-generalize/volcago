@@ -1,6 +1,7 @@
 package generator
 
 import (
+	"fmt"
 	"go/token"
 	gotypes "go/types"
 	"path"
@@ -209,5 +210,34 @@ func TestAggregationRefusedFilters(t *testing.T) {
 	}
 	if !strings.Contains(got, "a collection group has no document references to filter by") {
 		t.Error("a filter by document ID in a collection group is not refused")
+	}
+}
+
+func TestAggregationRefusedSoftDelete(t *testing.T) {
+	const meta = "type Meta struct {\n\tCreatedAt time.Time\n\tCreatedBy string\n\tUpdatedAt time.Time\n\tUpdatedBy string\n" +
+		"\tDeletedAt *time.Time %s\n\tDeletedBy string\n\tVersion int\n}\n\n"
+	const refused = "the search would read another path than the one of DeletedAt"
+	for _, tc := range []struct {
+		tag     string
+		refused bool
+	}{
+		{tag: "", refused: false},
+		{tag: "`firestore:\"retention.deleted\"`", refused: true},
+	} {
+		src := "package model\n\nimport \"time\"\n\n" + fmt.Sprintf(meta, tc.tag) +
+			"type Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n\tCount int\n\tMeta\n}\n"
+		gen, err := NewGenerator(writeModule(t, src))
+		if err != nil {
+			t.Fatalf("NewGenerator failed: %+v", err)
+		}
+		opt := NewDefaultGenerateOption()
+		opt.Aggregation = true
+		files, err := gen.Render("Model", opt)
+		if err != nil {
+			t.Fatalf("Render failed: %+v", err)
+		}
+		if got := strings.Contains(string(contentOf(t, files, "model_gen.go")), refused); got != tc.refused {
+			t.Errorf("DeletedAt with the tag %q: refused = %v, want %v", tc.tag, got, tc.refused)
+		}
 	}
 }

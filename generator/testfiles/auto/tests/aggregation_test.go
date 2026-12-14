@@ -309,6 +309,18 @@ func TestAggregationByParam(t *testing.T) {
 		}
 	})
 
+	t.Run("nil param", func(t *testing.T) {
+		if _, err := repo.CountByParam(ctx, nil); err == nil {
+			t.Error("CountByParam succeeded without a param")
+		}
+		if _, err := repo.SumByParam(ctx, nil, "price"); err == nil {
+			t.Error("SumByParam succeeded without a param")
+		}
+		if _, err := repo.AvgByParam(ctx, nil, "price"); err == nil {
+			t.Error("AvgByParam succeeded without a param")
+		}
+	})
+
 	t.Run("nil transaction", func(t *testing.T) {
 		if _, err := repo.CountByParamWithTx(ctx, nil, inGroup(group)); err == nil {
 			t.Error("CountByParamWithTx succeeded without a transaction")
