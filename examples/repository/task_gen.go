@@ -367,10 +367,14 @@ type TaskSearchParam struct {
 	CursorLimit int
 	// CursorBefore takes the documents before CursorKey, or the last ones without it, instead of those
 	// after it. They are returned in the order of the query, which needs an OrderBy. It needs
-	// cloud.google.com/go/firestore v1.15.0 or later, which corrects the cursors with LimitToLast.
+	// cloud.google.com/go/firestore v1.15.0 or later, which corrects the cursors with LimitToLast, and,
+	// as the query is sent with its orders reversed, a composite index in the reverse directions where
+	// the query needs a composite index.
 	CursorBefore bool
 	// CursorExclusive leaves the document of CursorKey out. Neither option can be used with the
-	// StartAt, StartAfter, EndAt and EndBefore of a QueryChainer.
+	// StartAt, StartAfter, EndAt and EndBefore of a QueryChainer. As with CursorKey alone, the page is
+	// placed by the current values of the document of CursorKey: updating it moves the next page, and
+	// deleting it makes the search return ErrNotFound.
 	CursorExclusive bool
 }
 
