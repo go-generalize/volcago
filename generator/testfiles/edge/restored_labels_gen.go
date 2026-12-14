@@ -1279,6 +1279,10 @@ func (repo *restoredLabelsRepository) searchByParam(v interface{}, param *Restor
 	}()
 	// ordered is whether the param orders the query, which CursorBefore needs.
 	ordered := false
+	// unordered is a field with a range filter that the param does not order by. Firestore orders the
+	// query by it after the explicit orders, but after the document ID once a cursor gives that order,
+	// so that the pages of CursorBefore and CursorExclusive could skip or repeat documents.
+	unordered := ""
 	before, exclusive := param.CursorBefore, param.CursorExclusive
 	filters := xim.NewFilters(&xim.Config{
 		IgnoreCase:         true,
@@ -1311,6 +1315,9 @@ func (repo *restoredLabelsRepository) searchByParam(v interface{}, param *Restor
 	if param.A != nil {
 		for _, chain := range param.A.QueryGroup {
 			query = query.Where("A", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.A.OrderByDirection == 0 {
+				unordered = "A"
+			}
 		}
 		if direction := param.A.OrderByDirection; direction > 0 {
 			query = query.OrderBy("A", direction)
@@ -1335,6 +1342,9 @@ func (repo *restoredLabelsRepository) searchByParam(v interface{}, param *Restor
 	if param.A1 != nil {
 		for _, chain := range param.A1.QueryGroup {
 			query = query.Where("a1", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.A1.OrderByDirection == 0 {
+				unordered = "a1"
+			}
 		}
 		if direction := param.A1.OrderByDirection; direction > 0 {
 			query = query.OrderBy("a1", direction)
@@ -1359,6 +1369,9 @@ func (repo *restoredLabelsRepository) searchByParam(v interface{}, param *Restor
 	if param.Aad != nil {
 		for _, chain := range param.Aad.QueryGroup {
 			query = query.Where("aad", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.Aad.OrderByDirection == 0 {
+				unordered = "aad"
+			}
 		}
 		if direction := param.Aad.OrderByDirection; direction > 0 {
 			query = query.OrderBy("aad", direction)
@@ -1383,6 +1396,9 @@ func (repo *restoredLabelsRepository) searchByParam(v interface{}, param *Restor
 	if param.A12B != nil {
 		for _, chain := range param.A12B.QueryGroup {
 			query = query.Where("a12b", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.A12B.OrderByDirection == 0 {
+				unordered = "a12b"
+			}
 		}
 		if direction := param.A12B.OrderByDirection; direction > 0 {
 			query = query.OrderBy("a12b", direction)
@@ -1418,6 +1434,9 @@ func (repo *restoredLabelsRepository) searchByParam(v interface{}, param *Restor
 
 	if before && !ordered {
 		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
+	}
+	if (before || exclusive) && unordered != "" {
+		return nil, nil, xerrors.Errorf("CursorBefore and CursorExclusive need an OrderBy on %s, which has a range filter", unordered)
 	}
 
 	if param.CursorKey != "" {

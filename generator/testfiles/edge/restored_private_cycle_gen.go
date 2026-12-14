@@ -1225,6 +1225,10 @@ func (repo *restoredPrivateCycleRepository) searchByParam(v interface{}, param *
 	}()
 	// ordered is whether the param orders the query, which CursorBefore needs.
 	ordered := false
+	// unordered is a field with a range filter that the param does not order by. Firestore orders the
+	// query by it after the explicit orders, but after the document ID once a cursor gives that order,
+	// so that the pages of CursorBefore and CursorExclusive could skip or repeat documents.
+	unordered := ""
 	before, exclusive := param.CursorBefore, param.CursorExclusive
 	if param.ID != nil {
 		for _, chain := range param.ID.QueryGroup {
@@ -1252,6 +1256,9 @@ func (repo *restoredPrivateCycleRepository) searchByParam(v interface{}, param *
 	if param.Status != nil {
 		for _, chain := range param.Status.QueryGroup {
 			query = query.Where("Status", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.Status.OrderByDirection == 0 {
+				unordered = "Status"
+			}
 		}
 		if direction := param.Status.OrderByDirection; direction > 0 {
 			query = query.OrderBy("Status", direction)
@@ -1262,6 +1269,9 @@ func (repo *restoredPrivateCycleRepository) searchByParam(v interface{}, param *
 	if param.First != nil {
 		for _, chain := range param.First.QueryGroup {
 			query = query.Where("First", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.First.OrderByDirection == 0 {
+				unordered = "First"
+			}
 		}
 		if direction := param.First.OrderByDirection; direction > 0 {
 			query = query.OrderBy("First", direction)
@@ -1272,6 +1282,9 @@ func (repo *restoredPrivateCycleRepository) searchByParam(v interface{}, param *
 	if param.Second != nil {
 		for _, chain := range param.Second.QueryGroup {
 			query = query.Where("Second", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.Second.OrderByDirection == 0 {
+				unordered = "Second"
+			}
 		}
 		if direction := param.Second.OrderByDirection; direction > 0 {
 			query = query.OrderBy("Second", direction)
@@ -1284,6 +1297,9 @@ func (repo *restoredPrivateCycleRepository) searchByParam(v interface{}, param *
 
 	if before && !ordered {
 		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
+	}
+	if (before || exclusive) && unordered != "" {
+		return nil, nil, xerrors.Errorf("CursorBefore and CursorExclusive need an OrderBy on %s, which has a range filter", unordered)
 	}
 
 	if param.CursorKey != "" {

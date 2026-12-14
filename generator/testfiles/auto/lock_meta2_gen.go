@@ -1353,6 +1353,10 @@ func (repo *lockMeta2Repository) searchByParam(v interface{}, param *LockMeta2Se
 	}()
 	// ordered is whether the param orders the query, which CursorBefore needs.
 	ordered := false
+	// unordered is a field with a range filter that the param does not order by. Firestore orders the
+	// query by it after the explicit orders, but after the document ID once a cursor gives that order,
+	// so that the pages of CursorBefore and CursorExclusive could skip or repeat documents.
+	unordered := ""
 	before, exclusive := param.CursorBefore, param.CursorExclusive
 	if param.ID != nil {
 		for _, chain := range param.ID.QueryGroup {
@@ -1380,6 +1384,9 @@ func (repo *lockMeta2Repository) searchByParam(v interface{}, param *LockMeta2Se
 	if param.Text != nil {
 		for _, chain := range param.Text.QueryGroup {
 			query = query.Where("text", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.Text.OrderByDirection == 0 {
+				unordered = "text"
+			}
 		}
 		if direction := param.Text.OrderByDirection; direction > 0 {
 			query = query.OrderBy("text", direction)
@@ -1395,12 +1402,18 @@ func (repo *lockMeta2Repository) searchByParam(v interface{}, param *LockMeta2Se
 			}
 			for key, value := range items {
 				query = query.WherePath(firestore.FieldPath{"flag", key}, chain.Operator, value)
+				if isRangeOp(chain.Operator) {
+					unordered = "flag." + key
+				}
 			}
 		}
 	}
 	if param.CreatedAt != nil {
 		for _, chain := range param.CreatedAt.QueryGroup {
 			query = query.Where("CreatedAt", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.CreatedAt.OrderByDirection == 0 {
+				unordered = "CreatedAt"
+			}
 		}
 		if direction := param.CreatedAt.OrderByDirection; direction > 0 {
 			query = query.OrderBy("CreatedAt", direction)
@@ -1411,6 +1424,9 @@ func (repo *lockMeta2Repository) searchByParam(v interface{}, param *LockMeta2Se
 	if param.CreatedBy != nil {
 		for _, chain := range param.CreatedBy.QueryGroup {
 			query = query.Where("CreatedBy", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.CreatedBy.OrderByDirection == 0 {
+				unordered = "CreatedBy"
+			}
 		}
 		if direction := param.CreatedBy.OrderByDirection; direction > 0 {
 			query = query.OrderBy("CreatedBy", direction)
@@ -1421,6 +1437,9 @@ func (repo *lockMeta2Repository) searchByParam(v interface{}, param *LockMeta2Se
 	if param.UpdatedAt != nil {
 		for _, chain := range param.UpdatedAt.QueryGroup {
 			query = query.Where("UpdatedAt", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.UpdatedAt.OrderByDirection == 0 {
+				unordered = "UpdatedAt"
+			}
 		}
 		if direction := param.UpdatedAt.OrderByDirection; direction > 0 {
 			query = query.OrderBy("UpdatedAt", direction)
@@ -1431,6 +1450,9 @@ func (repo *lockMeta2Repository) searchByParam(v interface{}, param *LockMeta2Se
 	if param.UpdatedBy != nil {
 		for _, chain := range param.UpdatedBy.QueryGroup {
 			query = query.Where("UpdatedBy", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.UpdatedBy.OrderByDirection == 0 {
+				unordered = "UpdatedBy"
+			}
 		}
 		if direction := param.UpdatedBy.OrderByDirection; direction > 0 {
 			query = query.OrderBy("UpdatedBy", direction)
@@ -1441,6 +1463,9 @@ func (repo *lockMeta2Repository) searchByParam(v interface{}, param *LockMeta2Se
 	if param.DeletedAt != nil {
 		for _, chain := range param.DeletedAt.QueryGroup {
 			query = query.Where("DeletedAt", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.DeletedAt.OrderByDirection == 0 {
+				unordered = "DeletedAt"
+			}
 		}
 		if direction := param.DeletedAt.OrderByDirection; direction > 0 {
 			query = query.OrderBy("DeletedAt", direction)
@@ -1451,6 +1476,9 @@ func (repo *lockMeta2Repository) searchByParam(v interface{}, param *LockMeta2Se
 	if param.DeletedBy != nil {
 		for _, chain := range param.DeletedBy.QueryGroup {
 			query = query.Where("DeletedBy", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.DeletedBy.OrderByDirection == 0 {
+				unordered = "DeletedBy"
+			}
 		}
 		if direction := param.DeletedBy.OrderByDirection; direction > 0 {
 			query = query.OrderBy("DeletedBy", direction)
@@ -1461,6 +1489,9 @@ func (repo *lockMeta2Repository) searchByParam(v interface{}, param *LockMeta2Se
 	if param.Version != nil {
 		for _, chain := range param.Version.QueryGroup {
 			query = query.Where("Version", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.Version.OrderByDirection == 0 {
+				unordered = "Version"
+			}
 		}
 		if direction := param.Version.OrderByDirection; direction > 0 {
 			query = query.OrderBy("Version", direction)
@@ -1476,6 +1507,9 @@ func (repo *lockMeta2Repository) searchByParam(v interface{}, param *LockMeta2Se
 
 	if before && !ordered {
 		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
+	}
+	if (before || exclusive) && unordered != "" {
+		return nil, nil, xerrors.Errorf("CursorBefore and CursorExclusive need an OrderBy on %s, which has a range filter", unordered)
 	}
 
 	if param.CursorKey != "" {

@@ -1290,6 +1290,10 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 	}()
 	// ordered is whether the param orders the query, which CursorBefore needs.
 	ordered := false
+	// unordered is a field with a range filter that the param does not order by. Firestore orders the
+	// query by it after the explicit orders, but after the document ID once a cursor gives that order,
+	// so that the pages of CursorBefore and CursorExclusive could skip or repeat documents.
+	unordered := ""
 	before, exclusive := param.CursorBefore, param.CursorExclusive
 	filters := xim.NewFilters(&xim.Config{
 		IgnoreCase:         true,
@@ -1322,6 +1326,9 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 	if param.UserName != nil {
 		for _, chain := range param.UserName.QueryGroup {
 			query = query.Where("userName", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.UserName.OrderByDirection == 0 {
+				unordered = "userName"
+			}
 		}
 		if direction := param.UserName.OrderByDirection; direction > 0 {
 			query = query.OrderBy("userName", direction)
@@ -1347,6 +1354,9 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 	if param.UserNote != nil {
 		for _, chain := range param.UserNote.QueryGroup {
 			query = query.Where("userNote", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.UserNote.OrderByDirection == 0 {
+				unordered = "userNote"
+			}
 		}
 		if direction := param.UserNote.OrderByDirection; direction > 0 {
 			query = query.OrderBy("userNote", direction)
@@ -1372,6 +1382,9 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 	if param.UsedName != nil {
 		for _, chain := range param.UsedName.QueryGroup {
 			query = query.Where("usedName", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.UsedName.OrderByDirection == 0 {
+				unordered = "usedName"
+			}
 		}
 		if direction := param.UsedName.OrderByDirection; direction > 0 {
 			query = query.OrderBy("usedName", direction)
@@ -1401,6 +1414,9 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 	if param.NickName != nil {
 		for _, chain := range param.NickName.QueryGroup {
 			query = query.Where("nickName", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.NickName.OrderByDirection == 0 {
+				unordered = "nickName"
+			}
 		}
 		if direction := param.NickName.OrderByDirection; direction > 0 {
 			query = query.OrderBy("nickName", direction)
@@ -1426,6 +1442,9 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 	if param.Nested.UserName != nil {
 		for _, chain := range param.Nested.UserName.QueryGroup {
 			query = query.Where("nested.userName", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.Nested.UserName.OrderByDirection == 0 {
+				unordered = "nested.userName"
+			}
 		}
 		if direction := param.Nested.UserName.OrderByDirection; direction > 0 {
 			query = query.OrderBy("nested.userName", direction)
@@ -1461,6 +1480,9 @@ func (repo *labelsRepository) searchByParam(v interface{}, param *LabelsSearchPa
 
 	if before && !ordered {
 		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
+	}
+	if (before || exclusive) && unordered != "" {
+		return nil, nil, xerrors.Errorf("CursorBefore and CursorExclusive need an OrderBy on %s, which has a range filter", unordered)
 	}
 
 	if param.CursorKey != "" {

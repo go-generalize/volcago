@@ -1216,6 +1216,10 @@ func (repo *jsonignoredRepository) searchByParam(v interface{}, param *JSONIgnor
 	}()
 	// ordered is whether the param orders the query, which CursorBefore needs.
 	ordered := false
+	// unordered is a field with a range filter that the param does not order by. Firestore orders the
+	// query by it after the explicit orders, but after the document ID once a cursor gives that order,
+	// so that the pages of CursorBefore and CursorExclusive could skip or repeat documents.
+	unordered := ""
 	before, exclusive := param.CursorBefore, param.CursorExclusive
 	if param.ID != nil {
 		for _, chain := range param.ID.QueryGroup {
@@ -1243,6 +1247,9 @@ func (repo *jsonignoredRepository) searchByParam(v interface{}, param *JSONIgnor
 	if param.First != nil {
 		for _, chain := range param.First.QueryGroup {
 			query = query.Where("first", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.First.OrderByDirection == 0 {
+				unordered = "first"
+			}
 		}
 		if direction := param.First.OrderByDirection; direction > 0 {
 			query = query.OrderBy("first", direction)
@@ -1253,6 +1260,9 @@ func (repo *jsonignoredRepository) searchByParam(v interface{}, param *JSONIgnor
 	if param.Second != nil {
 		for _, chain := range param.Second.QueryGroup {
 			query = query.Where("second", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.Second.OrderByDirection == 0 {
+				unordered = "second"
+			}
 		}
 		if direction := param.Second.OrderByDirection; direction > 0 {
 			query = query.OrderBy("second", direction)
@@ -1265,6 +1275,9 @@ func (repo *jsonignoredRepository) searchByParam(v interface{}, param *JSONIgnor
 
 	if before && !ordered {
 		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
+	}
+	if (before || exclusive) && unordered != "" {
+		return nil, nil, xerrors.Errorf("CursorBefore and CursorExclusive need an OrderBy on %s, which has a range filter", unordered)
 	}
 
 	if param.CursorKey != "" {

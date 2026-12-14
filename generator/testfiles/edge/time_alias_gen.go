@@ -1374,6 +1374,10 @@ func (repo *aliasedTimeRepository) searchByParam(v interface{}, param *AliasedTi
 	}()
 	// ordered is whether the param orders the query, which CursorBefore needs.
 	ordered := false
+	// unordered is a field with a range filter that the param does not order by. Firestore orders the
+	// query by it after the explicit orders, but after the document ID once a cursor gives that order,
+	// so that the pages of CursorBefore and CursorExclusive could skip or repeat documents.
+	unordered := ""
 	before, exclusive := param.CursorBefore, param.CursorExclusive
 	if param.ID != nil {
 		for _, chain := range param.ID.QueryGroup {
@@ -1401,6 +1405,9 @@ func (repo *aliasedTimeRepository) searchByParam(v interface{}, param *AliasedTi
 	if param.Name != nil {
 		for _, chain := range param.Name.QueryGroup {
 			query = query.Where("name", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.Name.OrderByDirection == 0 {
+				unordered = "name"
+			}
 		}
 		if direction := param.Name.OrderByDirection; direction > 0 {
 			query = query.OrderBy("name", direction)
@@ -1411,6 +1418,9 @@ func (repo *aliasedTimeRepository) searchByParam(v interface{}, param *AliasedTi
 	if param.CreatedAt != nil {
 		for _, chain := range param.CreatedAt.QueryGroup {
 			query = query.Where("createdAt", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.CreatedAt.OrderByDirection == 0 {
+				unordered = "createdAt"
+			}
 		}
 		if direction := param.CreatedAt.OrderByDirection; direction > 0 {
 			query = query.OrderBy("createdAt", direction)
@@ -1421,6 +1431,9 @@ func (repo *aliasedTimeRepository) searchByParam(v interface{}, param *AliasedTi
 	if param.CreatedBy != nil {
 		for _, chain := range param.CreatedBy.QueryGroup {
 			query = query.Where("createdBy", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.CreatedBy.OrderByDirection == 0 {
+				unordered = "createdBy"
+			}
 		}
 		if direction := param.CreatedBy.OrderByDirection; direction > 0 {
 			query = query.OrderBy("createdBy", direction)
@@ -1431,6 +1444,9 @@ func (repo *aliasedTimeRepository) searchByParam(v interface{}, param *AliasedTi
 	if param.UpdatedAt != nil {
 		for _, chain := range param.UpdatedAt.QueryGroup {
 			query = query.Where("updatedAt", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.UpdatedAt.OrderByDirection == 0 {
+				unordered = "updatedAt"
+			}
 		}
 		if direction := param.UpdatedAt.OrderByDirection; direction > 0 {
 			query = query.OrderBy("updatedAt", direction)
@@ -1441,6 +1457,9 @@ func (repo *aliasedTimeRepository) searchByParam(v interface{}, param *AliasedTi
 	if param.UpdatedBy != nil {
 		for _, chain := range param.UpdatedBy.QueryGroup {
 			query = query.Where("updatedBy", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.UpdatedBy.OrderByDirection == 0 {
+				unordered = "updatedBy"
+			}
 		}
 		if direction := param.UpdatedBy.OrderByDirection; direction > 0 {
 			query = query.OrderBy("updatedBy", direction)
@@ -1451,6 +1470,9 @@ func (repo *aliasedTimeRepository) searchByParam(v interface{}, param *AliasedTi
 	if param.DeletedAt != nil {
 		for _, chain := range param.DeletedAt.QueryGroup {
 			query = query.Where("deletedAt", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.DeletedAt.OrderByDirection == 0 {
+				unordered = "deletedAt"
+			}
 		}
 		if direction := param.DeletedAt.OrderByDirection; direction > 0 {
 			query = query.OrderBy("deletedAt", direction)
@@ -1461,6 +1483,9 @@ func (repo *aliasedTimeRepository) searchByParam(v interface{}, param *AliasedTi
 	if param.DeletedBy != nil {
 		for _, chain := range param.DeletedBy.QueryGroup {
 			query = query.Where("deletedBy", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.DeletedBy.OrderByDirection == 0 {
+				unordered = "deletedBy"
+			}
 		}
 		if direction := param.DeletedBy.OrderByDirection; direction > 0 {
 			query = query.OrderBy("deletedBy", direction)
@@ -1471,6 +1496,9 @@ func (repo *aliasedTimeRepository) searchByParam(v interface{}, param *AliasedTi
 	if param.Version != nil {
 		for _, chain := range param.Version.QueryGroup {
 			query = query.Where("version", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.Version.OrderByDirection == 0 {
+				unordered = "version"
+			}
 		}
 		if direction := param.Version.OrderByDirection; direction > 0 {
 			query = query.OrderBy("version", direction)
@@ -1481,6 +1509,9 @@ func (repo *aliasedTimeRepository) searchByParam(v interface{}, param *AliasedTi
 	if param.Pointer != nil {
 		for _, chain := range param.Pointer.QueryGroup {
 			query = query.Where("pointer", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.Pointer.OrderByDirection == 0 {
+				unordered = "pointer"
+			}
 		}
 		if direction := param.Pointer.OrderByDirection; direction > 0 {
 			query = query.OrderBy("pointer", direction)
@@ -1491,6 +1522,9 @@ func (repo *aliasedTimeRepository) searchByParam(v interface{}, param *AliasedTi
 	if param.List != nil {
 		for _, chain := range param.List.QueryGroup {
 			query = query.Where("list", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.List.OrderByDirection == 0 {
+				unordered = "list"
+			}
 		}
 		if direction := param.List.OrderByDirection; direction > 0 {
 			query = query.OrderBy("list", direction)
@@ -1501,6 +1535,9 @@ func (repo *aliasedTimeRepository) searchByParam(v interface{}, param *AliasedTi
 	if param.PtrList != nil {
 		for _, chain := range param.PtrList.QueryGroup {
 			query = query.Where("ptrList", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.PtrList.OrderByDirection == 0 {
+				unordered = "ptrList"
+			}
 		}
 		if direction := param.PtrList.OrderByDirection; direction > 0 {
 			query = query.OrderBy("ptrList", direction)
@@ -1516,12 +1553,18 @@ func (repo *aliasedTimeRepository) searchByParam(v interface{}, param *AliasedTi
 			}
 			for key, value := range items {
 				query = query.WherePath(firestore.FieldPath{"map", key}, chain.Operator, value)
+				if isRangeOp(chain.Operator) {
+					unordered = "map." + key
+				}
 			}
 		}
 	}
 	if param.Nested.At != nil {
 		for _, chain := range param.Nested.At.QueryGroup {
 			query = query.Where("nested.at", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.Nested.At.OrderByDirection == 0 {
+				unordered = "nested.at"
+			}
 		}
 		if direction := param.Nested.At.OrderByDirection; direction > 0 {
 			query = query.OrderBy("nested.at", direction)
@@ -1532,6 +1575,9 @@ func (repo *aliasedTimeRepository) searchByParam(v interface{}, param *AliasedTi
 	if param.Nested.Ptr != nil {
 		for _, chain := range param.Nested.Ptr.QueryGroup {
 			query = query.Where("nested.ptr", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.Nested.Ptr.OrderByDirection == 0 {
+				unordered = "nested.ptr"
+			}
 		}
 		if direction := param.Nested.Ptr.OrderByDirection; direction > 0 {
 			query = query.OrderBy("nested.ptr", direction)
@@ -1547,6 +1593,9 @@ func (repo *aliasedTimeRepository) searchByParam(v interface{}, param *AliasedTi
 
 	if before && !ordered {
 		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
+	}
+	if (before || exclusive) && unordered != "" {
+		return nil, nil, xerrors.Errorf("CursorBefore and CursorExclusive need an OrderBy on %s, which has a range filter", unordered)
 	}
 
 	if param.CursorKey != "" {

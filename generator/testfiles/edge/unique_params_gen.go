@@ -1235,6 +1235,10 @@ func (repo *uniqueParamsRepository) searchByParam(v interface{}, param *UniquePa
 	}()
 	// ordered is whether the param orders the query, which CursorBefore needs.
 	ordered := false
+	// unordered is a field with a range filter that the param does not order by. Firestore orders the
+	// query by it after the explicit orders, but after the document ID once a cursor gives that order,
+	// so that the pages of CursorBefore and CursorExclusive could skip or repeat documents.
+	unordered := ""
 	before, exclusive := param.CursorBefore, param.CursorExclusive
 	if param.ID != nil {
 		for _, chain := range param.ID.QueryGroup {
@@ -1262,6 +1266,9 @@ func (repo *uniqueParamsRepository) searchByParam(v interface{}, param *UniquePa
 	if param.Ctx != nil {
 		for _, chain := range param.Ctx.QueryGroup {
 			query = query.Where("ctx", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.Ctx.OrderByDirection == 0 {
+				unordered = "ctx"
+			}
 		}
 		if direction := param.Ctx.OrderByDirection; direction > 0 {
 			query = query.OrderBy("ctx", direction)
@@ -1272,6 +1279,9 @@ func (repo *uniqueParamsRepository) searchByParam(v interface{}, param *UniquePa
 	if param.Tx != nil {
 		for _, chain := range param.Tx.QueryGroup {
 			query = query.Where("tx", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.Tx.OrderByDirection == 0 {
+				unordered = "tx"
+			}
 		}
 		if direction := param.Tx.OrderByDirection; direction > 0 {
 			query = query.OrderBy("tx", direction)
@@ -1282,6 +1292,9 @@ func (repo *uniqueParamsRepository) searchByParam(v interface{}, param *UniquePa
 	if param.Opts != nil {
 		for _, chain := range param.Opts.QueryGroup {
 			query = query.Where("opts", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.Opts.OrderByDirection == 0 {
+				unordered = "opts"
+			}
 		}
 		if direction := param.Opts.OrderByDirection; direction > 0 {
 			query = query.OrderBy("opts", direction)
@@ -1292,6 +1305,9 @@ func (repo *uniqueParamsRepository) searchByParam(v interface{}, param *UniquePa
 	if param.Repo != nil {
 		for _, chain := range param.Repo.QueryGroup {
 			query = query.Where("repo", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.Repo.OrderByDirection == 0 {
+				unordered = "repo"
+			}
 		}
 		if direction := param.Repo.OrderByDirection; direction > 0 {
 			query = query.OrderBy("repo", direction)
@@ -1302,6 +1318,9 @@ func (repo *uniqueParamsRepository) searchByParam(v interface{}, param *UniquePa
 	if param.Value != nil {
 		for _, chain := range param.Value.QueryGroup {
 			query = query.Where("value", chain.Operator, chain.Value)
+			if isRangeOp(chain.Operator) && param.Value.OrderByDirection == 0 {
+				unordered = "value"
+			}
 		}
 		if direction := param.Value.OrderByDirection; direction > 0 {
 			query = query.OrderBy("value", direction)
@@ -1314,6 +1333,9 @@ func (repo *uniqueParamsRepository) searchByParam(v interface{}, param *UniquePa
 
 	if before && !ordered {
 		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
+	}
+	if (before || exclusive) && unordered != "" {
+		return nil, nil, xerrors.Errorf("CursorBefore and CursorExclusive need an OrderBy on %s, which has a range filter", unordered)
 	}
 
 	if param.CursorKey != "" {
