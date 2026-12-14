@@ -1304,6 +1304,11 @@ func (repo *shadowNamesRepository) searchByParam(v interface{}, param *ShadowNam
 	}
 
 	if param.CursorKey != "" {
+		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
+		// search would then run without that filter: return the error first.
+		if _, err := query.Serialize(); err != nil {
+			return nil, nil, xerrors.Errorf("invalid query: %w", err)
+		}
 		var (
 			ds  *firestore.DocumentSnapshot
 			err error
