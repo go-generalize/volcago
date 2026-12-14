@@ -1484,7 +1484,9 @@ func (repo *aggregatedTextRepository) search(v interface{}, param *AggregatedTex
 
 // CountByParam - count the documents that the search param finds, as SearchByParam finds them. It
 // ignores CursorKey, CursorLimit and the other cursor fields of the search param, but the orders and
-// the cursors of its QueryChainers apply as they do to SearchByParam
+// the cursors of its QueryChainers apply as they do to SearchByParam. It reads the latest data, also
+// when the client reads at a time set by WithReadOptions, as the SDK sends no read time with an
+// aggregation query
 func (repo *aggregatedTextRepository) CountByParam(ctx context.Context, param *AggregatedTextSearchParam) (int64, error) {
 	return repo.countByParam(ctx, nil, param)
 }
