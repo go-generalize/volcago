@@ -1213,23 +1213,18 @@ func (repo *bookingRepository) runQueryToLast(v interface{}, query firestore.Que
 	return subjects, nil
 }
 
-// BUG(54m): there may be potential bugs
-func (repo *bookingRepository) searchByParam(v interface{}, param *BookingSearchParam) ([]*Booking, *PagingResult, error) {
-	query := func() firestore.Query {
+// buildSearchQuery builds the query of param: its filters, its orders and the cursors of its QueryChainers.
+// lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
+// needs. idOrdered is whether one of them is by the document ID. bounded is whether a QueryChainer gives
+// the query a cursor of field values, which has to have a value for each order, so that the cursor
+// options cannot add the document ID order. unordered is a field with a range filter that the param
+// does not order by. Firestore orders the query by it after the explicit orders, but after the document
+// ID once a cursor gives that order, so that the pages of CursorBefore and CursorExclusive could skip or
+// repeat documents.
+func (repo *bookingRepository) buildSearchQuery(param *BookingSearchParam) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
+	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
-	// lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
-	// needs. idOrdered is whether one of them is by the document ID.
-	var lastDirection firestore.Direction
-	idOrdered := false
-	// bounded is whether a QueryChainer of the param gives the query a cursor of field values, which
-	// has to have a value for each order, so that the cursor options cannot add the document ID order.
-	bounded := false
-	// unordered is a field with a range filter that the param does not order by. Firestore orders the
-	// query by it after the explicit orders, but after the document ID once a cursor gives that order,
-	// so that the pages of CursorBefore and CursorExclusive could skip or repeat documents.
-	unordered := ""
-	before, exclusive := param.CursorBefore, param.CursorExclusive
 	if param.Reservation != nil {
 		for _, chain := range param.Reservation.QueryGroup {
 			var value interface{}
@@ -1243,7 +1238,7 @@ func (repo *bookingRepository) searchByParam(v interface{}, param *BookingSearch
 				}
 				value = docRefs
 			default:
-				return nil, nil, xerrors.Errorf("document id can only be of type `string` and `[]string`. value: %#v", chain.Value)
+				return query, 0, false, false, "", xerrors.Errorf("document id can only be of type `string` and `[]string`. value: %#v", chain.Value)
 			}
 			query = query.Where(firestore.DocumentID, chain.Operator, value)
 		}
@@ -1272,6 +1267,16 @@ func (repo *bookingRepository) searchByParam(v interface{}, param *BookingSearch
 		}
 	}
 
+	return query, lastDirection, idOrdered, bounded, unordered, nil
+}
+
+// BUG(54m): there may be potential bugs
+func (repo *bookingRepository) searchByParam(v interface{}, param *BookingSearchParam) ([]*Booking, *PagingResult, error) {
+	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param)
+	if err != nil {
+		return nil, nil, err
+	}
+	before, exclusive := param.CursorBefore, param.CursorExclusive
 	limit := param.CursorLimit + 1
 
 	if before && lastDirection == 0 {
