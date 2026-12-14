@@ -187,6 +187,8 @@ and when `DeletedAt` has such a name and the soft-deleted documents are to be le
 a nil param.
 A sum is a `float64`, exact up to 2^53.
 In a transaction, call them before its writes: after the writes they do not fail but do not see them.
+They read the latest data, also with a client that reads at a time set by `WithReadOptions`: the Firestore SDK sends
+no read time with an aggregation query.
 The generated code needs `cloud.google.com/go/firestore` v1.17.0 or later.
 `AvgByParam` returns nil when no document has a number in the field.
 The methods are added to the interface of the repository, so mocks and other implementations need them too.
