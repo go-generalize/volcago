@@ -1461,6 +1461,10 @@ func (repo *aggregatedTextRepository) CountByParam(ctx context.Context, param *A
 // CountByParamWithTx - CountByParam in a transaction. Call it before the writes of the transaction:
 // after them it does not fail, unlike SearchByParamWithTx, but it does not see them
 func (repo *aggregatedTextRepository) CountByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *AggregatedTextSearchParam) (int64, error) {
+	if tx == nil {
+		return 0, xerrors.New("CountByParamWithTx needs a transaction")
+	}
+
 	return repo.countByParam(ctx, tx, param)
 }
 

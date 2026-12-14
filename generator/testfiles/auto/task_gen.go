@@ -1407,37 +1407,50 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		// The value of the "indexer" tag = "e,p,s,l"
 		// Add/AddBiunigrams/AddPrefix/AddSuffix is valid.
 		for _, filter := range param.Desc.Filter.FilterTypes {
-			switch filter {
-			case FilterTypeAddBiunigrams:
-				if !ok && strict {
-					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %#v is not a string", param.Desc.Filter.Value)
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				case FilterTypeAddBiunigrams:
+					if !ok && strict {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %#v is not a string", param.Desc.Filter.Value)
+					}
+					if ok {
+						target.AddBiunigrams(TaskIndexLabelDescLike, value)
+					}
+				case FilterTypeAddPrefix:
+					if !ok && strict {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %#v is not a string", param.Desc.Filter.Value)
+					}
+					if ok {
+						target.AddPrefix(TaskIndexLabelDescPrefix, value)
+					}
+				case FilterTypeAddSuffix:
+					if !ok && strict {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %#v is not a string", param.Desc.Filter.Value)
+					}
+					if ok {
+						target.AddSuffix(TaskIndexLabelDescSuffix, value)
+					}
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(TaskIndexLabelDescEqual, param.Desc.Filter.Value)
+						continue
+					}
+					target.Add(TaskIndexLabelDescEqual, value)
 				}
-				if ok {
-					filters.AddBiunigrams(TaskIndexLabelDescLike, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %#v gives no token to filter by", param.Desc.Filter.Value)
 				}
-			case FilterTypeAddPrefix:
-				if !ok && strict {
-					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %#v is not a string", param.Desc.Filter.Value)
-				}
-				if ok {
-					filters.AddPrefix(TaskIndexLabelDescPrefix, value)
-				}
-			case FilterTypeAddSuffix:
-				if !ok && strict {
-					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %#v is not a string", param.Desc.Filter.Value)
-				}
-				if ok {
-					filters.AddSuffix(TaskIndexLabelDescSuffix, value)
-				}
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(TaskIndexLabelDescEqual, param.Desc.Filter.Value)
-					continue
-				}
-				filters.Add(TaskIndexLabelDescEqual, value)
 			}
 		}
 	}
@@ -1463,16 +1476,29 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		value, ok := param.Created.Filter.Value.(string)
 		for _, filter := range param.Created.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(TaskIndexLabelCreatedEqual, param.Created.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(TaskIndexLabelCreatedEqual, param.Created.Filter.Value)
+						continue
+					}
+					target.Add(TaskIndexLabelCreatedEqual, value)
 				}
-				filters.Add(TaskIndexLabelCreatedEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Created: %#v gives no token to filter by", param.Created.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1498,16 +1524,29 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		value, ok := param.Done.Filter.Value.(string)
 		for _, filter := range param.Done.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(TaskIndexLabelDoneEqual, param.Done.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(TaskIndexLabelDoneEqual, param.Done.Filter.Value)
+						continue
+					}
+					target.Add(TaskIndexLabelDoneEqual, value)
 				}
-				filters.Add(TaskIndexLabelDoneEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Done: %#v gives no token to filter by", param.Done.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1533,16 +1572,29 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		value, ok := param.Done2.Filter.Value.(string)
 		for _, filter := range param.Done2.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(TaskIndexLabelDone2Equal, param.Done2.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(TaskIndexLabelDone2Equal, param.Done2.Filter.Value)
+						continue
+					}
+					target.Add(TaskIndexLabelDone2Equal, value)
 				}
-				filters.Add(TaskIndexLabelDone2Equal, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Done2: %#v gives no token to filter by", param.Done2.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1568,16 +1620,29 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		value, ok := param.Count.Filter.Value.(string)
 		for _, filter := range param.Count.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(TaskIndexLabelCountEqual, param.Count.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(TaskIndexLabelCountEqual, param.Count.Filter.Value)
+						continue
+					}
+					target.Add(TaskIndexLabelCountEqual, value)
 				}
-				filters.Add(TaskIndexLabelCountEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count: %#v gives no token to filter by", param.Count.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1603,16 +1668,29 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		value, ok := param.Count64.Filter.Value.(string)
 		for _, filter := range param.Count64.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(TaskIndexLabelCount64Equal, param.Count64.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(TaskIndexLabelCount64Equal, param.Count64.Filter.Value)
+						continue
+					}
+					target.Add(TaskIndexLabelCount64Equal, value)
 				}
-				filters.Add(TaskIndexLabelCount64Equal, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count64: %#v gives no token to filter by", param.Count64.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1639,16 +1717,29 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		value, ok := param.NameList.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.NameList.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(TaskIndexLabelNameListEqual, param.NameList.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(TaskIndexLabelNameListEqual, param.NameList.Filter.Value)
+						continue
+					}
+					target.Add(TaskIndexLabelNameListEqual, value)
 				}
-				filters.Add(TaskIndexLabelNameListEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of NameList: %#v gives no token to filter by", param.NameList.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1675,16 +1766,29 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		value, ok := param.Proportion.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Proportion.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(TaskIndexLabelProportionEqual, param.Proportion.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(TaskIndexLabelProportionEqual, param.Proportion.Filter.Value)
+						continue
+					}
+					target.Add(TaskIndexLabelProportionEqual, value)
 				}
-				filters.Add(TaskIndexLabelProportionEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Proportion: %#v gives no token to filter by", param.Proportion.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1735,16 +1839,29 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		value, ok := param.SliceSubTask.Filter.Value.(string)
 		for _, filter := range param.SliceSubTask.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(TaskIndexLabelSliceSubTaskEqual, param.SliceSubTask.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(TaskIndexLabelSliceSubTaskEqual, param.SliceSubTask.Filter.Value)
+						continue
+					}
+					target.Add(TaskIndexLabelSliceSubTaskEqual, value)
 				}
-				filters.Add(TaskIndexLabelSliceSubTaskEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of SliceSubTask: %#v gives no token to filter by", param.SliceSubTask.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1771,16 +1888,29 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		value, ok := param.NestedSubTask.Name.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.NestedSubTask.Name.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(TaskIndexLabelNestedSubTask_NameEqual, param.NestedSubTask.Name.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(TaskIndexLabelNestedSubTask_NameEqual, param.NestedSubTask.Name.Filter.Value)
+						continue
+					}
+					target.Add(TaskIndexLabelNestedSubTask_NameEqual, value)
 				}
-				filters.Add(TaskIndexLabelNestedSubTask_NameEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of NestedSubTask.Name: %#v gives no token to filter by", param.NestedSubTask.Name.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1807,16 +1937,29 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		value, ok := param.NestedSubTask.NestedSubSubTask.Name.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.NestedSubTask.NestedSubSubTask.Name.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(TaskIndexLabelNestedSubTask_NestedSubSubTask_NameEqual, param.NestedSubTask.NestedSubSubTask.Name.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(TaskIndexLabelNestedSubTask_NestedSubSubTask_NameEqual, param.NestedSubTask.NestedSubSubTask.Name.Filter.Value)
+						continue
+					}
+					target.Add(TaskIndexLabelNestedSubTask_NestedSubSubTask_NameEqual, value)
 				}
-				filters.Add(TaskIndexLabelNestedSubTask_NestedSubSubTask_NameEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of NestedSubTask.NestedSubSubTask.Name: %#v gives no token to filter by", param.NestedSubTask.NestedSubSubTask.Name.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1843,16 +1986,29 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		value, ok := param.NestedSubTask.NestedRefSubSubTask.Name.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.NestedSubTask.NestedRefSubSubTask.Name.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(TaskIndexLabelNestedSubTask_NestedRefSubSubTask_NameEqual, param.NestedSubTask.NestedRefSubSubTask.Name.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(TaskIndexLabelNestedSubTask_NestedRefSubSubTask_NameEqual, param.NestedSubTask.NestedRefSubSubTask.Name.Filter.Value)
+						continue
+					}
+					target.Add(TaskIndexLabelNestedSubTask_NestedRefSubSubTask_NameEqual, value)
 				}
-				filters.Add(TaskIndexLabelNestedSubTask_NestedRefSubSubTask_NameEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of NestedSubTask.NestedRefSubSubTask.Name: %#v gives no token to filter by", param.NestedSubTask.NestedRefSubSubTask.Name.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1879,16 +2035,29 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		value, ok := param.NestedRefSubTask.Name.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.NestedRefSubTask.Name.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(TaskIndexLabelNestedRefSubTask_NameEqual, param.NestedRefSubTask.Name.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(TaskIndexLabelNestedRefSubTask_NameEqual, param.NestedRefSubTask.Name.Filter.Value)
+						continue
+					}
+					target.Add(TaskIndexLabelNestedRefSubTask_NameEqual, value)
 				}
-				filters.Add(TaskIndexLabelNestedRefSubTask_NameEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of NestedRefSubTask.Name: %#v gives no token to filter by", param.NestedRefSubTask.Name.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1915,16 +2084,29 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		value, ok := param.NestedRefSubTask.NestedSubSubTask.Name.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.NestedRefSubTask.NestedSubSubTask.Name.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(TaskIndexLabelNestedRefSubTask_NestedSubSubTask_NameEqual, param.NestedRefSubTask.NestedSubSubTask.Name.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(TaskIndexLabelNestedRefSubTask_NestedSubSubTask_NameEqual, param.NestedRefSubTask.NestedSubSubTask.Name.Filter.Value)
+						continue
+					}
+					target.Add(TaskIndexLabelNestedRefSubTask_NestedSubSubTask_NameEqual, value)
 				}
-				filters.Add(TaskIndexLabelNestedRefSubTask_NestedSubSubTask_NameEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of NestedRefSubTask.NestedSubSubTask.Name: %#v gives no token to filter by", param.NestedRefSubTask.NestedSubSubTask.Name.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1951,16 +2133,29 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		value, ok := param.NestedRefSubTask.NestedRefSubSubTask.Name.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.NestedRefSubTask.NestedRefSubSubTask.Name.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(TaskIndexLabelNestedRefSubTask_NestedRefSubSubTask_NameEqual, param.NestedRefSubTask.NestedRefSubSubTask.Name.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(TaskIndexLabelNestedRefSubTask_NestedRefSubSubTask_NameEqual, param.NestedRefSubTask.NestedRefSubSubTask.Name.Filter.Value)
+						continue
+					}
+					target.Add(TaskIndexLabelNestedRefSubTask_NestedRefSubSubTask_NameEqual, value)
 				}
-				filters.Add(TaskIndexLabelNestedRefSubTask_NestedRefSubSubTask_NameEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of NestedRefSubTask.NestedRefSubSubTask.Name: %#v gives no token to filter by", param.NestedRefSubTask.NestedRefSubSubTask.Name.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1986,16 +2181,29 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		value, ok := param.Memo.Filter.Value.(string)
 		for _, filter := range param.Memo.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(TaskIndexLabelMemoEqual, param.Memo.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(TaskIndexLabelMemoEqual, param.Memo.Filter.Value)
+						continue
+					}
+					target.Add(TaskIndexLabelMemoEqual, value)
 				}
-				filters.Add(TaskIndexLabelMemoEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Memo: %#v gives no token to filter by", param.Memo.Filter.Value)
+				}
 			}
 		}
 	}

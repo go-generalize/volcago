@@ -345,6 +345,7 @@ func (repo *aggregatedRepository) saveIndexes(subject *Aggregated) error {
 		SaveNoFiltersIndex: true,
 	})
 	{
+		idx.AddBiunigrams(AggregatedIndexLabelCodeLike, string(subject.Code))
 		idx.AddPrefixes(AggregatedIndexLabelCodePrefix, string(subject.Code))
 	}
 	indexes, err := idx.Build()
@@ -1498,16 +1499,29 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		value, ok := param.Name.Filter.Value.(string)
 		for _, filter := range param.Name.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(AggregatedIndexLabelNameEqual, param.Name.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(AggregatedIndexLabelNameEqual, param.Name.Filter.Value)
+						continue
+					}
+					target.Add(AggregatedIndexLabelNameEqual, value)
 				}
-				filters.Add(AggregatedIndexLabelNameEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Name: %#v gives no token to filter by", param.Name.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1533,16 +1547,29 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		value, ok := param.Group.Filter.Value.(string)
 		for _, filter := range param.Group.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(AggregatedIndexLabelGroupEqual, param.Group.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(AggregatedIndexLabelGroupEqual, param.Group.Filter.Value)
+						continue
+					}
+					target.Add(AggregatedIndexLabelGroupEqual, value)
 				}
-				filters.Add(AggregatedIndexLabelGroupEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Group: %#v gives no token to filter by", param.Group.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1568,16 +1595,29 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		value, ok := param.Count.Filter.Value.(string)
 		for _, filter := range param.Count.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(AggregatedIndexLabelCountEqual, param.Count.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(AggregatedIndexLabelCountEqual, param.Count.Filter.Value)
+						continue
+					}
+					target.Add(AggregatedIndexLabelCountEqual, value)
 				}
-				filters.Add(AggregatedIndexLabelCountEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count: %#v gives no token to filter by", param.Count.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1603,16 +1643,29 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		value, ok := param.Price.Filter.Value.(string)
 		for _, filter := range param.Price.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(AggregatedIndexLabelPriceEqual, param.Price.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(AggregatedIndexLabelPriceEqual, param.Price.Filter.Value)
+						continue
+					}
+					target.Add(AggregatedIndexLabelPriceEqual, value)
 				}
-				filters.Add(AggregatedIndexLabelPriceEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Price: %#v gives no token to filter by", param.Price.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1638,16 +1691,29 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		value, ok := param.Discount.Filter.Value.(string)
 		for _, filter := range param.Discount.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(AggregatedIndexLabelDiscountEqual, param.Discount.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(AggregatedIndexLabelDiscountEqual, param.Discount.Filter.Value)
+						continue
+					}
+					target.Add(AggregatedIndexLabelDiscountEqual, value)
 				}
-				filters.Add(AggregatedIndexLabelDiscountEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Discount: %#v gives no token to filter by", param.Discount.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1673,16 +1739,29 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		value, ok := param.Elapsed.Filter.Value.(string)
 		for _, filter := range param.Elapsed.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(AggregatedIndexLabelElapsedEqual, param.Elapsed.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(AggregatedIndexLabelElapsedEqual, param.Elapsed.Filter.Value)
+						continue
+					}
+					target.Add(AggregatedIndexLabelElapsedEqual, value)
 				}
-				filters.Add(AggregatedIndexLabelElapsedEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Elapsed: %#v gives no token to filter by", param.Elapsed.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1732,25 +1811,45 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			cursors = append(cursors, param.Code)
 		}
 		value, ok := param.Code.Filter.Value.(string)
-		// The value of the "indexer" tag = "p"
+		// The value of the "indexer" tag = "p,l"
 		for _, filter := range param.Code.Filter.FilterTypes {
-			switch filter {
-			case FilterTypeAddPrefix:
-				if !ok && strict {
-					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %#v is not a string", param.Code.Filter.Value)
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				case FilterTypeAddBiunigrams:
+					if !ok && strict {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %#v is not a string", param.Code.Filter.Value)
+					}
+					if ok {
+						target.AddBiunigrams(AggregatedIndexLabelCodeLike, value)
+					}
+				case FilterTypeAddPrefix:
+					if !ok && strict {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %#v is not a string", param.Code.Filter.Value)
+					}
+					if ok {
+						target.AddPrefix(AggregatedIndexLabelCodePrefix, value)
+					}
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(AggregatedIndexLabelCodeEqual, param.Code.Filter.Value)
+						continue
+					}
+					target.Add(AggregatedIndexLabelCodeEqual, value)
 				}
-				if ok {
-					filters.AddPrefix(AggregatedIndexLabelCodePrefix, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %#v gives no token to filter by", param.Code.Filter.Value)
 				}
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(AggregatedIndexLabelCodeEqual, param.Code.Filter.Value)
-					continue
-				}
-				filters.Add(AggregatedIndexLabelCodeEqual, value)
 			}
 		}
 	}
@@ -1776,16 +1875,29 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		value, ok := param.CreatedAt.Filter.Value.(string)
 		for _, filter := range param.CreatedAt.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(AggregatedIndexLabelCreatedAtEqual, param.CreatedAt.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(AggregatedIndexLabelCreatedAtEqual, param.CreatedAt.Filter.Value)
+						continue
+					}
+					target.Add(AggregatedIndexLabelCreatedAtEqual, value)
 				}
-				filters.Add(AggregatedIndexLabelCreatedAtEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedAt: %#v gives no token to filter by", param.CreatedAt.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1811,16 +1923,29 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		value, ok := param.CreatedBy.Filter.Value.(string)
 		for _, filter := range param.CreatedBy.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(AggregatedIndexLabelCreatedByEqual, param.CreatedBy.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(AggregatedIndexLabelCreatedByEqual, param.CreatedBy.Filter.Value)
+						continue
+					}
+					target.Add(AggregatedIndexLabelCreatedByEqual, value)
 				}
-				filters.Add(AggregatedIndexLabelCreatedByEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedBy: %#v gives no token to filter by", param.CreatedBy.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1846,16 +1971,29 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		value, ok := param.UpdatedAt.Filter.Value.(string)
 		for _, filter := range param.UpdatedAt.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(AggregatedIndexLabelUpdatedAtEqual, param.UpdatedAt.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(AggregatedIndexLabelUpdatedAtEqual, param.UpdatedAt.Filter.Value)
+						continue
+					}
+					target.Add(AggregatedIndexLabelUpdatedAtEqual, value)
 				}
-				filters.Add(AggregatedIndexLabelUpdatedAtEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedAt: %#v gives no token to filter by", param.UpdatedAt.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1881,16 +2019,29 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		value, ok := param.UpdatedBy.Filter.Value.(string)
 		for _, filter := range param.UpdatedBy.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(AggregatedIndexLabelUpdatedByEqual, param.UpdatedBy.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(AggregatedIndexLabelUpdatedByEqual, param.UpdatedBy.Filter.Value)
+						continue
+					}
+					target.Add(AggregatedIndexLabelUpdatedByEqual, value)
 				}
-				filters.Add(AggregatedIndexLabelUpdatedByEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedBy: %#v gives no token to filter by", param.UpdatedBy.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1916,16 +2067,29 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		value, ok := param.DeletedAt.Filter.Value.(string)
 		for _, filter := range param.DeletedAt.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(AggregatedIndexLabelDeletedAtEqual, param.DeletedAt.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(AggregatedIndexLabelDeletedAtEqual, param.DeletedAt.Filter.Value)
+						continue
+					}
+					target.Add(AggregatedIndexLabelDeletedAtEqual, value)
 				}
-				filters.Add(AggregatedIndexLabelDeletedAtEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedAt: %#v gives no token to filter by", param.DeletedAt.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1951,16 +2115,29 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		value, ok := param.DeletedBy.Filter.Value.(string)
 		for _, filter := range param.DeletedBy.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(AggregatedIndexLabelDeletedByEqual, param.DeletedBy.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(AggregatedIndexLabelDeletedByEqual, param.DeletedBy.Filter.Value)
+						continue
+					}
+					target.Add(AggregatedIndexLabelDeletedByEqual, value)
 				}
-				filters.Add(AggregatedIndexLabelDeletedByEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedBy: %#v gives no token to filter by", param.DeletedBy.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1986,16 +2163,29 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		value, ok := param.Version.Filter.Value.(string)
 		for _, filter := range param.Version.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(AggregatedIndexLabelVersionEqual, param.Version.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(AggregatedIndexLabelVersionEqual, param.Version.Filter.Value)
+						continue
+					}
+					target.Add(AggregatedIndexLabelVersionEqual, value)
 				}
-				filters.Add(AggregatedIndexLabelVersionEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Version: %#v gives no token to filter by", param.Version.Filter.Value)
+				}
 			}
 		}
 	}
@@ -2188,6 +2378,10 @@ func (repo *aggregatedRepository) CountByParam(ctx context.Context, param *Aggre
 // CountByParamWithTx - CountByParam in a transaction. Call it before the writes of the transaction:
 // after them it does not fail, unlike SearchByParamWithTx, but it does not see them
 func (repo *aggregatedRepository) CountByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *AggregatedSearchParam) (int64, error) {
+	if tx == nil {
+		return 0, xerrors.New("CountByParamWithTx needs a transaction")
+	}
+
 	return repo.countByParam(ctx, tx, param)
 }
 
@@ -2209,6 +2403,10 @@ func (repo *aggregatedRepository) SumByParam(ctx context.Context, param *Aggrega
 
 // SumByParamWithTx - SumByParam in a transaction, before its writes as CountByParamWithTx
 func (repo *aggregatedRepository) SumByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *AggregatedSearchParam, field string) (float64, error) {
+	if tx == nil {
+		return 0, xerrors.New("SumByParamWithTx needs a transaction")
+	}
+
 	return repo.sumByParam(ctx, tx, param, field)
 }
 
@@ -2234,6 +2432,10 @@ func (repo *aggregatedRepository) AvgByParam(ctx context.Context, param *Aggrega
 
 // AvgByParamWithTx - AvgByParam in a transaction, before its writes as CountByParamWithTx
 func (repo *aggregatedRepository) AvgByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *AggregatedSearchParam, field string) (*float64, error) {
+	if tx == nil {
+		return nil, xerrors.New("AvgByParamWithTx needs a transaction")
+	}
+
 	return repo.avgByParam(ctx, tx, param, field)
 }
 

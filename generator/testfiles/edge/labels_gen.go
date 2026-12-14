@@ -1362,16 +1362,29 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 		value, ok := param.UserName.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.UserName.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(LabelsIndexLabelUserNameEqual, param.UserName.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(LabelsIndexLabelUserNameEqual, param.UserName.Filter.Value)
+						continue
+					}
+					target.Add(LabelsIndexLabelUserNameEqual, value)
 				}
-				filters.Add(LabelsIndexLabelUserNameEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of UserName: %#v gives no token to filter by", param.UserName.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1398,16 +1411,29 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 		value, ok := param.UserNote.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.UserNote.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(LabelsIndexLabelUserNoteEqual, param.UserNote.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(LabelsIndexLabelUserNoteEqual, param.UserNote.Filter.Value)
+						continue
+					}
+					target.Add(LabelsIndexLabelUserNoteEqual, value)
 				}
-				filters.Add(LabelsIndexLabelUserNoteEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of UserNote: %#v gives no token to filter by", param.UserNote.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1434,23 +1460,36 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 		value, ok := param.UsedName.Filter.Value.(string)
 		// The value of the "indexer" tag = "e,p"
 		for _, filter := range param.UsedName.Filter.FilterTypes {
-			switch filter {
-			case FilterTypeAddPrefix:
-				if !ok && strict {
-					return query, 0, false, false, "", xerrors.Errorf("invalid filter of UsedName: %#v is not a string", param.UsedName.Filter.Value)
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				case FilterTypeAddPrefix:
+					if !ok && strict {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of UsedName: %#v is not a string", param.UsedName.Filter.Value)
+					}
+					if ok {
+						target.AddPrefix(LabelsIndexLabelUsedNamePrefix, value)
+					}
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(LabelsIndexLabelUsedNameEqual, param.UsedName.Filter.Value)
+						continue
+					}
+					target.Add(LabelsIndexLabelUsedNameEqual, value)
 				}
-				if ok {
-					filters.AddPrefix(LabelsIndexLabelUsedNamePrefix, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of UsedName: %#v gives no token to filter by", param.UsedName.Filter.Value)
 				}
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(LabelsIndexLabelUsedNameEqual, param.UsedName.Filter.Value)
-					continue
-				}
-				filters.Add(LabelsIndexLabelUsedNameEqual, value)
 			}
 		}
 	}
@@ -1477,16 +1516,29 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 		value, ok := param.NickName.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.NickName.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(LabelsIndexLabelNickNameEqual, param.NickName.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(LabelsIndexLabelNickNameEqual, param.NickName.Filter.Value)
+						continue
+					}
+					target.Add(LabelsIndexLabelNickNameEqual, value)
 				}
-				filters.Add(LabelsIndexLabelNickNameEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of NickName: %#v gives no token to filter by", param.NickName.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1513,16 +1565,29 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 		value, ok := param.Nested.UserName.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Nested.UserName.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(LabelsIndexLabelNested_UserNameEqual, param.Nested.UserName.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(LabelsIndexLabelNested_UserNameEqual, param.Nested.UserName.Filter.Value)
+						continue
+					}
+					target.Add(LabelsIndexLabelNested_UserNameEqual, value)
 				}
-				filters.Add(LabelsIndexLabelNested_UserNameEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Nested.UserName: %#v gives no token to filter by", param.Nested.UserName.Filter.Value)
+				}
 			}
 		}
 	}

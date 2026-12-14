@@ -1391,16 +1391,29 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		value, ok := param.First.Name.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.First.Name.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(NullableIndexLabelFirst_NameEqual, param.First.Name.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(NullableIndexLabelFirst_NameEqual, param.First.Name.Filter.Value)
+						continue
+					}
+					target.Add(NullableIndexLabelFirst_NameEqual, value)
 				}
-				filters.Add(NullableIndexLabelFirst_NameEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of First.Name: %#v gives no token to filter by", param.First.Name.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1427,16 +1440,29 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		value, ok := param.Second.Name.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Second.Name.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(NullableIndexLabelSecond_NameEqual, param.Second.Name.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(NullableIndexLabelSecond_NameEqual, param.Second.Name.Filter.Value)
+						continue
+					}
+					target.Add(NullableIndexLabelSecond_NameEqual, value)
 				}
-				filters.Add(NullableIndexLabelSecond_NameEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Second.Name: %#v gives no token to filter by", param.Second.Name.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1463,16 +1489,29 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		value, ok := param.Third.Left.Name.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Third.Left.Name.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(NullableIndexLabelThird_Left_NameEqual, param.Third.Left.Name.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(NullableIndexLabelThird_Left_NameEqual, param.Third.Left.Name.Filter.Value)
+						continue
+					}
+					target.Add(NullableIndexLabelThird_Left_NameEqual, value)
 				}
-				filters.Add(NullableIndexLabelThird_Left_NameEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Left.Name: %#v gives no token to filter by", param.Third.Left.Name.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1499,16 +1538,29 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		value, ok := param.Third.Right.Name.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Third.Right.Name.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(NullableIndexLabelThird_Right_NameEqual, param.Third.Right.Name.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(NullableIndexLabelThird_Right_NameEqual, param.Third.Right.Name.Filter.Value)
+						continue
+					}
+					target.Add(NullableIndexLabelThird_Right_NameEqual, value)
 				}
-				filters.Add(NullableIndexLabelThird_Right_NameEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Right.Name: %#v gives no token to filter by", param.Third.Right.Name.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1535,16 +1587,29 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		value, ok := param.Third.Note.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Third.Note.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(NullableIndexLabelThird_NoteEqual, param.Third.Note.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(NullableIndexLabelThird_NoteEqual, param.Third.Note.Filter.Value)
+						continue
+					}
+					target.Add(NullableIndexLabelThird_NoteEqual, value)
 				}
-				filters.Add(NullableIndexLabelThird_NoteEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Note: %#v gives no token to filter by", param.Third.Note.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1571,16 +1636,29 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		value, ok := param.Plain.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Plain.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(NullableIndexLabelPlainEqual, param.Plain.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(NullableIndexLabelPlainEqual, param.Plain.Filter.Value)
+						continue
+					}
+					target.Add(NullableIndexLabelPlainEqual, value)
 				}
-				filters.Add(NullableIndexLabelPlainEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Plain: %#v gives no token to filter by", param.Plain.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1607,16 +1685,29 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		value, ok := param.Value.Name.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Value.Name.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(NullableIndexLabelValue_NameEqual, param.Value.Name.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(NullableIndexLabelValue_NameEqual, param.Value.Name.Filter.Value)
+						continue
+					}
+					target.Add(NullableIndexLabelValue_NameEqual, value)
 				}
-				filters.Add(NullableIndexLabelValue_NameEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Value.Name: %#v gives no token to filter by", param.Value.Name.Filter.Value)
+				}
 			}
 		}
 	}
@@ -1643,16 +1734,29 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		value, ok := param.Last.Filter.Value.(string)
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Last.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(NullableIndexLabelLastEqual, param.Last.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(NullableIndexLabelLastEqual, param.Last.Filter.Value)
+						continue
+					}
+					target.Add(NullableIndexLabelLastEqual, value)
 				}
-				filters.Add(NullableIndexLabelLastEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Last: %#v gives no token to filter by", param.Last.Filter.Value)
+				}
 			}
 		}
 	}
