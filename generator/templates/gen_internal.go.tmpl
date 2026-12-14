@@ -247,3 +247,39 @@ func (repo *{{ .RepositoryStructName }}) runQuery(v interface{}, query firestore
 	return subjects, nil
 }
 
+// runQueryToLast runs a query with LimitToLast, which the iterator of runQuery refuses. GetAll reads it
+// and returns the documents in the order of the query. Only searchByParam calls it, with a query of
+// its own, as GetAll reverses the orders of the query in place.
+func (repo *{{ .RepositoryStructName }}) runQueryToLast(v interface{}, query firestore.Query) ([]*{{ .StructNameRef }}, error) {
+	var iter *firestore.DocumentIterator
+
+	switch x := v.(type) {
+	case *firestore.Transaction:
+		iter = x.Documents(query)
+	case context.Context:
+		iter = query.Documents(x)
+	default:
+		return nil, xerrors.Errorf("invalid type: %v", v)
+	}
+
+	// The name differs from that of the model, which the function also refers to.
+	snapshotsOf{{ .StructName }}, err := iter.GetAll()
+	if err != nil {
+		return nil, xerrors.Errorf("error in GetAll method: %w", err)
+	}
+
+	subjects := make([]*{{ .StructNameRef }}, 0, len(snapshotsOf{{ .StructName }}))
+	for _, doc := range snapshotsOf{{ .StructName }} {
+		subject := new({{ .StructNameRef }})
+
+		if err = doc.DataTo(&subject); err != nil {
+			return nil, xerrors.Errorf("error in DataTo method: %w", err)
+		}
+
+		subject.{{ .KeyFieldName }} = doc.Ref.ID
+		subjects = append(subjects, subject)
+	}
+
+	return subjects, nil
+}
+

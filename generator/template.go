@@ -2,6 +2,7 @@ package generator
 
 import (
 	"embed"
+	"strings"
 )
 
 var (
@@ -68,4 +69,17 @@ type templateParameter struct {
 	IsSubCollection     bool
 
 	MetaFieldsEnabled bool
+}
+
+// CursorDirection is whether SearchParam declares CursorBefore and CursorExclusive. A model with a
+// top-level field of either name keeps its field in SearchParam, as generated before, without them.
+func (p templateParameter) CursorDirection() bool {
+	for _, fi := range p.FieldInfos {
+		switch strings.SplitN(fi.Field, ".", 2)[0] {
+		case "CursorBefore", "CursorExclusive":
+			return false
+		}
+	}
+
+	return true
 }

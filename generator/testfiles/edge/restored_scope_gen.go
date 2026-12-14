@@ -306,6 +306,17 @@ type RestoredScopeSearchParam struct {
 
 	CursorKey   string
 	CursorLimit int
+	// CursorBefore takes the documents before CursorKey, or the last ones without it, instead of those
+	// after it. They are returned in the order of the query, which needs an OrderBy. It needs
+	// cloud.google.com/go/firestore v1.15.0 or later, which corrects the cursors with LimitToLast, and,
+	// as the query is sent with its orders reversed, a composite index in the reverse directions where
+	// the query needs a composite index.
+	CursorBefore bool
+	// CursorExclusive leaves the document of CursorKey out. Neither option can be used with the
+	// StartAt, StartAfter, EndAt and EndBefore of a QueryChainer. As with CursorKey alone, the page is
+	// placed by the current values of the document of CursorKey: updating it moves the next page, and
+	// deleting it makes the search return ErrNotFound.
+	CursorExclusive bool
 }
 
 // RestoredScopeUpdateParam - params for strict updates
@@ -1185,11 +1196,59 @@ func (repo *restoredScopeRepository) runQuery(v interface{}, query firestore.Que
 	return subjects, nil
 }
 
+// runQueryToLast runs a query with LimitToLast, which the iterator of runQuery refuses. GetAll reads it
+// and returns the documents in the order of the query. Only searchByParam calls it, with a query of
+// its own, as GetAll reverses the orders of the query in place.
+func (repo *restoredScopeRepository) runQueryToLast(v interface{}, query firestore.Query) ([]*RestoredScope, error) {
+	var iter *firestore.DocumentIterator
+
+	switch x := v.(type) {
+	case *firestore.Transaction:
+		iter = x.Documents(query)
+	case context.Context:
+		iter = query.Documents(x)
+	default:
+		return nil, xerrors.Errorf("invalid type: %v", v)
+	}
+
+	// The name differs from that of the model, which the function also refers to.
+	snapshotsOfRestoredScope, err := iter.GetAll()
+	if err != nil {
+		return nil, xerrors.Errorf("error in GetAll method: %w", err)
+	}
+
+	subjects := make([]*RestoredScope, 0, len(snapshotsOfRestoredScope))
+	for _, doc := range snapshotsOfRestoredScope {
+		subject := new(RestoredScope)
+
+		if err = doc.DataTo(&subject); err != nil {
+			return nil, xerrors.Errorf("error in DataTo method: %w", err)
+		}
+
+		subject.ID = doc.Ref.ID
+		subjects = append(subjects, subject)
+	}
+
+	return subjects, nil
+}
+
 // BUG(54m): there may be potential bugs
 func (repo *restoredScopeRepository) searchByParam(v interface{}, param *RestoredScopeSearchParam) ([]*RestoredScope, *PagingResult, error) {
 	query := func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
+	// lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
+	// needs. idOrdered is whether one of them is by the document ID.
+	var lastDirection firestore.Direction
+	idOrdered := false
+	// bounded is whether a QueryChainer of the param gives the query a cursor of field values, which
+	// has to have a value for each order, so that the cursor options cannot add the document ID order.
+	bounded := false
+	// unordered is a field with a range filter that the param does not order by. Firestore orders the
+	// query by it after the explicit orders, but after the document ID once a cursor gives that order,
+	// so that the pages of CursorBefore and CursorExclusive could skip or repeat documents.
+	unordered := ""
+	before, exclusive := param.CursorBefore, param.CursorExclusive
 	if param.ID != nil {
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
@@ -1209,58 +1268,130 @@ func (repo *restoredScopeRepository) searchByParam(v interface{}, param *Restore
 		}
 		if direction := param.ID.OrderByDirection; direction > 0 {
 			query = query.OrderBy(firestore.DocumentID, direction)
+			lastDirection, idOrdered = direction, true
+			bounded = bounded || len(param.ID.cursor.values) != 0
 			query = param.ID.BuildCursorQuery(query)
 		}
 	}
 	if param.Public != nil {
 		for _, chain := range param.Public.QueryGroup {
 			query = query.Where("Public", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Public.OrderByDirection == 0 {
+					unordered = "Public"
+				}
+			}
 		}
 		if direction := param.Public.OrderByDirection; direction > 0 {
 			query = query.OrderBy("Public", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.Public.cursor.values) != 0
 			query = param.Public.BuildCursorQuery(query)
 		}
 	}
 	if param.A.B != nil {
 		for _, chain := range param.A.B.QueryGroup {
 			query = query.Where("a.b", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.A.B.OrderByDirection == 0 {
+					unordered = "a.b"
+				}
+			}
 		}
 		if direction := param.A.B.OrderByDirection; direction > 0 {
 			query = query.OrderBy("a.b", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.A.B.cursor.values) != 0
 			query = param.A.B.BuildCursorQuery(query)
 		}
 	}
 	if param.A_B != nil {
 		for _, chain := range param.A_B.QueryGroup {
 			query = query.Where("a_b", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.A_B.OrderByDirection == 0 {
+					unordered = "a_b"
+				}
+			}
 		}
 		if direction := param.A_B.OrderByDirection; direction > 0 {
 			query = query.OrderBy("a_b", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.A_B.cursor.values) != 0
 			query = param.A_B.BuildCursorQuery(query)
 		}
 	}
 	if param.C != nil {
 		for _, chain := range param.C.QueryGroup {
 			query = query.Where("c", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.C.OrderByDirection == 0 {
+					unordered = "c"
+				}
+			}
 		}
 		if direction := param.C.OrderByDirection; direction > 0 {
 			query = query.OrderBy("c", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.C.cursor.values) != 0
 			query = param.C.BuildCursorQuery(query)
 		}
 	}
 	if param.Note != nil {
 		for _, chain := range param.Note.QueryGroup {
 			query = query.Where("note", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Note.OrderByDirection == 0 {
+					unordered = "note"
+				}
+			}
 		}
 		if direction := param.Note.OrderByDirection; direction > 0 {
 			query = query.OrderBy("note", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.Note.cursor.values) != 0
 			query = param.Note.BuildCursorQuery(query)
 		}
 	}
 
 	limit := param.CursorLimit + 1
 
+	if before && lastDirection == 0 {
+		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
+	}
+	if (before || exclusive) && bounded {
+		return nil, nil, xerrors.New("CursorBefore and CursorExclusive cannot be used with the cursors of a QueryChainer")
+	}
+	if (before || exclusive) && unordered != "" {
+		return nil, nil, xerrors.Errorf("CursorBefore and CursorExclusive need an OrderBy on %s, which has a range filter", unordered)
+	}
+	if before || exclusive {
+		// Every page orders by the document ID last, as the snapshot cursor of the next page would: the
+		// order of documents with the same values is not guaranteed without it. Without an order of the
+		// param, which only CursorExclusive allows, it is the order of Firestore without an OrderBy; some
+		// versions of the SDK would order the next page by the field of an in filter first.
+		switch {
+		case lastDirection == 0:
+			query = query.OrderBy(firestore.DocumentID, firestore.Asc)
+		case !idOrdered:
+			query = query.OrderBy(firestore.DocumentID, lastDirection)
+		}
+	}
+
 	if param.CursorKey != "" {
+		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
+		// search would then run without that filter: return the error first. A cursor of a QueryChainer
+		// has cleared it already, and Serialize could refuse such a cursor that this one replaces.
+		if !bounded {
+			if _, err := query.Serialize(); err != nil {
+				return nil, nil, xerrors.Errorf("invalid query: %w", err)
+			}
+		}
 		var (
 			ds  *firestore.DocumentSnapshot
 			err error
@@ -1279,14 +1410,31 @@ func (repo *restoredScopeRepository) searchByParam(v interface{}, param *Restore
 			}
 			return nil, nil, xerrors.Errorf("error in Get method: %w", err)
 		}
-		query = query.StartAt(ds)
+		switch {
+		case before && exclusive:
+			query = query.EndBefore(ds)
+		case before:
+			query = query.EndAt(ds)
+		case exclusive:
+			query = query.StartAfter(ds)
+		default:
+			query = query.StartAt(ds)
+		}
 	}
 
 	if limit > 1 {
-		query = query.Limit(limit)
+		if before {
+			query = query.LimitToLast(limit)
+		} else {
+			query = query.Limit(limit)
+		}
 	}
 
-	subjects, err := repo.runQuery(v, query)
+	run := repo.runQuery
+	if before && limit > 1 {
+		run = repo.runQueryToLast
+	}
+	subjects, err := run(v, query)
 	if err != nil {
 		return nil, nil, xerrors.Errorf("error in runQuery method: %w", err)
 	}
@@ -1295,9 +1443,24 @@ func (repo *restoredScopeRepository) searchByParam(v interface{}, param *Restore
 		Length: len(subjects),
 	}
 	if limit > 1 && limit == pagingResult.Length {
-		next := pagingResult.Length - 1
-		pagingResult.NextCursorKey = subjects[next].ID
-		subjects = subjects[:next]
+		// One more subject than the limit was read. NextCursorKey is the key that gives the next page
+		// with the same CursorBefore and CursorExclusive: the extra subject, which the next page
+		// includes, or the last subject returned, which it leaves out.
+		if before {
+			// The extra subject is the first: the page goes back from the cursor.
+			pagingResult.NextCursorKey = subjects[0].ID
+			subjects = subjects[1:]
+			if exclusive {
+				pagingResult.NextCursorKey = subjects[0].ID
+			}
+		} else {
+			next := pagingResult.Length - 1
+			pagingResult.NextCursorKey = subjects[next].ID
+			subjects = subjects[:next]
+			if exclusive {
+				pagingResult.NextCursorKey = subjects[next-1].ID
+			}
+		}
 		pagingResult.Length--
 	}
 

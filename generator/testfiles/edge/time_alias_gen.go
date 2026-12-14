@@ -350,6 +350,17 @@ type AliasedTimeSearchParam struct {
 	IncludeSoftDeleted bool
 	CursorKey          string
 	CursorLimit        int
+	// CursorBefore takes the documents before CursorKey, or the last ones without it, instead of those
+	// after it. They are returned in the order of the query, which needs an OrderBy. It needs
+	// cloud.google.com/go/firestore v1.15.0 or later, which corrects the cursors with LimitToLast, and,
+	// as the query is sent with its orders reversed, a composite index in the reverse directions where
+	// the query needs a composite index.
+	CursorBefore bool
+	// CursorExclusive leaves the document of CursorKey out. Neither option can be used with the
+	// StartAt, StartAfter, EndAt and EndBefore of a QueryChainer. As with CursorKey alone, the page is
+	// placed by the current values of the document of CursorKey: updating it moves the next page, and
+	// deleting it makes the search return ErrNotFound.
+	CursorExclusive bool
 }
 
 // AliasedTimeUpdateParam - params for strict updates
@@ -1326,11 +1337,59 @@ func (repo *aliasedTimeRepository) runQuery(v interface{}, query firestore.Query
 	return subjects, nil
 }
 
+// runQueryToLast runs a query with LimitToLast, which the iterator of runQuery refuses. GetAll reads it
+// and returns the documents in the order of the query. Only searchByParam calls it, with a query of
+// its own, as GetAll reverses the orders of the query in place.
+func (repo *aliasedTimeRepository) runQueryToLast(v interface{}, query firestore.Query) ([]*AliasedTime, error) {
+	var iter *firestore.DocumentIterator
+
+	switch x := v.(type) {
+	case *firestore.Transaction:
+		iter = x.Documents(query)
+	case context.Context:
+		iter = query.Documents(x)
+	default:
+		return nil, xerrors.Errorf("invalid type: %v", v)
+	}
+
+	// The name differs from that of the model, which the function also refers to.
+	snapshotsOfAliasedTime, err := iter.GetAll()
+	if err != nil {
+		return nil, xerrors.Errorf("error in GetAll method: %w", err)
+	}
+
+	subjects := make([]*AliasedTime, 0, len(snapshotsOfAliasedTime))
+	for _, doc := range snapshotsOfAliasedTime {
+		subject := new(AliasedTime)
+
+		if err = doc.DataTo(&subject); err != nil {
+			return nil, xerrors.Errorf("error in DataTo method: %w", err)
+		}
+
+		subject.ID = doc.Ref.ID
+		subjects = append(subjects, subject)
+	}
+
+	return subjects, nil
+}
+
 // BUG(54m): there may be potential bugs
 func (repo *aliasedTimeRepository) searchByParam(v interface{}, param *AliasedTimeSearchParam) ([]*AliasedTime, *PagingResult, error) {
 	query := func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
+	// lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
+	// needs. idOrdered is whether one of them is by the document ID.
+	var lastDirection firestore.Direction
+	idOrdered := false
+	// bounded is whether a QueryChainer of the param gives the query a cursor of field values, which
+	// has to have a value for each order, so that the cursor options cannot add the document ID order.
+	bounded := false
+	// unordered is a field with a range filter that the param does not order by. Firestore orders the
+	// query by it after the explicit orders, but after the document ID once a cursor gives that order,
+	// so that the pages of CursorBefore and CursorExclusive could skip or repeat documents.
+	unordered := ""
+	before, exclusive := param.CursorBefore, param.CursorExclusive
 	if param.ID != nil {
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
@@ -1350,105 +1409,195 @@ func (repo *aliasedTimeRepository) searchByParam(v interface{}, param *AliasedTi
 		}
 		if direction := param.ID.OrderByDirection; direction > 0 {
 			query = query.OrderBy(firestore.DocumentID, direction)
+			lastDirection, idOrdered = direction, true
+			bounded = bounded || len(param.ID.cursor.values) != 0
 			query = param.ID.BuildCursorQuery(query)
 		}
 	}
 	if param.Name != nil {
 		for _, chain := range param.Name.QueryGroup {
 			query = query.Where("name", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Name.OrderByDirection == 0 {
+					unordered = "name"
+				}
+			}
 		}
 		if direction := param.Name.OrderByDirection; direction > 0 {
 			query = query.OrderBy("name", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.Name.cursor.values) != 0
 			query = param.Name.BuildCursorQuery(query)
 		}
 	}
 	if param.CreatedAt != nil {
 		for _, chain := range param.CreatedAt.QueryGroup {
 			query = query.Where("createdAt", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.CreatedAt.OrderByDirection == 0 {
+					unordered = "createdAt"
+				}
+			}
 		}
 		if direction := param.CreatedAt.OrderByDirection; direction > 0 {
 			query = query.OrderBy("createdAt", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.CreatedAt.cursor.values) != 0
 			query = param.CreatedAt.BuildCursorQuery(query)
 		}
 	}
 	if param.CreatedBy != nil {
 		for _, chain := range param.CreatedBy.QueryGroup {
 			query = query.Where("createdBy", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.CreatedBy.OrderByDirection == 0 {
+					unordered = "createdBy"
+				}
+			}
 		}
 		if direction := param.CreatedBy.OrderByDirection; direction > 0 {
 			query = query.OrderBy("createdBy", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.CreatedBy.cursor.values) != 0
 			query = param.CreatedBy.BuildCursorQuery(query)
 		}
 	}
 	if param.UpdatedAt != nil {
 		for _, chain := range param.UpdatedAt.QueryGroup {
 			query = query.Where("updatedAt", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.UpdatedAt.OrderByDirection == 0 {
+					unordered = "updatedAt"
+				}
+			}
 		}
 		if direction := param.UpdatedAt.OrderByDirection; direction > 0 {
 			query = query.OrderBy("updatedAt", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.UpdatedAt.cursor.values) != 0
 			query = param.UpdatedAt.BuildCursorQuery(query)
 		}
 	}
 	if param.UpdatedBy != nil {
 		for _, chain := range param.UpdatedBy.QueryGroup {
 			query = query.Where("updatedBy", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.UpdatedBy.OrderByDirection == 0 {
+					unordered = "updatedBy"
+				}
+			}
 		}
 		if direction := param.UpdatedBy.OrderByDirection; direction > 0 {
 			query = query.OrderBy("updatedBy", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.UpdatedBy.cursor.values) != 0
 			query = param.UpdatedBy.BuildCursorQuery(query)
 		}
 	}
 	if param.DeletedAt != nil {
 		for _, chain := range param.DeletedAt.QueryGroup {
 			query = query.Where("deletedAt", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.DeletedAt.OrderByDirection == 0 {
+					unordered = "deletedAt"
+				}
+			}
 		}
 		if direction := param.DeletedAt.OrderByDirection; direction > 0 {
 			query = query.OrderBy("deletedAt", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.DeletedAt.cursor.values) != 0
 			query = param.DeletedAt.BuildCursorQuery(query)
 		}
 	}
 	if param.DeletedBy != nil {
 		for _, chain := range param.DeletedBy.QueryGroup {
 			query = query.Where("deletedBy", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.DeletedBy.OrderByDirection == 0 {
+					unordered = "deletedBy"
+				}
+			}
 		}
 		if direction := param.DeletedBy.OrderByDirection; direction > 0 {
 			query = query.OrderBy("deletedBy", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.DeletedBy.cursor.values) != 0
 			query = param.DeletedBy.BuildCursorQuery(query)
 		}
 	}
 	if param.Version != nil {
 		for _, chain := range param.Version.QueryGroup {
 			query = query.Where("version", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Version.OrderByDirection == 0 {
+					unordered = "version"
+				}
+			}
 		}
 		if direction := param.Version.OrderByDirection; direction > 0 {
 			query = query.OrderBy("version", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.Version.cursor.values) != 0
 			query = param.Version.BuildCursorQuery(query)
 		}
 	}
 	if param.Pointer != nil {
 		for _, chain := range param.Pointer.QueryGroup {
 			query = query.Where("pointer", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Pointer.OrderByDirection == 0 {
+					unordered = "pointer"
+				}
+			}
 		}
 		if direction := param.Pointer.OrderByDirection; direction > 0 {
 			query = query.OrderBy("pointer", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.Pointer.cursor.values) != 0
 			query = param.Pointer.BuildCursorQuery(query)
 		}
 	}
 	if param.List != nil {
 		for _, chain := range param.List.QueryGroup {
 			query = query.Where("list", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.List.OrderByDirection == 0 {
+					unordered = "list"
+				}
+			}
 		}
 		if direction := param.List.OrderByDirection; direction > 0 {
 			query = query.OrderBy("list", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.List.cursor.values) != 0
 			query = param.List.BuildCursorQuery(query)
 		}
 	}
 	if param.PtrList != nil {
 		for _, chain := range param.PtrList.QueryGroup {
 			query = query.Where("ptrList", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.PtrList.OrderByDirection == 0 {
+					unordered = "ptrList"
+				}
+			}
 		}
 		if direction := param.PtrList.OrderByDirection; direction > 0 {
 			query = query.OrderBy("ptrList", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.PtrList.cursor.values) != 0
 			query = param.PtrList.BuildCursorQuery(query)
 		}
 	}
@@ -1460,24 +1609,44 @@ func (repo *aliasedTimeRepository) searchByParam(v interface{}, param *AliasedTi
 			}
 			for key, value := range items {
 				query = query.WherePath(firestore.FieldPath{"map", key}, chain.Operator, value)
+				switch chain.Operator {
+				case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+					unordered = "map." + key
+				}
 			}
 		}
 	}
 	if param.Nested.At != nil {
 		for _, chain := range param.Nested.At.QueryGroup {
 			query = query.Where("nested.at", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Nested.At.OrderByDirection == 0 {
+					unordered = "nested.at"
+				}
+			}
 		}
 		if direction := param.Nested.At.OrderByDirection; direction > 0 {
 			query = query.OrderBy("nested.at", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.Nested.At.cursor.values) != 0
 			query = param.Nested.At.BuildCursorQuery(query)
 		}
 	}
 	if param.Nested.Ptr != nil {
 		for _, chain := range param.Nested.Ptr.QueryGroup {
 			query = query.Where("nested.ptr", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Nested.Ptr.OrderByDirection == 0 {
+					unordered = "nested.ptr"
+				}
+			}
 		}
 		if direction := param.Nested.Ptr.OrderByDirection; direction > 0 {
 			query = query.OrderBy("nested.ptr", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.Nested.Ptr.cursor.values) != 0
 			query = param.Nested.Ptr.BuildCursorQuery(query)
 		}
 	}
@@ -1487,7 +1656,37 @@ func (repo *aliasedTimeRepository) searchByParam(v interface{}, param *AliasedTi
 
 	limit := param.CursorLimit + 1
 
+	if before && lastDirection == 0 {
+		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
+	}
+	if (before || exclusive) && bounded {
+		return nil, nil, xerrors.New("CursorBefore and CursorExclusive cannot be used with the cursors of a QueryChainer")
+	}
+	if (before || exclusive) && unordered != "" {
+		return nil, nil, xerrors.Errorf("CursorBefore and CursorExclusive need an OrderBy on %s, which has a range filter", unordered)
+	}
+	if before || exclusive {
+		// Every page orders by the document ID last, as the snapshot cursor of the next page would: the
+		// order of documents with the same values is not guaranteed without it. Without an order of the
+		// param, which only CursorExclusive allows, it is the order of Firestore without an OrderBy; some
+		// versions of the SDK would order the next page by the field of an in filter first.
+		switch {
+		case lastDirection == 0:
+			query = query.OrderBy(firestore.DocumentID, firestore.Asc)
+		case !idOrdered:
+			query = query.OrderBy(firestore.DocumentID, lastDirection)
+		}
+	}
+
 	if param.CursorKey != "" {
+		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
+		// search would then run without that filter: return the error first. A cursor of a QueryChainer
+		// has cleared it already, and Serialize could refuse such a cursor that this one replaces.
+		if !bounded {
+			if _, err := query.Serialize(); err != nil {
+				return nil, nil, xerrors.Errorf("invalid query: %w", err)
+			}
+		}
 		var (
 			ds  *firestore.DocumentSnapshot
 			err error
@@ -1506,14 +1705,31 @@ func (repo *aliasedTimeRepository) searchByParam(v interface{}, param *AliasedTi
 			}
 			return nil, nil, xerrors.Errorf("error in Get method: %w", err)
 		}
-		query = query.StartAt(ds)
+		switch {
+		case before && exclusive:
+			query = query.EndBefore(ds)
+		case before:
+			query = query.EndAt(ds)
+		case exclusive:
+			query = query.StartAfter(ds)
+		default:
+			query = query.StartAt(ds)
+		}
 	}
 
 	if limit > 1 {
-		query = query.Limit(limit)
+		if before {
+			query = query.LimitToLast(limit)
+		} else {
+			query = query.Limit(limit)
+		}
 	}
 
-	subjects, err := repo.runQuery(v, query)
+	run := repo.runQuery
+	if before && limit > 1 {
+		run = repo.runQueryToLast
+	}
+	subjects, err := run(v, query)
 	if err != nil {
 		return nil, nil, xerrors.Errorf("error in runQuery method: %w", err)
 	}
@@ -1522,9 +1738,24 @@ func (repo *aliasedTimeRepository) searchByParam(v interface{}, param *AliasedTi
 		Length: len(subjects),
 	}
 	if limit > 1 && limit == pagingResult.Length {
-		next := pagingResult.Length - 1
-		pagingResult.NextCursorKey = subjects[next].ID
-		subjects = subjects[:next]
+		// One more subject than the limit was read. NextCursorKey is the key that gives the next page
+		// with the same CursorBefore and CursorExclusive: the extra subject, which the next page
+		// includes, or the last subject returned, which it leaves out.
+		if before {
+			// The extra subject is the first: the page goes back from the cursor.
+			pagingResult.NextCursorKey = subjects[0].ID
+			subjects = subjects[1:]
+			if exclusive {
+				pagingResult.NextCursorKey = subjects[0].ID
+			}
+		} else {
+			next := pagingResult.Length - 1
+			pagingResult.NextCursorKey = subjects[next].ID
+			subjects = subjects[:next]
+			if exclusive {
+				pagingResult.NextCursorKey = subjects[next-1].ID
+			}
+		}
 		pagingResult.Length--
 	}
 
