@@ -156,6 +156,22 @@ func TestAggregationByParam(t *testing.T) {
 		}
 	})
 
+	t.Run("rejected value", func(t *testing.T) {
+		// A QueryChainer does not filter by an int32 and keeps the error.
+		param := inGroup(group)
+		param.Count = model.NewQueryChainer().Equal(int32(1))
+		if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "invalid filter of Count") {
+			t.Errorf("CountByParam() = %d, %v, want the error of the QueryChainer", got, err)
+		}
+
+		// Scores is a map[string]float64.
+		param = inGroup(group)
+		param.Scores = model.NewQueryChainer().Equal(map[string]int{"a": 1})
+		if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "invalid filter of Scores") {
+			t.Errorf("CountByParam() = %d, %v, want the error of the map filter", got, err)
+		}
+	})
+
 	t.Run("WithTx", func(t *testing.T) {
 		err := client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
 			count, err := repo.CountByParamWithTx(cx, tx, inGroup(group))

@@ -7,12 +7,13 @@ import "time"
 
 // Aggregated has number fields to sum and average, one of a named type, and Meta to delete softly.
 type Aggregated struct {
-	ID       string        `firestore:"-"        firestore_key:"auto"`
-	Name     string        `firestore:"name"     unique:""`
-	Group    string        `firestore:"group"`
-	Count    int           `firestore:"count"`
-	Price    float64       `firestore:"price"`
-	Discount *float64      `firestore:"discount"`
-	Elapsed  time.Duration `firestore:"elapsed"`
+	ID       string             `firestore:"-"        firestore_key:"auto"`
+	Name     string             `firestore:"name"     unique:""`
+	Group    string             `firestore:"group"`
+	Count    int                `firestore:"count"`
+	Price    float64            `firestore:"price"`
+	Discount *float64           `firestore:"discount"`
+	Elapsed  time.Duration      `firestore:"elapsed"`
+	Scores   map[string]float64 `firestore:"scores"`
 	Meta
 }
