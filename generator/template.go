@@ -73,6 +73,8 @@ type templateParameter struct {
 
 	// Aggregation generates CountByParam, SumByParam and AvgByParam.
 	Aggregation bool
+	// storedPaths are the paths of the fields that the Firestore SDK stores, nil when they are not known.
+	storedPaths map[string]bool
 }
 
 // CursorDirection is whether SearchParam declares CursorBefore and CursorExclusive. A model with a
@@ -103,6 +105,11 @@ func (p templateParameter) NumericFields() []*FieldInfo {
 	var res []*FieldInfo
 	for _, fi := range p.FieldInfos {
 		if names[fi.FsTag] > 1 || strings.Count(fi.FsTag, ".") != strings.Count(fi.Field, ".") {
+			continue
+		}
+		// go-easyparser also gives the fields under a struct field tagged "-" or under a name that two
+		// struct fields share, which the SDK does not store.
+		if p.storedPaths != nil && !p.storedPaths[fi.FsTag] {
 			continue
 		}
 		name, ok := types.Universe.Lookup(strings.TrimPrefix(fi.FieldType, "*")).(*types.TypeName)

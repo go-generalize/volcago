@@ -12,6 +12,7 @@ import (
 
 	"github.com/fatih/structtag"
 	"github.com/go-generalize/volcago/pkg/fsutil"
+	"github.com/go-generalize/volcago/pkg/sliceutil"
 	"github.com/go-utils/gopackages"
 	"github.com/iancoleman/strcase"
 	"golang.org/x/xerrors"
@@ -71,6 +72,8 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 	g.param.IsSubCollection = g.opt.Subcollection
 	g.param.Aggregation = g.opt.Aggregation
 	if g.opt.Aggregation && g.parsed.goStruct != nil {
+		g.param.storedPaths = map[string]bool{}
+		firestorePaths(g.parsed.goStruct, "", g.param.storedPaths, map[*gotypes.Struct]bool{})
 		if name := taggedEmbedding(g.parsed.goStruct, map[*gotypes.Struct]bool{}); name != "" {
 			return nil, xerrors.Errorf(
 				"-aggregation does not support the embedded field %s with a name or - in its firestore tag: "+
@@ -644,4 +647,57 @@ func taggedEmbedding(s *gotypes.Struct, seen map[*gotypes.Struct]bool) string {
 	}
 
 	return ""
+}
+
+// firestorePaths adds to paths the Firestore paths of the fields of s, and of the structs in it, under
+// prefix, as the Firestore SDK stores them: without the fields tagged "-" and what is under them, with
+// the fields of an embedded struct without a name in its tag among those of s. A name that two fields
+// share is left out with what is under it, as the generator does not follow the rules of the SDK for it.
+// onPath holds the structs around s, so that a struct that holds itself ends the walk.
+func firestorePaths(s *gotypes.Struct, prefix string, paths map[string]bool, onPath map[*gotypes.Struct]bool) {
+	if onPath[s] {
+		return
+	}
+	onPath[s] = true
+	defer delete(onPath, s)
+
+	fields := map[string][]*gotypes.Var{}
+	var collect func(s *gotypes.Struct, seen map[*gotypes.Struct]bool)
+	collect = func(s *gotypes.Struct, seen map[*gotypes.Struct]bool) {
+		if seen[s] {
+			return
+		}
+		seen[s] = true
+		for i := 0; i < s.NumFields(); i++ {
+			f := s.Field(i)
+			name := strings.Split(reflect.StructTag(s.Tag(i)).Get("firestore"), ",")[0]
+			if name == "-" {
+				continue
+			}
+			if inner := goStructOf(f.Type()); f.Embedded() && name == "" && inner != nil {
+				collect(inner, seen)
+				continue
+			}
+			if !f.Exported() {
+				continue
+			}
+			if name == "" {
+				name = f.Name()
+			}
+			fields[name] = append(fields[name], f)
+		}
+	}
+	collect(s, map[*gotypes.Struct]bool{})
+
+	for name, fs := range fields {
+		if len(fs) != 1 {
+			continue
+		}
+		path := strings.Join(sliceutil.RemoveEmpty([]string{prefix, name}), ".")
+		if inner := goStructOf(fs[0].Type()); inner != nil {
+			firestorePaths(inner, path, paths, onPath)
+			continue
+		}
+		paths[path] = true
+	}
 }

@@ -2,6 +2,7 @@ package generator
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -113,5 +114,32 @@ func TestAggregationTaggedEmbedding(t *testing.T) {
 				t.Fatalf("Render without -aggregation failed: %+v", err)
 			}
 		})
+	}
+}
+
+// TestAggregationStoredPaths checks that SumByParam and AvgByParam do not take the fields that the
+// Firestore SDK does not store: under a struct field tagged "-", or under a name that two struct
+// fields share.
+func TestAggregationStoredPaths(t *testing.T) {
+	const src = "package model\n\n" +
+		"type Amount struct {\n\tAmount int `firestore:\"amount\"`\n}\n\n" +
+		"type Fee struct {\n\tFee int `firestore:\"fee\"`\n}\n\n" +
+		"type Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n\tPrice int `firestore:\"price\"`\n" +
+		"\tHidden Amount `firestore:\"-\"`\n\tFirst Amount `firestore:\"stats\"`\n\tSecond Fee `firestore:\"stats\"`\n" +
+		"\tKept Fee `firestore:\"kept\"`\n}\n"
+	gen, err := NewGenerator(writeModule(t, src))
+	if err != nil {
+		t.Fatalf("NewGenerator failed: %+v", err)
+	}
+	opt := NewDefaultGenerateOption()
+	opt.Aggregation = true
+	files, err := gen.Render("Model", opt)
+	if err != nil {
+		t.Fatalf("Render failed: %+v", err)
+	}
+
+	const want = "\t\tcase \"price\", \"kept.fee\":\n"
+	if got := string(contentOf(t, files, "model_gen.go")); !strings.Contains(got, want) {
+		t.Errorf("the number fields of SumByParam are not %q:\n%s", want, got)
 	}
 }
