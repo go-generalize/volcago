@@ -89,10 +89,15 @@ func (p templateParameter) CursorDirection() bool {
 }
 
 // NumericFields are the fields that SumByParam and AvgByParam take: those of a number type, pointers
-// to them included.
+// to them included. A field whose Firestore name, or that of a struct around it, has a dot is left out:
+// the aggregation would read the dot as a separator of the path. FieldType is the underlying type, so a
+// named number type such as time.Duration is taken, as the SDK stores it by its kind.
 func (p templateParameter) NumericFields() []*FieldInfo {
 	var res []*FieldInfo
 	for _, fi := range p.FieldInfos {
+		if strings.Count(fi.FsTag, ".") != strings.Count(fi.Field, ".") {
+			continue
+		}
 		name, ok := types.Universe.Lookup(strings.TrimPrefix(fi.FieldType, "*")).(*types.TypeName)
 		if !ok {
 			continue
