@@ -9,6 +9,7 @@ import (
 	"github.com/go-utils/xim"
 	"github.com/samber/lo"
 	"golang.org/x/xerrors"
+	"google.golang.org/api/iterator"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -1256,14 +1257,53 @@ func (repo *taskRepository) runQuery(v interface{}, query firestore.Query) ([]*T
 		return nil, xerrors.Errorf("invalid type: %v", v)
 	}
 
-	// GetAll, not Next: Next refuses a query with LimitToLast, which GetAll also returns in order.
+	defer iter.Stop()
+
+	subjects := make([]*Task, 0)
+
+	for {
+		doc, err := iter.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return nil, xerrors.Errorf("error in Next method: %w", err)
+		}
+
+		subject := new(Task)
+
+		if err = doc.DataTo(&subject); err != nil {
+			return nil, xerrors.Errorf("error in DataTo method: %w", err)
+		}
+
+		subject.ID = doc.Ref.ID
+		subjects = append(subjects, subject)
+	}
+
+	return subjects, nil
+}
+
+// runQueryToLast runs a query with LimitToLast, which the iterator of runQuery refuses. GetAll reads it
+// and returns the documents in the order of the query. Only searchByParam calls it, with a query of
+// its own, as GetAll reverses the orders of the query in place.
+func (repo *taskRepository) runQueryToLast(v interface{}, query firestore.Query) ([]*Task, error) {
+	var iter *firestore.DocumentIterator
+
+	switch x := v.(type) {
+	case *firestore.Transaction:
+		iter = x.Documents(query)
+	case context.Context:
+		iter = query.Documents(x)
+	default:
+		return nil, xerrors.Errorf("invalid type: %v", v)
+	}
+
 	docs, err := iter.GetAll()
 	if err != nil {
 		return nil, xerrors.Errorf("error in GetAll method: %w", err)
 	}
 
 	subjects := make([]*Task, 0, len(docs))
-
 	for _, doc := range docs {
 		subject := new(Task)
 
@@ -1285,6 +1325,7 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 	}()
 	// ordered is whether the param orders the query, which CursorBefore needs.
 	ordered := false
+	before, exclusive := param.CursorBefore, param.CursorExclusive
 	filters := xim.NewFilters(&xim.Config{
 		IgnoreCase:         true,
 		SaveNoFiltersIndex: true,
@@ -1752,7 +1793,7 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 
 	limit := param.CursorLimit + 1
 
-	if param.CursorBefore && !ordered {
+	if before && !ordered {
 		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
 	}
 
@@ -1776,11 +1817,11 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 			return nil, nil, xerrors.Errorf("error in Get method: %w", err)
 		}
 		switch {
-		case param.CursorBefore && param.CursorExclusive:
+		case before && exclusive:
 			query = query.EndBefore(ds)
-		case param.CursorBefore:
+		case before:
 			query = query.EndAt(ds)
-		case param.CursorExclusive:
+		case exclusive:
 			query = query.StartAfter(ds)
 		default:
 			query = query.StartAt(ds)
@@ -1788,14 +1829,18 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 	}
 
 	if limit > 1 {
-		if param.CursorBefore {
+		if before {
 			query = query.LimitToLast(limit)
 		} else {
 			query = query.Limit(limit)
 		}
 	}
 
-	subjects, err := repo.runQuery(v, query)
+	run := repo.runQuery
+	if before && limit > 1 {
+		run = repo.runQueryToLast
+	}
+	subjects, err := run(v, query)
 	if err != nil {
 		return nil, nil, xerrors.Errorf("error in runQuery method: %w", err)
 	}
@@ -1807,18 +1852,18 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 		// One more subject than the limit was read. NextCursorKey is the key that gives the next page
 		// with the same CursorBefore and CursorExclusive: the extra subject, which the next page
 		// includes, or the last subject returned, which it leaves out.
-		if param.CursorBefore {
+		if before {
 			// The extra subject is the first: the page goes back from the cursor.
 			pagingResult.NextCursorKey = subjects[0].ID
 			subjects = subjects[1:]
-			if param.CursorExclusive {
+			if exclusive {
 				pagingResult.NextCursorKey = subjects[0].ID
 			}
 		} else {
 			next := pagingResult.Length - 1
 			pagingResult.NextCursorKey = subjects[next].ID
 			subjects = subjects[:next]
-			if param.CursorExclusive {
+			if exclusive {
 				pagingResult.NextCursorKey = subjects[next-1].ID
 			}
 		}
