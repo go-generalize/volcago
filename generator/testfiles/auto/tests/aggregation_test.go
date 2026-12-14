@@ -26,8 +26,8 @@ func TestAggregationByParam(t *testing.T) {
 	other := group + "-other"
 	half, oneAndHalf := 0.5, 1.5
 	subjects := []*model.Aggregated{
-		{Name: group + "-a", Group: group, Count: 1, Price: 1.5, Elapsed: time.Second},
-		{Name: group + "-b", Group: group, Count: 2, Price: 2.5, Discount: &half, Elapsed: 2 * time.Second},
+		{Name: group + "-a", Group: group, Count: 1, Price: 1.5, Elapsed: time.Second, Net: 1},
+		{Name: group + "-b", Group: group, Count: 2, Price: 2.5, Discount: &half, Elapsed: 2 * time.Second, Net: 2},
 		{Name: group + "-c", Group: group, Count: 3, Price: 3, Discount: &oneAndHalf},
 		{Name: group + "-d", Group: other, Count: 10, Price: 10},
 	}
@@ -87,10 +87,12 @@ func TestAggregationByParam(t *testing.T) {
 			field string
 			want  float64
 		}{
-			"int":          {inGroup(group), "count", 3},
-			"float":        {inGroup(group), "price", 4},
-			"pointer":      {inGroup(group), "discount", 0.5},
-			"named type":   {inGroup(group), "elapsed", float64(3 * time.Second)},
+			"int":        {inGroup(group), "count", 3},
+			"float":      {inGroup(group), "price", 4},
+			"pointer":    {inGroup(group), "discount", 0.5},
+			"named type": {inGroup(group), "elapsed", float64(3 * time.Second)},
+			// The SDK does not parse a name with a slash as a path.
+			"slash":        {inGroup(group), "net/total", 3},
 			"no documents": {inGroup(group + "-none"), "price", 0},
 		} {
 			got, err := repo.SumByParam(ctx, tc.param, tc.field)
@@ -168,6 +170,32 @@ func TestAggregationByParam(t *testing.T) {
 		param.Price = model.NewQueryChainer().Asc().EndAt(10, 100.0)
 		if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "invalid query") {
 			t.Errorf("CountByParam() = %d, %v, want the error of the rejected cursor", got, err)
+		}
+	})
+
+	t.Run("lost cursor", func(t *testing.T) {
+		// Each cursor would be left out of the query.
+		for name, set := range map[string]func(param *model.AggregatedSearchParam){
+			"no value": func(param *model.AggregatedSearchParam) { param.Count = model.NewQueryChainer().Asc().StartAfter() },
+			"no order": func(param *model.AggregatedSearchParam) { param.Count = model.NewQueryChainer().StartAt(1) },
+			"two cursors": func(param *model.AggregatedSearchParam) {
+				param.Count = model.NewQueryChainer().Asc().StartAt(1).EndAt(2)
+			},
+			"map field": func(param *model.AggregatedSearchParam) { param.Scores = model.NewQueryChainer().Asc().StartAt(1) },
+		} {
+			param := inGroup(group)
+			set(param)
+			if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "invalid cursor of") {
+				t.Errorf("%s: CountByParam() = %d, %v, want the error of the cursor", name, got, err)
+			}
+		}
+	})
+
+	t.Run("no index", func(t *testing.T) {
+		// AggregatedText has no index to filter Text by.
+		param := &model.AggregatedTextSearchParam{Text: model.NewQueryChainer().Filters("restricted")}
+		if got, err := model.NewAggregatedTextRepository(client).CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "no index") {
+			t.Errorf("CountByParam() = %d, %v, want the error of the index filter", got, err)
 		}
 	})
 
