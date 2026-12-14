@@ -170,8 +170,12 @@ if err != nil {
 ### Aggregation
 Add the argument `-aggregation` to generate `CountByParam`, `SumByParam` and `AvgByParam`, and their versions
 in a transaction, which aggregate the documents that a search param finds without reading them.
-The fields of the cursor, such as `CursorKey` and `CursorLimit`, are ignored.
-`SumByParam` and `AvgByParam` take the Firestore name of a number field.
+`CursorKey`, `CursorLimit` and the other cursor fields of the search param are ignored, but the orders and the
+cursors of its query chainers apply as they do to `SearchByParam`.
+`SumByParam` and `AvgByParam` take the Firestore name of a field of a number type, such as `int` or `float64`,
+or a pointer to one; fields of a named type, such as `time.Duration`, are not taken.
+A sum is a `float64`, exact up to 2^53.
+In a transaction, call them before its writes: after the writes they do not fail but do not see them.
 The generated code needs `cloud.google.com/go/firestore` v1.14.0 or later.
 `AvgByParam` returns nil when no document has a number in the field.
 The methods are added to the interface of the repository, so mocks and other implementations need them too.
