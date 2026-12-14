@@ -346,6 +346,7 @@ type AggregatedSearchParam struct {
 	Count     *QueryChainer
 	Price     *QueryChainer
 	Discount  *QueryChainer
+	Elapsed   *QueryChainer
 	CreatedAt *QueryChainer
 	CreatedBy *QueryChainer
 	UpdatedAt *QueryChainer
@@ -376,6 +377,7 @@ type AggregatedUpdateParam struct {
 	Count     interface{}
 	Price     interface{}
 	Discount  interface{}
+	Elapsed   interface{}
 	CreatedAt interface{}
 	CreatedBy interface{}
 	UpdatedAt interface{}
@@ -1489,6 +1491,23 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam)
 			query = param.Discount.BuildCursorQuery(query)
 		}
 	}
+	if param.Elapsed != nil {
+		for _, chain := range param.Elapsed.QueryGroup {
+			query = query.Where("elapsed", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Elapsed.OrderByDirection == 0 {
+					unordered = "elapsed"
+				}
+			}
+		}
+		if direction := param.Elapsed.OrderByDirection; direction > 0 {
+			query = query.OrderBy("elapsed", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.Elapsed.cursor.values) != 0
+			query = param.Elapsed.BuildCursorQuery(query)
+		}
+	}
 	if param.CreatedAt != nil {
 		for _, chain := range param.CreatedAt.QueryGroup {
 			query = query.Where("createdAt", chain.Operator, chain.Value)
@@ -1833,7 +1852,7 @@ func (repo *aggregatedRepository) aggregateByParam(ctx context.Context, tx *fire
 	if kind != "count" {
 		// A field without numbers would give zero, or nil, rather than an error.
 		switch field {
-		case "count", "price", "discount", "version":
+		case "count", "price", "discount", "elapsed", "version":
 		default:
 			return nil, xerrors.Errorf("%q is not a number field of Aggregated", field)
 		}

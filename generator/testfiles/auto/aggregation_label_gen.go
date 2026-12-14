@@ -23,6 +23,10 @@ const (
 	AggregatedIndexLabelDiscountSuffix  = "d2"  // suffix-match of Discount
 	AggregatedIndexLabelDiscountLike    = "d3"  // like-match of Discount
 	AggregatedIndexLabelDiscountEqual   = "d4"  // perfect-match of Discount
+	AggregatedIndexLabelElapsedPrefix   = "e1"  // prefix-match of Elapsed
+	AggregatedIndexLabelElapsedSuffix   = "e2"  // suffix-match of Elapsed
+	AggregatedIndexLabelElapsedLike     = "e3"  // like-match of Elapsed
+	AggregatedIndexLabelElapsedEqual    = "e4"  // perfect-match of Elapsed
 	AggregatedIndexLabelCreatedAtPrefix = "c5"  // prefix-match of CreatedAt
 	AggregatedIndexLabelCreatedAtSuffix = "c6"  // suffix-match of CreatedAt
 	AggregatedIndexLabelCreatedAtLike   = "c7"  // like-match of CreatedAt
