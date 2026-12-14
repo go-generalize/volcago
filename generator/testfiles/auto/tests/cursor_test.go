@@ -169,6 +169,27 @@ func TestSearchByParamCursorDirection(t *testing.T) {
 		})
 	}
 
+	// An empty map key is not a valid field path, so the query keeps an error for the filter, which a
+	// cursor would clear and the search would run without the filter.
+	for _, tt := range []struct {
+		name              string
+		before, exclusive bool
+	}{
+		{name: "RejectedFilterStartAt"},
+		{name: "RejectedFilterStartAfter", exclusive: true},
+		{name: "RejectedFilterEndAt", before: true},
+		{name: "RejectedFilterEndBefore", before: true, exclusive: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			param := newParam(ids[3], tt.before, tt.exclusive, 2)
+			param.Flag = model.NewQueryChainer().Equal(map[string]float64{"": 1})
+			tasks, _, err := taskRepo.SearchByParam(ctx, param)
+			if err == nil || !strings.Contains(err.Error(), "invalid query") {
+				t.Fatalf("err = %v and %d tasks, want the error of the rejected filter", err, len(tasks))
+			}
+		})
+	}
+
 	t.Run("ExclusiveWithoutOrderBy", func(t *testing.T) {
 		// Without an OrderBy the pages follow the document IDs, which the IDs given by Firestore do not
 		// sort in the order of Count.
