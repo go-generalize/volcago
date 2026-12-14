@@ -40,6 +40,11 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 		if err := param.{{ $fi.Field }}.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %w", err)
 		}
+{{- 		if AmbiguousPath $fi $IsMap }}
+		if strict {
+			return query, 0, false, false, "", xerrors.New("invalid filter of {{ $fi.Field }}: the search would read another path than the one of the field")
+		}
+{{- 		end }}
 		if err := param.{{ $fi.Field }}.cursorError({{ not $IsMap }}); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of {{ $fi.Field }}: %w", err)
 		}
