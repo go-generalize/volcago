@@ -93,9 +93,16 @@ func (p templateParameter) CursorDirection() bool {
 // the aggregation would read the dot as a separator of the path. FieldType is the underlying type, so a
 // named number type such as time.Duration is taken, as the SDK stores it by its kind.
 func (p templateParameter) NumericFields() []*FieldInfo {
+	// Fields with the same Firestore name, such as a field of the model and one of an embedded struct,
+	// are left out too: which of them the SDK stores depends on rules that the generator does not follow.
+	names := make(map[string]int, len(p.FieldInfos))
+	for _, fi := range p.FieldInfos {
+		names[fi.FsTag]++
+	}
+
 	var res []*FieldInfo
 	for _, fi := range p.FieldInfos {
-		if strings.Count(fi.FsTag, ".") != strings.Count(fi.Field, ".") {
+		if names[fi.FsTag] > 1 || strings.Count(fi.FsTag, ".") != strings.Count(fi.Field, ".") {
 			continue
 		}
 		name, ok := types.Universe.Lookup(strings.TrimPrefix(fi.FieldType, "*")).(*types.TypeName)

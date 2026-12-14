@@ -22,7 +22,7 @@ func TestNumericFields(t *testing.T) {
 		{"uint", false}, {"uint64", false}, {"*uint64", false}, {"uintptr", false}, {"complex128", false},
 		{"*string", false}, {"time.Time", false}, {"Money", false}, {"[]int", false}, {"map[string]int", false},
 	} {
-		p.FieldInfos = append(p.FieldInfos, &FieldInfo{Field: "F", FsTag: "f", FieldType: tc.typ})
+		p.FieldInfos = append(p.FieldInfos, &FieldInfo{Field: "F" + tc.typ, FsTag: "f" + tc.typ, FieldType: tc.typ})
 		if tc.numeric {
 			want = append(want, tc.typ)
 		}
@@ -45,6 +45,19 @@ func TestNumericFields(t *testing.T) {
 	}}
 	if got := dotted.NumericFields(); len(got) != 1 || got[0].FsTag != nested {
 		t.Errorf("NumericFields() with dots = %v, want only inner.n", got)
+	}
+
+	// Two fields with the same Firestore name are left out, whichever the SDK stores.
+	const total, note, price = "total", "note", "price"
+	shadowed := templateParameter{FieldInfos: []*FieldInfo{
+		{Field: "Total", FsTag: total, FieldType: number},
+		{Field: "OldTotal", FsTag: total, FieldType: number},
+		{Field: "Note", FsTag: note, FieldType: "*bool"},
+		{Field: "Count", FsTag: note, FieldType: number},
+		{Field: "Price", FsTag: price, FieldType: number},
+	}}
+	if got := shadowed.NumericFields(); len(got) != 1 || got[0].FsTag != price {
+		t.Errorf("NumericFields() with the same names = %v, want only price", got)
 	}
 }
 
