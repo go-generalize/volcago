@@ -167,6 +167,30 @@ if err != nil {
 }
 ```
 
+### Aggregation
+Add the argument `-aggregation` to generate `CountByParam`, `SumByParam` and `AvgByParam`, and their versions
+in a transaction, which aggregate the documents that a search param finds without reading them.
+The fields of the cursor, such as `CursorKey` and `CursorLimit`, are ignored.
+`SumByParam` and `AvgByParam` take the Firestore name of a number field.
+The generated code needs `cloud.google.com/go/firestore` v1.14.0 or later.
+`AvgByParam` returns nil when no document has a number in the field.
+The methods are added to the interface of the repository, so mocks and other implementations need them too.
+
+```go
+param := &model.TaskSearchParam{
+	Done: model.NewQueryChainer().Equal(true),
+}
+
+count, err := taskRepo.CountByParam(ctx, param)
+if err != nil {
+	// error handling
+}
+sum, err := taskRepo.SumByParam(ctx, param, "count")
+if err != nil {
+	// error handling
+}
+```
+
 ### Strict update
 Use a function called `StrictUpdate`.  
 By using this, firestore.Increment etc. can also be used.  
