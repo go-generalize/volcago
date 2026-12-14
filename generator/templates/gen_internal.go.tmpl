@@ -221,19 +221,15 @@ func (repo *{{ .RepositoryStructName }}) runQuery(v interface{}, query firestore
 		return nil, xerrors.Errorf("invalid type: %v", v)
 	}
 
-	defer iter.Stop()
+	// GetAll, not Next: Next refuses a query with LimitToLast, which GetAll also returns in order.
+	docs, err := iter.GetAll()
+	if err != nil {
+		return nil, xerrors.Errorf("error in GetAll method: %w", err)
+	}
 
-	subjects := make([]*{{ .StructNameRef }}, 0)
+	subjects := make([]*{{ .StructNameRef }}, 0, len(docs))
 
-	for {
-		doc, err := iter.Next()
-		if err == iterator.Done {
-			break
-		}
-		if err != nil {
-			return nil, xerrors.Errorf("error in Next method: %w", err)
-		}
-
+	for _, doc := range docs {
 		subject := new({{ .StructNameRef }})
 
 		if err = doc.DataTo(&subject); err != nil {

@@ -9,6 +9,8 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 {{- end }}
 		return repo.GetCollection().Query
 	}()
+	// ordered is whether the param orders the query, which CursorBefore needs.
+	ordered := false
 {{- if .EnableIndexes }}
 	filters := xim.NewFilters(&xim.Config{
 		IgnoreCase:         true,
@@ -52,6 +54,7 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 		}
 		if direction := param.{{ $fi.Field }}.OrderByDirection; direction > 0 {
 			query = query.OrderBy(firestore.DocumentID, direction)
+			ordered = true
 			query = param.{{ $fi.Field }}.BuildCursorQuery(query)
 		}
 {{- 		else }}
@@ -60,6 +63,7 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 		}
 		if direction := param.{{ $fi.Field }}.OrderByDirection; direction > 0 {
 			query = query.OrderBy("{{ $fi.FsTag }}", direction)
+			ordered = true
 			query = param.{{ $fi.Field }}.BuildCursorQuery(query)
 		}
 {{- 			if and (eq $EnableIndexes true ) (ne ( len $fi.Indexes ) 0) }}
@@ -115,6 +119,10 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 {{ end }}
 	limit := param.CursorLimit + 1
 
+	if param.CursorBefore && !ordered {
+		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
+	}
+
 	if param.CursorKey != "" {
 		var (
 			ds  *firestore.DocumentSnapshot
@@ -134,11 +142,24 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 			}
 			return nil, nil, xerrors.Errorf("error in Get method: %w", err)
 		}
-		query = query.StartAt(ds)
+		switch {
+		case param.CursorBefore && param.CursorExclusive:
+			query = query.EndBefore(ds)
+		case param.CursorBefore:
+			query = query.EndAt(ds)
+		case param.CursorExclusive:
+			query = query.StartAfter(ds)
+		default:
+			query = query.StartAt(ds)
+		}
 	}
 
 	if limit > 1 {
-		query = query.Limit(limit)
+		if param.CursorBefore {
+			query = query.LimitToLast(limit)
+		} else {
+			query = query.Limit(limit)
+		}
 	}
 
 	subjects, err := repo.runQuery(v, query)
@@ -150,9 +171,24 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 		Length: len(subjects),
 	}
 	if limit > 1 && limit == pagingResult.Length {
-		next := pagingResult.Length-1
-		pagingResult.NextCursorKey = subjects[next].{{ .KeyFieldName }}
-		subjects = subjects[:next]
+		// One more subject than the limit was read. NextCursorKey is the key that gives the next page
+		// with the same CursorBefore and CursorExclusive: the extra subject, which the next page
+		// includes, or the last subject returned, which it leaves out.
+		if param.CursorBefore {
+			// The extra subject is the first: the page goes back from the cursor.
+			pagingResult.NextCursorKey = subjects[0].{{ .KeyFieldName }}
+			subjects = subjects[1:]
+			if param.CursorExclusive {
+				pagingResult.NextCursorKey = subjects[0].{{ .KeyFieldName }}
+			}
+		} else {
+			next := pagingResult.Length-1
+			pagingResult.NextCursorKey = subjects[next].{{ .KeyFieldName }}
+			subjects = subjects[:next]
+			if param.CursorExclusive {
+				pagingResult.NextCursorKey = subjects[next-1].{{ .KeyFieldName }}
+			}
+		}
 		pagingResult.Length--
 	}
 
