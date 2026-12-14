@@ -90,7 +90,7 @@ func (repo *{{ .RepositoryStructName }}) aggregateByParam(ctx context.Context, t
 		}
 	}
 {{ end }}
-	query, _, _, _, _, err := repo.buildSearchQuery(param)
+	query, _, _, _, _, err := repo.buildSearchQuery(param, true)
 	if err != nil {
 		return nil, err
 	}
