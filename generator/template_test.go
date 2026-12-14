@@ -47,3 +47,53 @@ func TestNumericFields(t *testing.T) {
 		t.Errorf("NumericFields() with dots = %v, want only inner.n", got)
 	}
 }
+
+// TestAggregationTaggedEmbedding checks that -aggregation refuses an embedded struct with a name in its
+// firestore tag, at the top or in a nested struct, whose fields volcago would sum by the wrong path.
+func TestAggregationTaggedEmbedding(t *testing.T) {
+	const (
+		head    = "package model\n\ntype Stats struct {\n\tAmount int `firestore:\"amount\"`\n}\n\n"
+		refused = "embedded field Stats"
+	)
+	for _, tc := range []struct {
+		name, src, want string
+	}{
+		{
+			name: "top",
+			src:  head + "type Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n\tStats `firestore:\"stats\"`\n}\n",
+			want: refused,
+		},
+		{
+			name: "nested",
+			src: head + "type Inner struct {\n\tStats `firestore:\"stats\"`\n}\n\n" +
+				"type Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n\tInner Inner `firestore:\"inner\"`\n}\n",
+			want: refused,
+		},
+		{
+			name: "promoted",
+			src:  head + "type Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n\tStats\n}\n",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gen, err := NewGenerator(writeModule(t, tc.src))
+			if err != nil {
+				t.Fatalf("NewGenerator failed: %+v", err)
+			}
+			opt := NewDefaultGenerateOption()
+			opt.Aggregation = true
+			_, err = gen.Render("Model", opt)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("Render failed: %+v", err)
+				}
+				return
+			}
+			checkError(t, err, tc.want)
+
+			// Without -aggregation the model is generated as before.
+			if _, err := gen.Render("Model", NewDefaultGenerateOption()); err != nil {
+				t.Fatalf("Render without -aggregation failed: %+v", err)
+			}
+		})
+	}
+}
