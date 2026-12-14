@@ -1277,8 +1277,10 @@ func (repo *restoredLabelsSpillRepository) searchByParam(v interface{}, param *R
 	query := func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
-	// ordered is whether the param orders the query, which CursorBefore needs.
-	ordered := false
+	// lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
+	// needs. idOrdered is whether one of them is by the document ID.
+	var lastDirection firestore.Direction
+	idOrdered := false
 	// unordered is a field with a range filter that the param does not order by. Firestore orders the
 	// query by it after the explicit orders, but after the document ID once a cursor gives that order,
 	// so that the pages of CursorBefore and CursorExclusive could skip or repeat documents.
@@ -1308,20 +1310,23 @@ func (repo *restoredLabelsSpillRepository) searchByParam(v interface{}, param *R
 		}
 		if direction := param.ID.OrderByDirection; direction > 0 {
 			query = query.OrderBy(firestore.DocumentID, direction)
-			ordered = true
+			lastDirection, idOrdered = direction, true
 			query = param.ID.BuildCursorQuery(query)
 		}
 	}
 	if param.Aardvark != nil {
 		for _, chain := range param.Aardvark.QueryGroup {
 			query = query.Where("aardvark", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.Aardvark.OrderByDirection == 0 {
-				unordered = "aardvark"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Aardvark.OrderByDirection == 0 {
+					unordered = "aardvark"
+				}
 			}
 		}
 		if direction := param.Aardvark.OrderByDirection; direction > 0 {
 			query = query.OrderBy("aardvark", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.Aardvark.BuildCursorQuery(query)
 		}
 		value, ok := param.Aardvark.Filter.Value.(string)
@@ -1342,13 +1347,16 @@ func (repo *restoredLabelsSpillRepository) searchByParam(v interface{}, param *R
 	if param.Abacus != nil {
 		for _, chain := range param.Abacus.QueryGroup {
 			query = query.Where("abacus", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.Abacus.OrderByDirection == 0 {
-				unordered = "abacus"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Abacus.OrderByDirection == 0 {
+					unordered = "abacus"
+				}
 			}
 		}
 		if direction := param.Abacus.OrderByDirection; direction > 0 {
 			query = query.OrderBy("abacus", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.Abacus.BuildCursorQuery(query)
 		}
 		value, ok := param.Abacus.Filter.Value.(string)
@@ -1369,13 +1377,16 @@ func (repo *restoredLabelsSpillRepository) searchByParam(v interface{}, param *R
 	if param.A1 != nil {
 		for _, chain := range param.A1.QueryGroup {
 			query = query.Where("A1", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.A1.OrderByDirection == 0 {
-				unordered = "A1"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.A1.OrderByDirection == 0 {
+					unordered = "A1"
+				}
 			}
 		}
 		if direction := param.A1.OrderByDirection; direction > 0 {
 			query = query.OrderBy("A1", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.A1.BuildCursorQuery(query)
 		}
 		value, ok := param.A1.Filter.Value.(string)
@@ -1396,13 +1407,16 @@ func (repo *restoredLabelsSpillRepository) searchByParam(v interface{}, param *R
 	if param.Acorn != nil {
 		for _, chain := range param.Acorn.QueryGroup {
 			query = query.Where("acorn", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.Acorn.OrderByDirection == 0 {
-				unordered = "acorn"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Acorn.OrderByDirection == 0 {
+					unordered = "acorn"
+				}
 			}
 		}
 		if direction := param.Acorn.OrderByDirection; direction > 0 {
 			query = query.OrderBy("acorn", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.Acorn.BuildCursorQuery(query)
 		}
 		value, ok := param.Acorn.Filter.Value.(string)
@@ -1431,16 +1445,23 @@ func (repo *restoredLabelsSpillRepository) searchByParam(v interface{}, param *R
 
 	limit := param.CursorLimit + 1
 
-	if before && !ordered {
+	if before && lastDirection == 0 {
 		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
 	}
 	if (before || exclusive) && unordered != "" {
 		return nil, nil, xerrors.Errorf("CursorBefore and CursorExclusive need an OrderBy on %s, which has a range filter", unordered)
 	}
-	if exclusive && !ordered {
-		// Order by the document ID, as Firestore does without an order, on every page: some versions of the
-		// SDK order a query with a cursor by the field of an in or array-contains filter first.
-		query = query.OrderBy(firestore.DocumentID, firestore.Asc)
+	if before || exclusive {
+		// Every page orders by the document ID last, as the snapshot cursor of the next page would: the
+		// order of documents with the same values is not guaranteed without it. Without an order of the
+		// param, which only CursorExclusive allows, it is the order of Firestore without an OrderBy; some
+		// versions of the SDK would order the next page by the field of an in filter first.
+		switch {
+		case lastDirection == 0:
+			query = query.OrderBy(firestore.DocumentID, firestore.Asc)
+		case !idOrdered:
+			query = query.OrderBy(firestore.DocumentID, lastDirection)
+		}
 	}
 
 	if param.CursorKey != "" {

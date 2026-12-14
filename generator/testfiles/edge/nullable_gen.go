@@ -1318,8 +1318,10 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 	query := func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
-	// ordered is whether the param orders the query, which CursorBefore needs.
-	ordered := false
+	// lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
+	// needs. idOrdered is whether one of them is by the document ID.
+	var lastDirection firestore.Direction
+	idOrdered := false
 	// unordered is a field with a range filter that the param does not order by. Firestore orders the
 	// query by it after the explicit orders, but after the document ID once a cursor gives that order,
 	// so that the pages of CursorBefore and CursorExclusive could skip or repeat documents.
@@ -1349,20 +1351,23 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 		}
 		if direction := param.ID.OrderByDirection; direction > 0 {
 			query = query.OrderBy(firestore.DocumentID, direction)
-			ordered = true
+			lastDirection, idOrdered = direction, true
 			query = param.ID.BuildCursorQuery(query)
 		}
 	}
 	if param.First.Name != nil {
 		for _, chain := range param.First.Name.QueryGroup {
 			query = query.Where("first.name", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.First.Name.OrderByDirection == 0 {
-				unordered = "first.name"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.First.Name.OrderByDirection == 0 {
+					unordered = "first.name"
+				}
 			}
 		}
 		if direction := param.First.Name.OrderByDirection; direction > 0 {
 			query = query.OrderBy("first.name", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.First.Name.BuildCursorQuery(query)
 		}
 		value, ok := param.First.Name.Filter.Value.(string)
@@ -1384,13 +1389,16 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 	if param.Second.Name != nil {
 		for _, chain := range param.Second.Name.QueryGroup {
 			query = query.Where("second.name", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.Second.Name.OrderByDirection == 0 {
-				unordered = "second.name"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Second.Name.OrderByDirection == 0 {
+					unordered = "second.name"
+				}
 			}
 		}
 		if direction := param.Second.Name.OrderByDirection; direction > 0 {
 			query = query.OrderBy("second.name", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.Second.Name.BuildCursorQuery(query)
 		}
 		value, ok := param.Second.Name.Filter.Value.(string)
@@ -1412,13 +1420,16 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 	if param.Third.Left.Name != nil {
 		for _, chain := range param.Third.Left.Name.QueryGroup {
 			query = query.Where("third.left.name", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.Third.Left.Name.OrderByDirection == 0 {
-				unordered = "third.left.name"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Third.Left.Name.OrderByDirection == 0 {
+					unordered = "third.left.name"
+				}
 			}
 		}
 		if direction := param.Third.Left.Name.OrderByDirection; direction > 0 {
 			query = query.OrderBy("third.left.name", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.Third.Left.Name.BuildCursorQuery(query)
 		}
 		value, ok := param.Third.Left.Name.Filter.Value.(string)
@@ -1440,13 +1451,16 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 	if param.Third.Right.Name != nil {
 		for _, chain := range param.Third.Right.Name.QueryGroup {
 			query = query.Where("third.right.name", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.Third.Right.Name.OrderByDirection == 0 {
-				unordered = "third.right.name"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Third.Right.Name.OrderByDirection == 0 {
+					unordered = "third.right.name"
+				}
 			}
 		}
 		if direction := param.Third.Right.Name.OrderByDirection; direction > 0 {
 			query = query.OrderBy("third.right.name", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.Third.Right.Name.BuildCursorQuery(query)
 		}
 		value, ok := param.Third.Right.Name.Filter.Value.(string)
@@ -1468,13 +1482,16 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 	if param.Third.Note != nil {
 		for _, chain := range param.Third.Note.QueryGroup {
 			query = query.Where("third.note", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.Third.Note.OrderByDirection == 0 {
-				unordered = "third.note"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Third.Note.OrderByDirection == 0 {
+					unordered = "third.note"
+				}
 			}
 		}
 		if direction := param.Third.Note.OrderByDirection; direction > 0 {
 			query = query.OrderBy("third.note", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.Third.Note.BuildCursorQuery(query)
 		}
 		value, ok := param.Third.Note.Filter.Value.(string)
@@ -1496,13 +1513,16 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 	if param.Plain != nil {
 		for _, chain := range param.Plain.QueryGroup {
 			query = query.Where("plain", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.Plain.OrderByDirection == 0 {
-				unordered = "plain"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Plain.OrderByDirection == 0 {
+					unordered = "plain"
+				}
 			}
 		}
 		if direction := param.Plain.OrderByDirection; direction > 0 {
 			query = query.OrderBy("plain", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.Plain.BuildCursorQuery(query)
 		}
 		value, ok := param.Plain.Filter.Value.(string)
@@ -1524,13 +1544,16 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 	if param.Value.Name != nil {
 		for _, chain := range param.Value.Name.QueryGroup {
 			query = query.Where("value.name", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.Value.Name.OrderByDirection == 0 {
-				unordered = "value.name"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Value.Name.OrderByDirection == 0 {
+					unordered = "value.name"
+				}
 			}
 		}
 		if direction := param.Value.Name.OrderByDirection; direction > 0 {
 			query = query.OrderBy("value.name", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.Value.Name.BuildCursorQuery(query)
 		}
 		value, ok := param.Value.Name.Filter.Value.(string)
@@ -1552,13 +1575,16 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 	if param.Last != nil {
 		for _, chain := range param.Last.QueryGroup {
 			query = query.Where("last", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.Last.OrderByDirection == 0 {
-				unordered = "last"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Last.OrderByDirection == 0 {
+					unordered = "last"
+				}
 			}
 		}
 		if direction := param.Last.OrderByDirection; direction > 0 {
 			query = query.OrderBy("last", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.Last.BuildCursorQuery(query)
 		}
 		value, ok := param.Last.Filter.Value.(string)
@@ -1588,16 +1614,23 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 
 	limit := param.CursorLimit + 1
 
-	if before && !ordered {
+	if before && lastDirection == 0 {
 		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
 	}
 	if (before || exclusive) && unordered != "" {
 		return nil, nil, xerrors.Errorf("CursorBefore and CursorExclusive need an OrderBy on %s, which has a range filter", unordered)
 	}
-	if exclusive && !ordered {
-		// Order by the document ID, as Firestore does without an order, on every page: some versions of the
-		// SDK order a query with a cursor by the field of an in or array-contains filter first.
-		query = query.OrderBy(firestore.DocumentID, firestore.Asc)
+	if before || exclusive {
+		// Every page orders by the document ID last, as the snapshot cursor of the next page would: the
+		// order of documents with the same values is not guaranteed without it. Without an order of the
+		// param, which only CursorExclusive allows, it is the order of Firestore without an OrderBy; some
+		// versions of the SDK would order the next page by the field of an in filter first.
+		switch {
+		case lastDirection == 0:
+			query = query.OrderBy(firestore.DocumentID, firestore.Asc)
+		case !idOrdered:
+			query = query.OrderBy(firestore.DocumentID, lastDirection)
+		}
 	}
 
 	if param.CursorKey != "" {

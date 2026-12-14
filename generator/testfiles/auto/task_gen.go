@@ -1333,8 +1333,10 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 	query := func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
-	// ordered is whether the param orders the query, which CursorBefore needs.
-	ordered := false
+	// lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
+	// needs. idOrdered is whether one of them is by the document ID.
+	var lastDirection firestore.Direction
+	idOrdered := false
 	// unordered is a field with a range filter that the param does not order by. Firestore orders the
 	// query by it after the explicit orders, but after the document ID once a cursor gives that order,
 	// so that the pages of CursorBefore and CursorExclusive could skip or repeat documents.
@@ -1364,20 +1366,23 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 		}
 		if direction := param.ID.OrderByDirection; direction > 0 {
 			query = query.OrderBy(firestore.DocumentID, direction)
-			ordered = true
+			lastDirection, idOrdered = direction, true
 			query = param.ID.BuildCursorQuery(query)
 		}
 	}
 	if param.Desc != nil {
 		for _, chain := range param.Desc.QueryGroup {
 			query = query.Where("description", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.Desc.OrderByDirection == 0 {
-				unordered = "description"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Desc.OrderByDirection == 0 {
+					unordered = "description"
+				}
 			}
 		}
 		if direction := param.Desc.OrderByDirection; direction > 0 {
 			query = query.OrderBy("description", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.Desc.BuildCursorQuery(query)
 		}
 		value, ok := param.Desc.Filter.Value.(string)
@@ -1412,13 +1417,16 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 	if param.Created != nil {
 		for _, chain := range param.Created.QueryGroup {
 			query = query.Where("created", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.Created.OrderByDirection == 0 {
-				unordered = "created"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Created.OrderByDirection == 0 {
+					unordered = "created"
+				}
 			}
 		}
 		if direction := param.Created.OrderByDirection; direction > 0 {
 			query = query.OrderBy("created", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.Created.BuildCursorQuery(query)
 		}
 		value, ok := param.Created.Filter.Value.(string)
@@ -1439,13 +1447,16 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 	if param.Done != nil {
 		for _, chain := range param.Done.QueryGroup {
 			query = query.Where("done", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.Done.OrderByDirection == 0 {
-				unordered = "done"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Done.OrderByDirection == 0 {
+					unordered = "done"
+				}
 			}
 		}
 		if direction := param.Done.OrderByDirection; direction > 0 {
 			query = query.OrderBy("done", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.Done.BuildCursorQuery(query)
 		}
 		value, ok := param.Done.Filter.Value.(string)
@@ -1466,13 +1477,16 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 	if param.Done2 != nil {
 		for _, chain := range param.Done2.QueryGroup {
 			query = query.Where("done2", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.Done2.OrderByDirection == 0 {
-				unordered = "done2"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Done2.OrderByDirection == 0 {
+					unordered = "done2"
+				}
 			}
 		}
 		if direction := param.Done2.OrderByDirection; direction > 0 {
 			query = query.OrderBy("done2", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.Done2.BuildCursorQuery(query)
 		}
 		value, ok := param.Done2.Filter.Value.(string)
@@ -1493,13 +1507,16 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 	if param.Count != nil {
 		for _, chain := range param.Count.QueryGroup {
 			query = query.Where("count", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.Count.OrderByDirection == 0 {
-				unordered = "count"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Count.OrderByDirection == 0 {
+					unordered = "count"
+				}
 			}
 		}
 		if direction := param.Count.OrderByDirection; direction > 0 {
 			query = query.OrderBy("count", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.Count.BuildCursorQuery(query)
 		}
 		value, ok := param.Count.Filter.Value.(string)
@@ -1520,13 +1537,16 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 	if param.Count64 != nil {
 		for _, chain := range param.Count64.QueryGroup {
 			query = query.Where("count64", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.Count64.OrderByDirection == 0 {
-				unordered = "count64"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Count64.OrderByDirection == 0 {
+					unordered = "count64"
+				}
 			}
 		}
 		if direction := param.Count64.OrderByDirection; direction > 0 {
 			query = query.OrderBy("count64", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.Count64.BuildCursorQuery(query)
 		}
 		value, ok := param.Count64.Filter.Value.(string)
@@ -1547,13 +1567,16 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 	if param.NameList != nil {
 		for _, chain := range param.NameList.QueryGroup {
 			query = query.Where("nameList", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.NameList.OrderByDirection == 0 {
-				unordered = "nameList"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.NameList.OrderByDirection == 0 {
+					unordered = "nameList"
+				}
 			}
 		}
 		if direction := param.NameList.OrderByDirection; direction > 0 {
 			query = query.OrderBy("nameList", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.NameList.BuildCursorQuery(query)
 		}
 		value, ok := param.NameList.Filter.Value.(string)
@@ -1575,13 +1598,16 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 	if param.Proportion != nil {
 		for _, chain := range param.Proportion.QueryGroup {
 			query = query.Where("proportion", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.Proportion.OrderByDirection == 0 {
-				unordered = "proportion"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Proportion.OrderByDirection == 0 {
+					unordered = "proportion"
+				}
 			}
 		}
 		if direction := param.Proportion.OrderByDirection; direction > 0 {
 			query = query.OrderBy("proportion", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.Proportion.BuildCursorQuery(query)
 		}
 		value, ok := param.Proportion.Filter.Value.(string)
@@ -1608,7 +1634,8 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 			}
 			for key, value := range items {
 				query = query.WherePath(firestore.FieldPath{"flag", key}, chain.Operator, value)
-				if isRangeOp(chain.Operator) {
+				switch chain.Operator {
+				case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
 					unordered = "flag." + key
 				}
 			}
@@ -1617,13 +1644,16 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 	if param.SliceSubTask != nil {
 		for _, chain := range param.SliceSubTask.QueryGroup {
 			query = query.Where("slice_sub_task", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.SliceSubTask.OrderByDirection == 0 {
-				unordered = "slice_sub_task"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.SliceSubTask.OrderByDirection == 0 {
+					unordered = "slice_sub_task"
+				}
 			}
 		}
 		if direction := param.SliceSubTask.OrderByDirection; direction > 0 {
 			query = query.OrderBy("slice_sub_task", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.SliceSubTask.BuildCursorQuery(query)
 		}
 		value, ok := param.SliceSubTask.Filter.Value.(string)
@@ -1644,13 +1674,16 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 	if param.NestedSubTask.Name != nil {
 		for _, chain := range param.NestedSubTask.Name.QueryGroup {
 			query = query.Where("nested_sub_task.name", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.NestedSubTask.Name.OrderByDirection == 0 {
-				unordered = "nested_sub_task.name"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.NestedSubTask.Name.OrderByDirection == 0 {
+					unordered = "nested_sub_task.name"
+				}
 			}
 		}
 		if direction := param.NestedSubTask.Name.OrderByDirection; direction > 0 {
 			query = query.OrderBy("nested_sub_task.name", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.NestedSubTask.Name.BuildCursorQuery(query)
 		}
 		value, ok := param.NestedSubTask.Name.Filter.Value.(string)
@@ -1672,13 +1705,16 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 	if param.NestedSubTask.NestedSubSubTask.Name != nil {
 		for _, chain := range param.NestedSubTask.NestedSubSubTask.Name.QueryGroup {
 			query = query.Where("nested_sub_task.nested_sub_task.name", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.NestedSubTask.NestedSubSubTask.Name.OrderByDirection == 0 {
-				unordered = "nested_sub_task.nested_sub_task.name"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.NestedSubTask.NestedSubSubTask.Name.OrderByDirection == 0 {
+					unordered = "nested_sub_task.nested_sub_task.name"
+				}
 			}
 		}
 		if direction := param.NestedSubTask.NestedSubSubTask.Name.OrderByDirection; direction > 0 {
 			query = query.OrderBy("nested_sub_task.nested_sub_task.name", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.NestedSubTask.NestedSubSubTask.Name.BuildCursorQuery(query)
 		}
 		value, ok := param.NestedSubTask.NestedSubSubTask.Name.Filter.Value.(string)
@@ -1700,13 +1736,16 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 	if param.NestedSubTask.NestedRefSubSubTask.Name != nil {
 		for _, chain := range param.NestedSubTask.NestedRefSubSubTask.Name.QueryGroup {
 			query = query.Where("nested_sub_task.nested_ref_sub_task.name", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.NestedSubTask.NestedRefSubSubTask.Name.OrderByDirection == 0 {
-				unordered = "nested_sub_task.nested_ref_sub_task.name"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.NestedSubTask.NestedRefSubSubTask.Name.OrderByDirection == 0 {
+					unordered = "nested_sub_task.nested_ref_sub_task.name"
+				}
 			}
 		}
 		if direction := param.NestedSubTask.NestedRefSubSubTask.Name.OrderByDirection; direction > 0 {
 			query = query.OrderBy("nested_sub_task.nested_ref_sub_task.name", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.NestedSubTask.NestedRefSubSubTask.Name.BuildCursorQuery(query)
 		}
 		value, ok := param.NestedSubTask.NestedRefSubSubTask.Name.Filter.Value.(string)
@@ -1728,13 +1767,16 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 	if param.NestedRefSubTask.Name != nil {
 		for _, chain := range param.NestedRefSubTask.Name.QueryGroup {
 			query = query.Where("nested_ref_sub_task.name", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.NestedRefSubTask.Name.OrderByDirection == 0 {
-				unordered = "nested_ref_sub_task.name"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.NestedRefSubTask.Name.OrderByDirection == 0 {
+					unordered = "nested_ref_sub_task.name"
+				}
 			}
 		}
 		if direction := param.NestedRefSubTask.Name.OrderByDirection; direction > 0 {
 			query = query.OrderBy("nested_ref_sub_task.name", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.NestedRefSubTask.Name.BuildCursorQuery(query)
 		}
 		value, ok := param.NestedRefSubTask.Name.Filter.Value.(string)
@@ -1756,13 +1798,16 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 	if param.NestedRefSubTask.NestedSubSubTask.Name != nil {
 		for _, chain := range param.NestedRefSubTask.NestedSubSubTask.Name.QueryGroup {
 			query = query.Where("nested_ref_sub_task.nested_sub_task.name", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.NestedRefSubTask.NestedSubSubTask.Name.OrderByDirection == 0 {
-				unordered = "nested_ref_sub_task.nested_sub_task.name"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.NestedRefSubTask.NestedSubSubTask.Name.OrderByDirection == 0 {
+					unordered = "nested_ref_sub_task.nested_sub_task.name"
+				}
 			}
 		}
 		if direction := param.NestedRefSubTask.NestedSubSubTask.Name.OrderByDirection; direction > 0 {
 			query = query.OrderBy("nested_ref_sub_task.nested_sub_task.name", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.NestedRefSubTask.NestedSubSubTask.Name.BuildCursorQuery(query)
 		}
 		value, ok := param.NestedRefSubTask.NestedSubSubTask.Name.Filter.Value.(string)
@@ -1784,13 +1829,16 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 	if param.NestedRefSubTask.NestedRefSubSubTask.Name != nil {
 		for _, chain := range param.NestedRefSubTask.NestedRefSubSubTask.Name.QueryGroup {
 			query = query.Where("nested_ref_sub_task.nested_ref_sub_task.name", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.NestedRefSubTask.NestedRefSubSubTask.Name.OrderByDirection == 0 {
-				unordered = "nested_ref_sub_task.nested_ref_sub_task.name"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.NestedRefSubTask.NestedRefSubSubTask.Name.OrderByDirection == 0 {
+					unordered = "nested_ref_sub_task.nested_ref_sub_task.name"
+				}
 			}
 		}
 		if direction := param.NestedRefSubTask.NestedRefSubSubTask.Name.OrderByDirection; direction > 0 {
 			query = query.OrderBy("nested_ref_sub_task.nested_ref_sub_task.name", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.NestedRefSubTask.NestedRefSubSubTask.Name.BuildCursorQuery(query)
 		}
 		value, ok := param.NestedRefSubTask.NestedRefSubSubTask.Name.Filter.Value.(string)
@@ -1812,13 +1860,16 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 	if param.Memo != nil {
 		for _, chain := range param.Memo.QueryGroup {
 			query = query.Where("memo", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.Memo.OrderByDirection == 0 {
-				unordered = "memo"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Memo.OrderByDirection == 0 {
+					unordered = "memo"
+				}
 			}
 		}
 		if direction := param.Memo.OrderByDirection; direction > 0 {
 			query = query.OrderBy("memo", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.Memo.BuildCursorQuery(query)
 		}
 		value, ok := param.Memo.Filter.Value.(string)
@@ -1847,16 +1898,23 @@ func (repo *taskRepository) searchByParam(v interface{}, param *TaskSearchParam)
 
 	limit := param.CursorLimit + 1
 
-	if before && !ordered {
+	if before && lastDirection == 0 {
 		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
 	}
 	if (before || exclusive) && unordered != "" {
 		return nil, nil, xerrors.Errorf("CursorBefore and CursorExclusive need an OrderBy on %s, which has a range filter", unordered)
 	}
-	if exclusive && !ordered {
-		// Order by the document ID, as Firestore does without an order, on every page: some versions of the
-		// SDK order a query with a cursor by the field of an in or array-contains filter first.
-		query = query.OrderBy(firestore.DocumentID, firestore.Asc)
+	if before || exclusive {
+		// Every page orders by the document ID last, as the snapshot cursor of the next page would: the
+		// order of documents with the same values is not guaranteed without it. Without an order of the
+		// param, which only CursorExclusive allows, it is the order of Firestore without an OrderBy; some
+		// versions of the SDK would order the next page by the field of an in filter first.
+		switch {
+		case lastDirection == 0:
+			query = query.OrderBy(firestore.DocumentID, firestore.Asc)
+		case !idOrdered:
+			query = query.OrderBy(firestore.DocumentID, lastDirection)
+		}
 	}
 
 	if param.CursorKey != "" {

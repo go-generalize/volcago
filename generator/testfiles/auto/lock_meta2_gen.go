@@ -1352,8 +1352,10 @@ func (repo *lockMeta2Repository) searchByParam(v interface{}, param *LockMeta2Se
 	query := func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
-	// ordered is whether the param orders the query, which CursorBefore needs.
-	ordered := false
+	// lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
+	// needs. idOrdered is whether one of them is by the document ID.
+	var lastDirection firestore.Direction
+	idOrdered := false
 	// unordered is a field with a range filter that the param does not order by. Firestore orders the
 	// query by it after the explicit orders, but after the document ID once a cursor gives that order,
 	// so that the pages of CursorBefore and CursorExclusive could skip or repeat documents.
@@ -1378,20 +1380,23 @@ func (repo *lockMeta2Repository) searchByParam(v interface{}, param *LockMeta2Se
 		}
 		if direction := param.ID.OrderByDirection; direction > 0 {
 			query = query.OrderBy(firestore.DocumentID, direction)
-			ordered = true
+			lastDirection, idOrdered = direction, true
 			query = param.ID.BuildCursorQuery(query)
 		}
 	}
 	if param.Text != nil {
 		for _, chain := range param.Text.QueryGroup {
 			query = query.Where("text", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.Text.OrderByDirection == 0 {
-				unordered = "text"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Text.OrderByDirection == 0 {
+					unordered = "text"
+				}
 			}
 		}
 		if direction := param.Text.OrderByDirection; direction > 0 {
 			query = query.OrderBy("text", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.Text.BuildCursorQuery(query)
 		}
 	}
@@ -1403,7 +1408,8 @@ func (repo *lockMeta2Repository) searchByParam(v interface{}, param *LockMeta2Se
 			}
 			for key, value := range items {
 				query = query.WherePath(firestore.FieldPath{"flag", key}, chain.Operator, value)
-				if isRangeOp(chain.Operator) {
+				switch chain.Operator {
+				case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
 					unordered = "flag." + key
 				}
 			}
@@ -1412,91 +1418,112 @@ func (repo *lockMeta2Repository) searchByParam(v interface{}, param *LockMeta2Se
 	if param.CreatedAt != nil {
 		for _, chain := range param.CreatedAt.QueryGroup {
 			query = query.Where("CreatedAt", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.CreatedAt.OrderByDirection == 0 {
-				unordered = "CreatedAt"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.CreatedAt.OrderByDirection == 0 {
+					unordered = "CreatedAt"
+				}
 			}
 		}
 		if direction := param.CreatedAt.OrderByDirection; direction > 0 {
 			query = query.OrderBy("CreatedAt", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.CreatedAt.BuildCursorQuery(query)
 		}
 	}
 	if param.CreatedBy != nil {
 		for _, chain := range param.CreatedBy.QueryGroup {
 			query = query.Where("CreatedBy", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.CreatedBy.OrderByDirection == 0 {
-				unordered = "CreatedBy"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.CreatedBy.OrderByDirection == 0 {
+					unordered = "CreatedBy"
+				}
 			}
 		}
 		if direction := param.CreatedBy.OrderByDirection; direction > 0 {
 			query = query.OrderBy("CreatedBy", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.CreatedBy.BuildCursorQuery(query)
 		}
 	}
 	if param.UpdatedAt != nil {
 		for _, chain := range param.UpdatedAt.QueryGroup {
 			query = query.Where("UpdatedAt", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.UpdatedAt.OrderByDirection == 0 {
-				unordered = "UpdatedAt"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.UpdatedAt.OrderByDirection == 0 {
+					unordered = "UpdatedAt"
+				}
 			}
 		}
 		if direction := param.UpdatedAt.OrderByDirection; direction > 0 {
 			query = query.OrderBy("UpdatedAt", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.UpdatedAt.BuildCursorQuery(query)
 		}
 	}
 	if param.UpdatedBy != nil {
 		for _, chain := range param.UpdatedBy.QueryGroup {
 			query = query.Where("UpdatedBy", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.UpdatedBy.OrderByDirection == 0 {
-				unordered = "UpdatedBy"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.UpdatedBy.OrderByDirection == 0 {
+					unordered = "UpdatedBy"
+				}
 			}
 		}
 		if direction := param.UpdatedBy.OrderByDirection; direction > 0 {
 			query = query.OrderBy("UpdatedBy", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.UpdatedBy.BuildCursorQuery(query)
 		}
 	}
 	if param.DeletedAt != nil {
 		for _, chain := range param.DeletedAt.QueryGroup {
 			query = query.Where("DeletedAt", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.DeletedAt.OrderByDirection == 0 {
-				unordered = "DeletedAt"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.DeletedAt.OrderByDirection == 0 {
+					unordered = "DeletedAt"
+				}
 			}
 		}
 		if direction := param.DeletedAt.OrderByDirection; direction > 0 {
 			query = query.OrderBy("DeletedAt", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.DeletedAt.BuildCursorQuery(query)
 		}
 	}
 	if param.DeletedBy != nil {
 		for _, chain := range param.DeletedBy.QueryGroup {
 			query = query.Where("DeletedBy", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.DeletedBy.OrderByDirection == 0 {
-				unordered = "DeletedBy"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.DeletedBy.OrderByDirection == 0 {
+					unordered = "DeletedBy"
+				}
 			}
 		}
 		if direction := param.DeletedBy.OrderByDirection; direction > 0 {
 			query = query.OrderBy("DeletedBy", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.DeletedBy.BuildCursorQuery(query)
 		}
 	}
 	if param.Version != nil {
 		for _, chain := range param.Version.QueryGroup {
 			query = query.Where("Version", chain.Operator, chain.Value)
-			if isRangeOp(chain.Operator) && param.Version.OrderByDirection == 0 {
-				unordered = "Version"
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Version.OrderByDirection == 0 {
+					unordered = "Version"
+				}
 			}
 		}
 		if direction := param.Version.OrderByDirection; direction > 0 {
 			query = query.OrderBy("Version", direction)
-			ordered = true
+			lastDirection = direction
 			query = param.Version.BuildCursorQuery(query)
 		}
 	}
@@ -1506,16 +1533,23 @@ func (repo *lockMeta2Repository) searchByParam(v interface{}, param *LockMeta2Se
 
 	limit := param.CursorLimit + 1
 
-	if before && !ordered {
+	if before && lastDirection == 0 {
 		return nil, nil, xerrors.New("CursorBefore needs an OrderBy in the search param")
 	}
 	if (before || exclusive) && unordered != "" {
 		return nil, nil, xerrors.Errorf("CursorBefore and CursorExclusive need an OrderBy on %s, which has a range filter", unordered)
 	}
-	if exclusive && !ordered {
-		// Order by the document ID, as Firestore does without an order, on every page: some versions of the
-		// SDK order a query with a cursor by the field of an in or array-contains filter first.
-		query = query.OrderBy(firestore.DocumentID, firestore.Asc)
+	if before || exclusive {
+		// Every page orders by the document ID last, as the snapshot cursor of the next page would: the
+		// order of documents with the same values is not guaranteed without it. Without an order of the
+		// param, which only CursorExclusive allows, it is the order of Firestore without an OrderBy; some
+		// versions of the SDK would order the next page by the field of an in filter first.
+		switch {
+		case lastDirection == 0:
+			query = query.OrderBy(firestore.DocumentID, firestore.Asc)
+		case !idOrdered:
+			query = query.OrderBy(firestore.DocumentID, lastDirection)
+		}
 	}
 
 	if param.CursorKey != "" {
