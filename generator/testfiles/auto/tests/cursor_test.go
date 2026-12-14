@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -149,6 +150,37 @@ func TestSearchByParamCursorDirection(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("ExclusiveWithoutOrderBy", func(t *testing.T) {
+		// Without an OrderBy the pages follow the document IDs, which the IDs given by Firestore do not
+		// sort in the order of Count.
+		want := []string{ids[1], ids[2], ids[3]}
+		sort.Strings(want)
+		var got []string
+		key := want[0]
+		for i := 0; key != ""; i++ {
+			if i > 5 {
+				t.Fatalf("too many pages: %v", got)
+			}
+			tasks, paging, err := taskRepo.SearchByParam(ctx, &model.TaskSearchParam{
+				Desc:            model.NewQueryChainer().Equal(marker),
+				Count:           model.NewQueryChainer().In([]int{1, 2, 3}),
+				CursorKey:       key,
+				CursorExclusive: true,
+				CursorLimit:     1,
+			})
+			if err != nil {
+				t.Fatalf("%+v", err)
+			}
+			for _, tk := range tasks {
+				got = append(got, tk.ID)
+			}
+			key = paging.NextCursorKey
+		}
+		if !reflect.DeepEqual(got, want[1:]) {
+			t.Fatalf("got %v, want %v", got, want[1:])
+		}
+	})
 
 	t.Run("WithTx", func(t *testing.T) {
 		err := taskRepo.RunInTransaction()(ctx, func(cx context.Context, tx *firestore.Transaction) error {
