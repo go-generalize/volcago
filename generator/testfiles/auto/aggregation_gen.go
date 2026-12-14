@@ -8,6 +8,7 @@ import (
 
 	"cloud.google.com/go/firestore"
 	"cloud.google.com/go/firestore/apiv1/firestorepb"
+	"github.com/go-utils/xim"
 	"golang.org/x/xerrors"
 	"google.golang.org/api/iterator"
 	"google.golang.org/grpc/codes"
@@ -338,6 +339,26 @@ func (repo *aggregatedRepository) RunInTransaction() func(ctx context.Context, f
 	return repo.firestoreClient.RunTransaction
 }
 
+func (repo *aggregatedRepository) saveIndexes(subject *Aggregated) error {
+	idx := xim.NewIndexes(&xim.Config{
+		IgnoreCase:         true,
+		SaveNoFiltersIndex: true,
+	})
+	{
+		idx.AddPrefixes(AggregatedIndexLabelCodePrefix, string(subject.Code))
+	}
+	indexes, err := idx.Build()
+	if err != nil {
+		return xerrors.Errorf("failed to index build: %w", err)
+	} else if len(indexes) == 0 {
+		return nil
+	}
+
+	subject.Indexes = indexes
+
+	return nil
+}
+
 // AggregatedSearchParam - params for search
 type AggregatedSearchParam struct {
 	ID        *QueryChainer
@@ -348,6 +369,7 @@ type AggregatedSearchParam struct {
 	Discount  *QueryChainer
 	Elapsed   *QueryChainer
 	Scores    *QueryChainer
+	Code      *QueryChainer
 	CreatedAt *QueryChainer
 	CreatedBy *QueryChainer
 	UpdatedAt *QueryChainer
@@ -380,6 +402,7 @@ type AggregatedUpdateParam struct {
 	Discount  interface{}
 	Elapsed   interface{}
 	Scores    interface{}
+	Code      interface{}
 	CreatedAt interface{}
 	CreatedBy interface{}
 	UpdatedAt interface{}
@@ -417,6 +440,10 @@ func (repo *aggregatedRepository) Insert(ctx context.Context, subject *Aggregate
 	afters := repo.afterMiddlewares()
 	if err := repo.beforeInsert(ctx, subject); err != nil {
 		return "", xerrors.Errorf("before insert error: %w", err)
+	}
+
+	if err = repo.saveIndexes(subject); err != nil {
+		return "", xerrors.Errorf("failed to saveIndexes: %w", err)
 	}
 
 	id, err := repo.insert(ctx, subject)
@@ -457,6 +484,10 @@ func (repo *aggregatedRepository) Update(ctx context.Context, subject *Aggregate
 
 	if err := repo.beforeUpdate(ctx, old, subject); err != nil {
 		return xerrors.Errorf("before update error: %w", err)
+	}
+
+	if err := repo.saveIndexes(subject); err != nil {
+		return xerrors.Errorf("failed to saveIndexes: %w", err)
 	}
 
 	if err := repo.update(ctx, subject); err != nil {
@@ -637,6 +668,10 @@ func (repo *aggregatedRepository) InsertMulti(ctx context.Context, subjects []*A
 			return nil, xerrors.Errorf("before insert error(%d) [%v]: %w", i, subject.ID, err)
 		}
 
+		if err := repo.saveIndexes(subjects[i]); err != nil {
+			return nil, xerrors.Errorf("failed to saveIndexes: %w", err)
+		}
+
 		batch.Set(ref, subject)
 		ids = append(ids, ref.ID)
 		if hasAfter {
@@ -713,6 +748,10 @@ func (repo *aggregatedRepository) UpdateMulti(ctx context.Context, subjects []*A
 
 		if err := repo.beforeUpdate(ctx, old, subject); err != nil {
 			return xerrors.Errorf("before update error(%d) [%v]: %w", i, subject.ID, err)
+		}
+
+		if err := repo.saveIndexes(subjects[i]); err != nil {
+			return xerrors.Errorf("failed to saveIndexes: %w", err)
 		}
 
 		batch.Set(ref, subject)
@@ -899,6 +938,10 @@ func (repo *aggregatedRepository) InsertWithTx(ctx context.Context, tx *firestor
 		return "", xerrors.Errorf("before insert error: %w", err)
 	}
 
+	if err := repo.saveIndexes(subject); err != nil {
+		return "", xerrors.Errorf("failed to saveIndexes: %w", err)
+	}
+
 	return repo.insert(tx, subject)
 }
 
@@ -906,6 +949,10 @@ func (repo *aggregatedRepository) InsertWithTx(ctx context.Context, tx *firestor
 func (repo *aggregatedRepository) UpdateWithTx(ctx context.Context, tx *firestore.Transaction, subject *Aggregated) (err error) {
 	if err := repo.beforeUpdate(context.WithValue(ctx, transactionInProgressKey{}, tx), nil, subject); err != nil {
 		return xerrors.Errorf("before update error: %w", err)
+	}
+
+	if err := repo.saveIndexes(subject); err != nil {
+		return xerrors.Errorf("failed to saveIndexes: %w", err)
 	}
 
 	return repo.update(tx, subject)
@@ -990,6 +1037,10 @@ func (repo *aggregatedRepository) InsertMultiWithTx(ctx context.Context, tx *fir
 			return nil, xerrors.Errorf("before insert error(%d) [%v]: %w", i, subjects[i].ID, err)
 		}
 
+		if err := repo.saveIndexes(subjects[i]); err != nil {
+			return nil, xerrors.Errorf("failed to saveIndexes: %w", err)
+		}
+
 		id, err := repo.insert(tx, subjects[i])
 		if err != nil {
 			return nil, xerrors.Errorf("error in insert method(%d) [%v]: %w", i, subjects[i].ID, err)
@@ -1011,6 +1062,9 @@ func (repo *aggregatedRepository) UpdateMultiWithTx(ctx context.Context, tx *fir
 	}
 
 	for i := range subjects {
+		if err := repo.saveIndexes(subjects[i]); err != nil {
+			return xerrors.Errorf("failed to saveIndexes: %w", err)
+		}
 		if err := repo.update(tx, subjects[i]); err != nil {
 			return xerrors.Errorf("error in update method(%d) [%v]: %w", i, subjects[i].ID, err)
 		}
@@ -1379,14 +1433,21 @@ func (repo *aggregatedRepository) runQueryToLast(v interface{}, query firestore.
 // options cannot add the document ID order. unordered is a field with a range filter that the param
 // does not order by. Firestore orders the query by it after the explicit orders, but after the document
 // ID once a cursor gives that order, so that the pages of CursorBefore and CursorExclusive could skip or
-// repeat documents. With strict, a filter that a QueryChainer or the type of a map field leaves out is
-// an error, which the search, unlike an aggregation, has always ignored.
+// repeat documents. With strict, a filter that a QueryChainer, the type of a map field or an indexer
+// leaves out is an error, and so is a cursor that the query rejects, whose error a later cursor would
+// clear. The search, unlike an aggregation, has always ignored them, and its CursorKey replaces the
+// cursors of the QueryChainers.
 func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam, strict bool) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
 	// The cursors of the QueryChainers are set last, after the check of the filters.
 	var cursors []*QueryChainer
+	filters := xim.NewFilters(&xim.Config{
+		IgnoreCase:         true,
+		SaveNoFiltersIndex: true,
+	})
+
 	if param.ID != nil {
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.ID.Error(); strict && err != nil {
@@ -1435,6 +1496,20 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			bounded = bounded || len(param.Name.cursor.values) != 0
 			cursors = append(cursors, param.Name)
 		}
+		value, ok := param.Name.Filter.Value.(string)
+		for _, filter := range param.Name.Filter.FilterTypes {
+			switch filter {
+			// Treat `Add` or otherwise as `Equal`.
+			case FilterTypeAdd:
+				fallthrough
+			default:
+				if !ok {
+					filters.AddSomething(AggregatedIndexLabelNameEqual, param.Name.Filter.Value)
+					continue
+				}
+				filters.Add(AggregatedIndexLabelNameEqual, value)
+			}
+		}
 	}
 	if param.Group != nil {
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
@@ -1455,6 +1530,20 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			lastDirection = direction
 			bounded = bounded || len(param.Group.cursor.values) != 0
 			cursors = append(cursors, param.Group)
+		}
+		value, ok := param.Group.Filter.Value.(string)
+		for _, filter := range param.Group.Filter.FilterTypes {
+			switch filter {
+			// Treat `Add` or otherwise as `Equal`.
+			case FilterTypeAdd:
+				fallthrough
+			default:
+				if !ok {
+					filters.AddSomething(AggregatedIndexLabelGroupEqual, param.Group.Filter.Value)
+					continue
+				}
+				filters.Add(AggregatedIndexLabelGroupEqual, value)
+			}
 		}
 	}
 	if param.Count != nil {
@@ -1477,6 +1566,20 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			bounded = bounded || len(param.Count.cursor.values) != 0
 			cursors = append(cursors, param.Count)
 		}
+		value, ok := param.Count.Filter.Value.(string)
+		for _, filter := range param.Count.Filter.FilterTypes {
+			switch filter {
+			// Treat `Add` or otherwise as `Equal`.
+			case FilterTypeAdd:
+				fallthrough
+			default:
+				if !ok {
+					filters.AddSomething(AggregatedIndexLabelCountEqual, param.Count.Filter.Value)
+					continue
+				}
+				filters.Add(AggregatedIndexLabelCountEqual, value)
+			}
+		}
 	}
 	if param.Price != nil {
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
@@ -1497,6 +1600,20 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			lastDirection = direction
 			bounded = bounded || len(param.Price.cursor.values) != 0
 			cursors = append(cursors, param.Price)
+		}
+		value, ok := param.Price.Filter.Value.(string)
+		for _, filter := range param.Price.Filter.FilterTypes {
+			switch filter {
+			// Treat `Add` or otherwise as `Equal`.
+			case FilterTypeAdd:
+				fallthrough
+			default:
+				if !ok {
+					filters.AddSomething(AggregatedIndexLabelPriceEqual, param.Price.Filter.Value)
+					continue
+				}
+				filters.Add(AggregatedIndexLabelPriceEqual, value)
+			}
 		}
 	}
 	if param.Discount != nil {
@@ -1519,6 +1636,20 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			bounded = bounded || len(param.Discount.cursor.values) != 0
 			cursors = append(cursors, param.Discount)
 		}
+		value, ok := param.Discount.Filter.Value.(string)
+		for _, filter := range param.Discount.Filter.FilterTypes {
+			switch filter {
+			// Treat `Add` or otherwise as `Equal`.
+			case FilterTypeAdd:
+				fallthrough
+			default:
+				if !ok {
+					filters.AddSomething(AggregatedIndexLabelDiscountEqual, param.Discount.Filter.Value)
+					continue
+				}
+				filters.Add(AggregatedIndexLabelDiscountEqual, value)
+			}
+		}
 	}
 	if param.Elapsed != nil {
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
@@ -1539,6 +1670,20 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			lastDirection = direction
 			bounded = bounded || len(param.Elapsed.cursor.values) != 0
 			cursors = append(cursors, param.Elapsed)
+		}
+		value, ok := param.Elapsed.Filter.Value.(string)
+		for _, filter := range param.Elapsed.Filter.FilterTypes {
+			switch filter {
+			// Treat `Add` or otherwise as `Equal`.
+			case FilterTypeAdd:
+				fallthrough
+			default:
+				if !ok {
+					filters.AddSomething(AggregatedIndexLabelElapsedEqual, param.Elapsed.Filter.Value)
+					continue
+				}
+				filters.Add(AggregatedIndexLabelElapsedEqual, value)
+			}
 		}
 	}
 	if param.Scores != nil {
@@ -1563,6 +1708,49 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			}
 		}
 	}
+	if param.Code != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Code.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %w", err)
+		}
+		for _, chain := range param.Code.QueryGroup {
+			query = query.Where("code", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Code.OrderByDirection == 0 {
+					unordered = "code"
+				}
+			}
+		}
+		if direction := param.Code.OrderByDirection; direction > 0 {
+			query = query.OrderBy("code", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.Code.cursor.values) != 0
+			cursors = append(cursors, param.Code)
+		}
+		value, ok := param.Code.Filter.Value.(string)
+		// The value of the "indexer" tag = "p"
+		for _, filter := range param.Code.Filter.FilterTypes {
+			switch filter {
+			case FilterTypeAddPrefix:
+				if !ok && strict {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %#v is not a string", param.Code.Filter.Value)
+				}
+				if ok {
+					filters.AddPrefix(AggregatedIndexLabelCodePrefix, value)
+				}
+			// Treat `Add` or otherwise as `Equal`.
+			case FilterTypeAdd:
+				fallthrough
+			default:
+				if !ok {
+					filters.AddSomething(AggregatedIndexLabelCodeEqual, param.Code.Filter.Value)
+					continue
+				}
+				filters.Add(AggregatedIndexLabelCodeEqual, value)
+			}
+		}
+	}
 	if param.CreatedAt != nil {
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.CreatedAt.Error(); strict && err != nil {
@@ -1582,6 +1770,20 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			lastDirection = direction
 			bounded = bounded || len(param.CreatedAt.cursor.values) != 0
 			cursors = append(cursors, param.CreatedAt)
+		}
+		value, ok := param.CreatedAt.Filter.Value.(string)
+		for _, filter := range param.CreatedAt.Filter.FilterTypes {
+			switch filter {
+			// Treat `Add` or otherwise as `Equal`.
+			case FilterTypeAdd:
+				fallthrough
+			default:
+				if !ok {
+					filters.AddSomething(AggregatedIndexLabelCreatedAtEqual, param.CreatedAt.Filter.Value)
+					continue
+				}
+				filters.Add(AggregatedIndexLabelCreatedAtEqual, value)
+			}
 		}
 	}
 	if param.CreatedBy != nil {
@@ -1604,6 +1806,20 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			bounded = bounded || len(param.CreatedBy.cursor.values) != 0
 			cursors = append(cursors, param.CreatedBy)
 		}
+		value, ok := param.CreatedBy.Filter.Value.(string)
+		for _, filter := range param.CreatedBy.Filter.FilterTypes {
+			switch filter {
+			// Treat `Add` or otherwise as `Equal`.
+			case FilterTypeAdd:
+				fallthrough
+			default:
+				if !ok {
+					filters.AddSomething(AggregatedIndexLabelCreatedByEqual, param.CreatedBy.Filter.Value)
+					continue
+				}
+				filters.Add(AggregatedIndexLabelCreatedByEqual, value)
+			}
+		}
 	}
 	if param.UpdatedAt != nil {
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
@@ -1624,6 +1840,20 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			lastDirection = direction
 			bounded = bounded || len(param.UpdatedAt.cursor.values) != 0
 			cursors = append(cursors, param.UpdatedAt)
+		}
+		value, ok := param.UpdatedAt.Filter.Value.(string)
+		for _, filter := range param.UpdatedAt.Filter.FilterTypes {
+			switch filter {
+			// Treat `Add` or otherwise as `Equal`.
+			case FilterTypeAdd:
+				fallthrough
+			default:
+				if !ok {
+					filters.AddSomething(AggregatedIndexLabelUpdatedAtEqual, param.UpdatedAt.Filter.Value)
+					continue
+				}
+				filters.Add(AggregatedIndexLabelUpdatedAtEqual, value)
+			}
 		}
 	}
 	if param.UpdatedBy != nil {
@@ -1646,6 +1876,20 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			bounded = bounded || len(param.UpdatedBy.cursor.values) != 0
 			cursors = append(cursors, param.UpdatedBy)
 		}
+		value, ok := param.UpdatedBy.Filter.Value.(string)
+		for _, filter := range param.UpdatedBy.Filter.FilterTypes {
+			switch filter {
+			// Treat `Add` or otherwise as `Equal`.
+			case FilterTypeAdd:
+				fallthrough
+			default:
+				if !ok {
+					filters.AddSomething(AggregatedIndexLabelUpdatedByEqual, param.UpdatedBy.Filter.Value)
+					continue
+				}
+				filters.Add(AggregatedIndexLabelUpdatedByEqual, value)
+			}
+		}
 	}
 	if param.DeletedAt != nil {
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
@@ -1666,6 +1910,20 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			lastDirection = direction
 			bounded = bounded || len(param.DeletedAt.cursor.values) != 0
 			cursors = append(cursors, param.DeletedAt)
+		}
+		value, ok := param.DeletedAt.Filter.Value.(string)
+		for _, filter := range param.DeletedAt.Filter.FilterTypes {
+			switch filter {
+			// Treat `Add` or otherwise as `Equal`.
+			case FilterTypeAdd:
+				fallthrough
+			default:
+				if !ok {
+					filters.AddSomething(AggregatedIndexLabelDeletedAtEqual, param.DeletedAt.Filter.Value)
+					continue
+				}
+				filters.Add(AggregatedIndexLabelDeletedAtEqual, value)
+			}
 		}
 	}
 	if param.DeletedBy != nil {
@@ -1688,6 +1946,20 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			bounded = bounded || len(param.DeletedBy.cursor.values) != 0
 			cursors = append(cursors, param.DeletedBy)
 		}
+		value, ok := param.DeletedBy.Filter.Value.(string)
+		for _, filter := range param.DeletedBy.Filter.FilterTypes {
+			switch filter {
+			// Treat `Add` or otherwise as `Equal`.
+			case FilterTypeAdd:
+				fallthrough
+			default:
+				if !ok {
+					filters.AddSomething(AggregatedIndexLabelDeletedByEqual, param.DeletedBy.Filter.Value)
+					continue
+				}
+				filters.Add(AggregatedIndexLabelDeletedByEqual, value)
+			}
+		}
 	}
 	if param.Version != nil {
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
@@ -1709,9 +1981,31 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			bounded = bounded || len(param.Version.cursor.values) != 0
 			cursors = append(cursors, param.Version)
 		}
+		value, ok := param.Version.Filter.Value.(string)
+		for _, filter := range param.Version.Filter.FilterTypes {
+			switch filter {
+			// Treat `Add` or otherwise as `Equal`.
+			case FilterTypeAdd:
+				fallthrough
+			default:
+				if !ok {
+					filters.AddSomething(AggregatedIndexLabelVersionEqual, param.Version.Filter.Value)
+					continue
+				}
+				filters.Add(AggregatedIndexLabelVersionEqual, value)
+			}
+		}
 	}
 	if !param.IncludeSoftDeleted {
 		query = query.Where("deletedAt", OpTypeEqual, nil)
+	}
+
+	build, err := filters.Build()
+	if err != nil {
+		return query, 0, false, false, "", xerrors.Errorf("failed to filter build: %w", err)
+	}
+	for key := range build {
+		query = query.WherePath(firestore.FieldPath{"indexes", key}, OpTypeEqual, true)
 	}
 
 	if bounded {
@@ -1724,6 +2018,12 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 	}
 	for _, qc := range cursors {
 		query = qc.BuildCursorQuery(query)
+		// Each cursor also clears the error of a cursor before it that the query rejected.
+		if strict {
+			if _, err := query.Serialize(); err != nil {
+				return query, 0, false, false, "", xerrors.Errorf("invalid query: %w", err)
+			}
+		}
 	}
 
 	return query, lastDirection, idOrdered, bounded, unordered, nil

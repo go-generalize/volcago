@@ -1227,8 +1227,10 @@ func (repo *keyDeletedRepository) runQueryToLast(v interface{}, query firestore.
 // options cannot add the document ID order. unordered is a field with a range filter that the param
 // does not order by. Firestore orders the query by it after the explicit orders, but after the document
 // ID once a cursor gives that order, so that the pages of CursorBefore and CursorExclusive could skip or
-// repeat documents. With strict, a filter that a QueryChainer or the type of a map field leaves out is
-// an error, which the search, unlike an aggregation, has always ignored.
+// repeat documents. With strict, a filter that a QueryChainer, the type of a map field or an indexer
+// leaves out is an error, and so is a cursor that the query rejects, whose error a later cursor would
+// clear. The search, unlike an aggregation, has always ignored them, and its CursorKey replaces the
+// cursors of the QueryChainers.
 func (repo *keyDeletedRepository) buildSearchQuery(param *KeyDeletedSearchParam, strict bool) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
@@ -1295,6 +1297,12 @@ func (repo *keyDeletedRepository) buildSearchQuery(param *KeyDeletedSearchParam,
 	}
 	for _, qc := range cursors {
 		query = qc.BuildCursorQuery(query)
+		// Each cursor also clears the error of a cursor before it that the query rejected.
+		if strict {
+			if _, err := query.Serialize(); err != nil {
+				return query, 0, false, false, "", xerrors.Errorf("invalid query: %w", err)
+			}
+		}
 	}
 
 	return query, lastDirection, idOrdered, bounded, unordered, nil

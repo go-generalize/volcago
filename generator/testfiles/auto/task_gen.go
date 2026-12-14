@@ -1340,8 +1340,10 @@ func (repo *taskRepository) runQueryToLast(v interface{}, query firestore.Query)
 // options cannot add the document ID order. unordered is a field with a range filter that the param
 // does not order by. Firestore orders the query by it after the explicit orders, but after the document
 // ID once a cursor gives that order, so that the pages of CursorBefore and CursorExclusive could skip or
-// repeat documents. With strict, a filter that a QueryChainer or the type of a map field leaves out is
-// an error, which the search, unlike an aggregation, has always ignored.
+// repeat documents. With strict, a filter that a QueryChainer, the type of a map field or an indexer
+// leaves out is an error, and so is a cursor that the query rejects, whose error a later cursor would
+// clear. The search, unlike an aggregation, has always ignored them, and its CursorKey replaces the
+// cursors of the QueryChainers.
 func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
 	query = func() firestore.Query {
 		return repo.GetCollection().Query
@@ -1407,14 +1409,23 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		for _, filter := range param.Desc.Filter.FilterTypes {
 			switch filter {
 			case FilterTypeAddBiunigrams:
+				if !ok && strict {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %#v is not a string", param.Desc.Filter.Value)
+				}
 				if ok {
 					filters.AddBiunigrams(TaskIndexLabelDescLike, value)
 				}
 			case FilterTypeAddPrefix:
+				if !ok && strict {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %#v is not a string", param.Desc.Filter.Value)
+				}
 				if ok {
 					filters.AddPrefix(TaskIndexLabelDescPrefix, value)
 				}
 			case FilterTypeAddSuffix:
+				if !ok && strict {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %#v is not a string", param.Desc.Filter.Value)
+				}
 				if ok {
 					filters.AddSuffix(TaskIndexLabelDescSuffix, value)
 				}
@@ -2004,6 +2015,12 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 	}
 	for _, qc := range cursors {
 		query = qc.BuildCursorQuery(query)
+		// Each cursor also clears the error of a cursor before it that the query rejected.
+		if strict {
+			if _, err := query.Serialize(); err != nil {
+				return query, 0, false, false, "", xerrors.Errorf("invalid query: %w", err)
+			}
+		}
 	}
 
 	return query, lastDirection, idOrdered, bounded, unordered, nil
