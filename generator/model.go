@@ -83,12 +83,7 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 	if g.opt.Aggregation && g.parsed.goStruct != nil {
 		g.param.storedPaths = map[string]bool{}
 		firestorePaths(g.parsed.goStruct, "", g.param.storedPaths, map[*gotypes.Struct]bool{})
-		g.param.selectedPaths = map[string]string{}
-		for _, name := range []string{metaDeletedAt, indexesField} {
-			if path := g.selectedPath(name); path != "" {
-				g.param.selectedPaths[name] = path
-			}
-		}
+		g.param.selectedPath = g.selectedPath
 		if name := taggedEmbedding(g.parsed.goStruct, map[*gotypes.Struct]bool{}); name != "" {
 			return nil, xerrors.Errorf(
 				"-aggregation does not support the embedded field %s with a name or - in its firestore tag: "+
@@ -664,38 +659,42 @@ func taggedEmbedding(s *gotypes.Struct, seen map[*gotypes.Struct]bool) string {
 	return ""
 }
 
-// selectedPath is the Firestore path of the field that name selects on a pointer to the model, as the
-// generated code assigns to it, "" when it selects no field or the struct is not known. The parser can
-// give another field of the same name, of an embedded struct.
-func (g *modelBuilder) selectedPath(name string) string {
+// selectedPath is the Firestore path of the field that name, such as A or A.B, selects on a pointer to
+// the model, as the generated code reads and assigns it, and false when it selects no field or the
+// struct is not known. The parser can give another field of the same name, of an embedded struct.
+func (g *modelBuilder) selectedPath(name string) (string, bool) {
 	if g.parsed.goNamed == nil {
-		return ""
-	}
-	obj, index, _ := gotypes.LookupFieldOrMethod(gotypes.NewPointer(g.parsed.goNamed), true, g.parsed.goPkg, name)
-	if _, ok := obj.(*gotypes.Var); !ok {
-		return ""
+		return "", false
 	}
 
 	var segments []string
-	s := g.parsed.goStruct
-	for _, i := range index {
-		if s == nil {
-			return ""
+	var t gotypes.Type = gotypes.NewPointer(g.parsed.goNamed)
+	for _, part := range strings.Split(name, ".") {
+		obj, index, _ := gotypes.LookupFieldOrMethod(t, true, g.parsed.goPkg, part)
+		if _, ok := obj.(*gotypes.Var); !ok {
+			return "", false
 		}
-		f := s.Field(i)
-		tag := strings.Split(reflect.StructTag(s.Tag(i)).Get("firestore"), ",")[0]
-		s = goStructOf(f.Type())
-		switch {
-		case f.Embedded() && tag == "" && s != nil && !embeddedLeaf(f.Type()):
-			// The SDK puts the fields of the embedded struct among those around it.
-		case tag != "":
-			segments = append(segments, tag)
-		default:
-			segments = append(segments, f.Name())
+		s := goStructOf(t)
+		for _, i := range index {
+			if s == nil {
+				return "", false
+			}
+			f := s.Field(i)
+			tag := strings.Split(reflect.StructTag(s.Tag(i)).Get("firestore"), ",")[0]
+			t = f.Type()
+			s = goStructOf(t)
+			switch {
+			case f.Embedded() && tag == "" && s != nil && !embeddedLeaf(t):
+				// The SDK puts the fields of the embedded struct among those around it.
+			case tag != "":
+				segments = append(segments, tag)
+			default:
+				segments = append(segments, f.Name())
+			}
 		}
 	}
 
-	return strings.Join(segments, ".")
+	return strings.Join(segments, "."), true
 }
 
 // firestorePaths adds to paths the Firestore paths of the fields of s, and of the structs in it, under

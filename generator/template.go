@@ -77,9 +77,9 @@ type templateParameter struct {
 	// A path is false when the SDK stores a type of its own there, such as BSONInt32, which it stores as
 	// a map, and not the value of the Go type.
 	storedPaths map[string]bool
-	// selectedPaths are the Firestore paths of the DeletedAt and the Indexes that the generated code
-	// sets, by their names, without one that is not known.
-	selectedPaths map[string]string
+	// selectedPath gives the Firestore path of the field of a name, such as A.B, that the generated code
+	// reads and sets, and false when it is not known.
+	selectedPath func(field string) (string, bool)
 }
 
 // CursorDirection is whether SearchParam declares CursorBefore and CursorExclusive. A model with a
@@ -137,7 +137,8 @@ func (p templateParameter) NumericFields() []*FieldInfo {
 }
 
 // UnstoredField is whether the Firestore SDK does not store fi at its Firestore name: under a struct
-// field tagged "-", or at a name that another field has. It is known only with -aggregation. A name with
+// field tagged "-", at a name that another field has, or for a field of the model that the field that
+// the parser gives, of an embedded struct, shadows. It is known only with -aggregation. A name with
 // a backslash or a double quote counts too, as the generated code writes it in a string literal without
 // escaping it, and would query another name.
 func (p templateParameter) UnstoredField(fi *FieldInfo) bool {
@@ -156,7 +157,7 @@ func (p templateParameter) UnstoredField(fi *FieldInfo) bool {
 
 	_, stored := p.storedPaths[fi.FsTag]
 
-	return shared > 1 || !stored
+	return shared > 1 || !stored || p.OtherSelected(fi)
 }
 
 // SharedIndexLabel is whether another field has an index in use with the label of an index in use of
@@ -183,13 +184,16 @@ func (p templateParameter) SharedIndexLabel(fi *FieldInfo) bool {
 	return false
 }
 
-// OtherSelected is whether fi, the DeletedAt or the Indexes that the parser gives, is at another path
-// than the field that the generated code sets, as when an embedded struct has a field of that name too.
+// OtherSelected is whether fi, as the parser gives it, is at another path than the field of its name
+// that the generated code reads and sets, as when an embedded struct has a field of that name too.
 func (p templateParameter) OtherSelected(fi *FieldInfo) bool {
 	if fi == nil {
 		return false
 	}
-	path, ok := p.selectedPaths[fi.Field]
+	if p.selectedPath == nil {
+		return false
+	}
+	path, ok := p.selectedPath(fi.Field)
 
 	return ok && path != fi.FsTag
 }
