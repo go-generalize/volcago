@@ -80,9 +80,9 @@ type templateParameter struct {
 	// selectedPath gives the Firestore path of the field of a name, such as A.B, that the generated code
 	// reads and sets, and false when it is not known.
 	selectedPath func(field string) (string, bool)
-	// deletedAtOmitEmpty is whether the DeletedAt that the generated code sets has omitempty in its
-	// firestore tag, so that the documents that are not deleted have no null in it.
-	deletedAtOmitEmpty bool
+	// deletedAtWithoutNull is whether the DeletedAt that the generated code sets has an option in its
+	// firestore tag, such as omitempty, with which the documents that are not deleted have no null in it.
+	deletedAtWithoutNull bool
 }
 
 // CursorDirection is whether SearchParam declares CursorBefore and CursorExclusive. A model with a
@@ -201,10 +201,11 @@ func (p templateParameter) OtherSelected(fi *FieldInfo) bool {
 	return ok && path != fi.FsTag
 }
 
-// DeletedAtOmitEmpty is whether the DeletedAt that the generated code sets has omitempty in its firestore
-// tag, so that the search for documents with a null DeletedAt finds none of those not deleted.
-func (p templateParameter) DeletedAtOmitEmpty() bool {
-	return p.deletedAtOmitEmpty
+// DeletedAtWithoutNull is whether the DeletedAt that the generated code sets has an option in its
+// firestore tag, omitempty, omitzero or serverTimestamp, with which the search for documents with a
+// null DeletedAt finds none of those not deleted.
+func (p templateParameter) DeletedAtWithoutNull() bool {
+	return p.deletedAtWithoutNull
 }
 
 // aggregationPath is a field that SumByParam and AvgByParam take: Name is its Firestore name, which

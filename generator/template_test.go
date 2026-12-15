@@ -493,6 +493,8 @@ func TestAggregationRefusedSoftDelete(t *testing.T) {
 		{tag: "", refused: false},
 		{tag: "`firestore:\"retention.deleted\"`", refused: true},
 		{tag: "`firestore:\"deleted_at,omitempty\"`", refused: true},
+		{tag: "`firestore:\"deleted_at,omitzero\"`", refused: true},
+		{tag: "`firestore:\"deleted_at,serverTimestamp\"`", refused: true},
 		// The generated code sets the DeletedAt of the model, but the parser gives that of Meta.
 		{
 			tag:     "`firestore:\"legacy_deleted_at\"`",

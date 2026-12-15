@@ -85,7 +85,7 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 		g.param.storedPaths = map[string]bool{}
 		firestorePaths(g.parsed.goStruct, "", g.param.storedPaths, map[*gotypes.Struct]bool{})
 		g.param.selectedPath = g.selectedPath
-		g.param.deletedAtOmitEmpty = g.selectedOmitEmpty(metaDeletedAt)
+		g.param.deletedAtWithoutNull = g.selectedWithoutNull(metaDeletedAt)
 		if name := taggedEmbedding(g.parsed.goStruct, map[*gotypes.Struct]bool{}); name != "" {
 			return nil, xerrors.Errorf(
 				"-aggregation does not support the embedded field %s with a name or - in its firestore tag: "+
@@ -699,9 +699,10 @@ func (g *modelBuilder) selectedPath(name string) (string, bool) {
 	return strings.Join(segments, "."), true
 }
 
-// selectedOmitEmpty is whether the field that name selects on a pointer to the model has omitempty in
-// its firestore tag, so that the SDK does not store its zero value.
-func (g *modelBuilder) selectedOmitEmpty(name string) bool {
+// selectedWithoutNull is whether the field that name selects on a pointer to the model has an option in
+// its firestore tag with which the SDK does not store a nil as null: omitempty and omitzero leave it
+// out, and serverTimestamp stores the time of the write.
+func (g *modelBuilder) selectedWithoutNull(name string) bool {
 	if g.parsed.goNamed == nil {
 		return false
 	}
@@ -712,7 +713,9 @@ func (g *modelBuilder) selectedOmitEmpty(name string) bool {
 	}
 	tag := fieldTag(g.parsed.goStruct, field, map[*gotypes.Struct]bool{})
 
-	return slices.Contains(strings.Split(reflect.StructTag(tag).Get("firestore"), ",")[1:], "omitempty")
+	return slices.ContainsFunc(strings.Split(reflect.StructTag(tag).Get("firestore"), ",")[1:], func(option string) bool {
+		return option == "omitempty" || option == "omitzero" || option == "serverTimestamp"
+	})
 }
 
 // fieldTag is the tag of field in s or in a struct in it, "" when it is not there.

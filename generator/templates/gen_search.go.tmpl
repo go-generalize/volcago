@@ -244,10 +244,10 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 			return query, 0, false, false, "", xerrors.New("deleted documents cannot be left out: the search would read another path than the one of DeletedAt")
 		}
 {{- 	end }}
-{{- 	if $.DeletedAtOmitEmpty }}
+{{- 	if $.DeletedAtWithoutNull }}
 		if strict {
-			// The SDK does not store a nil DeletedAt with omitempty, and the search finds an explicit null only.
-			return query, 0, false, false, "", xerrors.New("deleted documents cannot be left out: DeletedAt has omitempty, so the documents that are not deleted have no null in it")
+			// With the option, the SDK does not store a nil DeletedAt as null, and the search finds a null only.
+			return query, 0, false, false, "", xerrors.New("deleted documents cannot be left out: the firestore tag of DeletedAt has an option with which the documents that are not deleted have no null in it")
 		}
 {{- 	end }}
 		query = query.Where("{{ (LookUpFieldByName .FieldInfos "DeletedAt").FsTag }}", OpTypeEqual, nil)
