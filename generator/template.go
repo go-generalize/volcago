@@ -75,6 +75,9 @@ type templateParameter struct {
 	Aggregation bool
 	// storedPaths are the paths of the fields that the Firestore SDK stores, nil when they are not known.
 	storedPaths map[string]bool
+	// deletedAtPath is the Firestore path of the DeletedAt that the generated code sets, "" when it is
+	// not known.
+	deletedAtPath string
 }
 
 // CursorDirection is whether SearchParam declares CursorBefore and CursorExclusive. A model with a
@@ -174,6 +177,12 @@ func (p templateParameter) SharedIndexLabel(fi *FieldInfo) bool {
 	}
 
 	return false
+}
+
+// OtherDeletedAt is whether fi, the DeletedAt that the parser gives, is at another path than the
+// DeletedAt that the generated code sets, as when an embedded struct has a field of that name too.
+func (p templateParameter) OtherDeletedAt(fi *FieldInfo) bool {
+	return p.deletedAtPath != "" && fi != nil && p.deletedAtPath != fi.FsTag
 }
 
 // aggregationPath is a field that SumByParam and AvgByParam take: Name is its Firestore name, which

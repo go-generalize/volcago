@@ -410,13 +410,20 @@ func TestAggregationRefusedSoftDelete(t *testing.T) {
 	const refused = "the search would read another path than the one of DeletedAt"
 	for _, tc := range []struct {
 		tag     string
+		field   string // a field of the model before Meta
 		refused bool
 	}{
 		{tag: "", refused: false},
 		{tag: "`firestore:\"retention.deleted\"`", refused: true},
+		// The generated code sets the DeletedAt of the model, but the parser gives that of Meta.
+		{
+			tag:     "`firestore:\"legacy_deleted_at\"`",
+			field:   "\tDeletedAt *time.Time `firestore:\"deleted_at\"`\n",
+			refused: true,
+		},
 	} {
 		src := "package model\n\nimport \"time\"\n\n" + fmt.Sprintf(meta, tc.tag) +
-			"type Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n\tCount int\n\tMeta\n}\n"
+			"type Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n\tCount int\n" + tc.field + "\tMeta\n}\n"
 		gen, err := NewGenerator(writeModule(t, src))
 		if err != nil {
 			t.Fatalf("NewGenerator failed: %+v", err)

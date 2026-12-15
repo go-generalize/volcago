@@ -238,7 +238,7 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 {{- if .MetaFieldsEnabled }}
 	if !param.IncludeSoftDeleted {
 {{- 	$deletedAt := LookUpFieldByName .FieldInfos "DeletedAt" }}
-{{- 	if or (AmbiguousPath $deletedAt false) ($.UnstoredField $deletedAt) }}
+{{- 	if or (AmbiguousPath $deletedAt false) ($.UnstoredField $deletedAt) ($.OtherDeletedAt $deletedAt) }}
 		if strict {
 			// The search would read another path than the one of the field, and count deleted documents.
 			return query, 0, false, false, "", xerrors.New("deleted documents cannot be left out: the search would read another path than the one of DeletedAt")
