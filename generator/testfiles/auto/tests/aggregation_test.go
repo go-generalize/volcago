@@ -302,6 +302,15 @@ func TestAggregationByParam(t *testing.T) {
 			t.Errorf("CountByParam() = %d, %v, want the error of the nil query", got, err)
 		}
 
+		// The repository stores the tokens of each word of Code.
+		for _, value := range []string{"", "AB C"} {
+			param = inGroup(group)
+			param.Code = model.NewQueryChainer().Filters(value, model.FilterTypeAddPrefix)
+			if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "is not one word") {
+				t.Errorf("%q: CountByParam() = %d, %v, want the error of the prefix filter", value, got, err)
+			}
+		}
+
 		// The repository writes no equality index of Code, so a filter by equality would find nothing.
 		for name, qc := range map[string]*model.QueryChainer{
 			"add":    model.NewQueryChainer().Filters("ABC"),
@@ -314,9 +323,9 @@ func TestAggregationByParam(t *testing.T) {
 			}
 		}
 
-		// A filter without a token is left out of the indexes, even beside one with a token.
+		// A filter without a token is left out of the indexes, even before another filter type.
 		for name, qc := range map[string]*model.QueryChainer{
-			"bi-unigrams": model.NewQueryChainer().Filters("a b", model.FilterTypeAddPrefix, model.FilterTypeAddBiunigrams),
+			"bi-unigrams": model.NewQueryChainer().Filters("a b", model.FilterTypeAddBiunigrams, model.FilterTypeAddPrefix),
 			"empty slice": model.NewQueryChainer().Filters([]string{}, model.FilterTypeAdd),
 		} {
 			param = inGroup(group)

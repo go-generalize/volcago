@@ -200,6 +200,19 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 					if !ok && strict {
 						return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %#v is not a string", param.{{ $fi.Field }}.Filter.Value)
 					}
+{{- 							if or (eq $filters.Method "AddPrefix") (eq $filters.Method "AddSuffix") }}
+					if ok && strict {
+						// The repository stores the tokens of each word, so a value that is not one word,
+						// empty or with a space, finds nothing.
+						word := false
+						for _, token := range xim.Prefixes(value) {
+							word = word || token == value
+						}
+						if !word {
+							return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %q is not one word, which the indexes have", value)
+						}
+					}
+{{- 							end }}
 					if ok {
 						target.{{ $filters.Method }}({{ $filters.ConstName }}, value)
 					}
