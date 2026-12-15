@@ -320,6 +320,13 @@ func TestAggregationByParam(t *testing.T) {
 			}
 		}
 
+		// So does AddSomething in the strings of a value that is not a string.
+		param = inGroup(group)
+		param.Code = model.NewQueryChainer().Filters([]string{"A\xff"}, model.FilterTypeAdd)
+		if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "is not valid UTF-8") {
+			t.Errorf("CountByParam() = %d, %v, want the error of the malformed UTF-8 in the slice", got, err)
+		}
+
 		// The repository stores no space as a token.
 		param = inGroup(group)
 		param.Code = model.NewQueryChainer().Filters(" ", model.FilterTypeAddBiunigrams)

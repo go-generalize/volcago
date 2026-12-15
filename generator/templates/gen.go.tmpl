@@ -4,6 +4,10 @@ package {{ .PackageName }}
 
 import (
 	"context"
+{{- if .EnableIndexes }}
+	"fmt"
+	"reflect"
+{{- end }}
 {{- if .MetaFieldsEnabled }}
 	"time"
 {{- end }}
