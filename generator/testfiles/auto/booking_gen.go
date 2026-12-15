@@ -1275,6 +1275,10 @@ func (repo *bookingRepository) buildSearchQuery(param *BookingSearchParam, stric
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Reservation.Filter.Value != nil && len(param.Reservation.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Reservation: %#v has no filter type", param.Reservation.Filter.Value)
+		}
 		if strict && len(param.Reservation.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Reservation: the field has no index to filter by")
 		}
@@ -1319,6 +1323,10 @@ func (repo *bookingRepository) buildSearchQuery(param *BookingSearchParam, stric
 					return query, 0, false, false, "", xerrors.New("invalid filter of Note: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Note.Filter.Value != nil && len(param.Note.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Note: %#v has no filter type", param.Note.Filter.Value)
 		}
 		if strict && len(param.Note.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Note: the field has no index to filter by")

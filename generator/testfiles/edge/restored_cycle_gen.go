@@ -1282,6 +1282,10 @@ func (repo *restoredCycleRepository) buildSearchQuery(param *RestoredCycleSearch
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.ID.Filter.Value != nil && len(param.ID.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %#v has no filter type", param.ID.Filter.Value)
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1326,6 +1330,10 @@ func (repo *restoredCycleRepository) buildSearchQuery(param *RestoredCycleSearch
 					return query, 0, false, false, "", xerrors.New("invalid filter of Winner: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Winner.Filter.Value != nil && len(param.Winner.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Winner: %#v has no filter type", param.Winner.Filter.Value)
 		}
 		if strict && len(param.Winner.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Winner: the field has no index to filter by")

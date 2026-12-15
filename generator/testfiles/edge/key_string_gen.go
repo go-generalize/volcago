@@ -1282,6 +1282,10 @@ func (repo *keyStringRepository) buildSearchQuery(param *KeyStringSearchParam, s
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.String.Filter.Value != nil && len(param.String.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of String: %#v has no filter type", param.String.Filter.Value)
+		}
 		if strict && len(param.String.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of String: the field has no index to filter by")
 		}
@@ -1326,6 +1330,10 @@ func (repo *keyStringRepository) buildSearchQuery(param *KeyStringSearchParam, s
 					return query, 0, false, false, "", xerrors.New("invalid filter of Name: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Name.Filter.Value != nil && len(param.Name.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Name: %#v has no filter type", param.Name.Filter.Value)
 		}
 		if strict && len(param.Name.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Name: the field has no index to filter by")

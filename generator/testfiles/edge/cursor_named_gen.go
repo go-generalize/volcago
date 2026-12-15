@@ -1273,6 +1273,10 @@ func (repo *cursorNamedRepository) buildSearchQuery(param *CursorNamedSearchPara
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.ID.Filter.Value != nil && len(param.ID.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %#v has no filter type", param.ID.Filter.Value)
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1318,6 +1322,10 @@ func (repo *cursorNamedRepository) buildSearchQuery(param *CursorNamedSearchPara
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.CursorBefore.Filter.Value != nil && len(param.CursorBefore.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of CursorBefore: %#v has no filter type", param.CursorBefore.Filter.Value)
+		}
 		if strict && len(param.CursorBefore.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of CursorBefore: the field has no index to filter by")
 		}
@@ -1355,6 +1363,10 @@ func (repo *cursorNamedRepository) buildSearchQuery(param *CursorNamedSearchPara
 					return query, 0, false, false, "", xerrors.New("invalid filter of CursorExclusive: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.CursorExclusive.Filter.Value != nil && len(param.CursorExclusive.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of CursorExclusive: %#v has no filter type", param.CursorExclusive.Filter.Value)
 		}
 		if strict && len(param.CursorExclusive.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of CursorExclusive: the field has no index to filter by")

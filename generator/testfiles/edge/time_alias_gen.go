@@ -1435,6 +1435,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.ID.Filter.Value != nil && len(param.ID.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %#v has no filter type", param.ID.Filter.Value)
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1480,6 +1484,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Name.Filter.Value != nil && len(param.Name.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Name: %#v has no filter type", param.Name.Filter.Value)
+		}
 		if strict && len(param.Name.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Name: the field has no index to filter by")
 		}
@@ -1517,6 +1525,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 					return query, 0, false, false, "", xerrors.New("invalid filter of CreatedAt: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.CreatedAt.Filter.Value != nil && len(param.CreatedAt.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedAt: %#v has no filter type", param.CreatedAt.Filter.Value)
 		}
 		if strict && len(param.CreatedAt.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of CreatedAt: the field has no index to filter by")
@@ -1556,6 +1568,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.CreatedBy.Filter.Value != nil && len(param.CreatedBy.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedBy: %#v has no filter type", param.CreatedBy.Filter.Value)
+		}
 		if strict && len(param.CreatedBy.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of CreatedBy: the field has no index to filter by")
 		}
@@ -1593,6 +1609,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 					return query, 0, false, false, "", xerrors.New("invalid filter of UpdatedAt: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.UpdatedAt.Filter.Value != nil && len(param.UpdatedAt.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedAt: %#v has no filter type", param.UpdatedAt.Filter.Value)
 		}
 		if strict && len(param.UpdatedAt.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of UpdatedAt: the field has no index to filter by")
@@ -1632,6 +1652,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.UpdatedBy.Filter.Value != nil && len(param.UpdatedBy.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedBy: %#v has no filter type", param.UpdatedBy.Filter.Value)
+		}
 		if strict && len(param.UpdatedBy.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of UpdatedBy: the field has no index to filter by")
 		}
@@ -1669,6 +1693,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 					return query, 0, false, false, "", xerrors.New("invalid filter of DeletedAt: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.DeletedAt.Filter.Value != nil && len(param.DeletedAt.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedAt: %#v has no filter type", param.DeletedAt.Filter.Value)
 		}
 		if strict && len(param.DeletedAt.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of DeletedAt: the field has no index to filter by")
@@ -1708,6 +1736,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.DeletedBy.Filter.Value != nil && len(param.DeletedBy.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedBy: %#v has no filter type", param.DeletedBy.Filter.Value)
+		}
 		if strict && len(param.DeletedBy.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of DeletedBy: the field has no index to filter by")
 		}
@@ -1745,6 +1777,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 					return query, 0, false, false, "", xerrors.New("invalid filter of Version: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Version.Filter.Value != nil && len(param.Version.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Version: %#v has no filter type", param.Version.Filter.Value)
 		}
 		if strict && len(param.Version.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Version: the field has no index to filter by")
@@ -1784,6 +1820,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Pointer.Filter.Value != nil && len(param.Pointer.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Pointer: %#v has no filter type", param.Pointer.Filter.Value)
+		}
 		if strict && len(param.Pointer.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Pointer: the field has no index to filter by")
 		}
@@ -1821,6 +1861,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 					return query, 0, false, false, "", xerrors.New("invalid filter of List: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.List.Filter.Value != nil && len(param.List.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of List: %#v has no filter type", param.List.Filter.Value)
 		}
 		if strict && len(param.List.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of List: the field has no index to filter by")
@@ -1860,6 +1904,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.PtrList.Filter.Value != nil && len(param.PtrList.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of PtrList: %#v has no filter type", param.PtrList.Filter.Value)
+		}
 		if strict && len(param.PtrList.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of PtrList: the field has no index to filter by")
 		}
@@ -1897,6 +1945,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 					return query, 0, false, false, "", xerrors.New("invalid filter of Map: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Map.Filter.Value != nil && len(param.Map.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Map: %#v has no filter type", param.Map.Filter.Value)
 		}
 		if strict && len(param.Map.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Map: the field has no index to filter by")
@@ -1947,6 +1999,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Nested.At.Filter.Value != nil && len(param.Nested.At.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Nested.At: %#v has no filter type", param.Nested.At.Filter.Value)
+		}
 		if strict && len(param.Nested.At.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Nested.At: the field has no index to filter by")
 		}
@@ -1984,6 +2040,10 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 					return query, 0, false, false, "", xerrors.New("invalid filter of Nested.Ptr: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Nested.Ptr.Filter.Value != nil && len(param.Nested.Ptr.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Nested.Ptr: %#v has no filter type", param.Nested.Ptr.Filter.Value)
 		}
 		if strict && len(param.Nested.Ptr.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Nested.Ptr: the field has no index to filter by")

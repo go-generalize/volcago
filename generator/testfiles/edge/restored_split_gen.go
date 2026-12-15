@@ -1290,6 +1290,10 @@ func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearch
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.ID.Filter.Value != nil && len(param.ID.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %#v has no filter type", param.ID.Filter.Value)
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1335,6 +1339,10 @@ func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearch
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Details.Left.Filter.Value != nil && len(param.Details.Left.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Details.Left: %#v has no filter type", param.Details.Left.Filter.Value)
+		}
 		if strict && len(param.Details.Left.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Details.Left: the field has no index to filter by")
 		}
@@ -1373,6 +1381,10 @@ func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearch
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Details.Right.Filter.Value != nil && len(param.Details.Right.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Details.Right: %#v has no filter type", param.Details.Right.Filter.Value)
+		}
 		if strict && len(param.Details.Right.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Details.Right: the field has no index to filter by")
 		}
@@ -1410,6 +1422,10 @@ func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearch
 					return query, 0, false, false, "", xerrors.New("invalid filter of Winner: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Winner.Filter.Value != nil && len(param.Winner.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Winner: %#v has no filter type", param.Winner.Filter.Value)
 		}
 		if strict && len(param.Winner.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Winner: the field has no index to filter by")

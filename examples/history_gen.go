@@ -1392,6 +1392,10 @@ func (repo *historyRepository) buildSearchQuery(param *HistorySearchParam, stric
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.ID.Filter.Value != nil && len(param.ID.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %#v has no filter type", param.ID.Filter.Value)
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1440,6 +1444,10 @@ func (repo *historyRepository) buildSearchQuery(param *HistorySearchParam, stric
 					return query, 0, false, false, "", xerrors.New("invalid filter of IsSubCollection: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.IsSubCollection.Filter.Value != nil && len(param.IsSubCollection.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of IsSubCollection: %#v has no filter type", param.IsSubCollection.Filter.Value)
 		}
 		if strict && len(param.IsSubCollection.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of IsSubCollection: the field has no index to filter by")

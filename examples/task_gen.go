@@ -1391,6 +1391,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.ID.Filter.Value != nil && len(param.ID.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %#v has no filter type", param.ID.Filter.Value)
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1435,6 +1439,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 					return query, 0, false, false, "", xerrors.New("invalid filter of Desc: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Desc.Filter.Value != nil && len(param.Desc.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %#v has no filter type", param.Desc.Filter.Value)
 		}
 		for _, chain := range param.Desc.QueryGroup {
 			query = query.Where("description", chain.Operator, chain.Value)
@@ -1570,6 +1578,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Created.Filter.Value != nil && len(param.Created.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Created: %#v has no filter type", param.Created.Filter.Value)
+		}
 		for _, chain := range param.Created.QueryGroup {
 			query = query.Where("created", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1641,6 +1653,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 					return query, 0, false, false, "", xerrors.New("invalid filter of ReservedDate: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.ReservedDate.Filter.Value != nil && len(param.ReservedDate.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ReservedDate: %#v has no filter type", param.ReservedDate.Filter.Value)
 		}
 		for _, chain := range param.ReservedDate.QueryGroup {
 			query = query.Where("reservedDate", chain.Operator, chain.Value)
@@ -1714,6 +1730,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Done.Filter.Value != nil && len(param.Done.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Done: %#v has no filter type", param.Done.Filter.Value)
+		}
 		for _, chain := range param.Done.QueryGroup {
 			query = query.Where("done", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1785,6 +1805,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 					return query, 0, false, false, "", xerrors.New("invalid filter of Done2: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Done2.Filter.Value != nil && len(param.Done2.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Done2: %#v has no filter type", param.Done2.Filter.Value)
 		}
 		for _, chain := range param.Done2.QueryGroup {
 			query = query.Where("done2", chain.Operator, chain.Value)
@@ -1858,6 +1882,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Count.Filter.Value != nil && len(param.Count.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count: %#v has no filter type", param.Count.Filter.Value)
+		}
 		for _, chain := range param.Count.QueryGroup {
 			query = query.Where("count", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1929,6 +1957,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 					return query, 0, false, false, "", xerrors.New("invalid filter of Count64: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Count64.Filter.Value != nil && len(param.Count64.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count64: %#v has no filter type", param.Count64.Filter.Value)
 		}
 		for _, chain := range param.Count64.QueryGroup {
 			query = query.Where("count64", chain.Operator, chain.Value)
@@ -2002,6 +2034,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.NameList.Filter.Value != nil && len(param.NameList.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of NameList: %#v has no filter type", param.NameList.Filter.Value)
+		}
 		for _, chain := range param.NameList.QueryGroup {
 			query = query.Where("nameList", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -2074,6 +2110,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Proportion.Filter.Value != nil && len(param.Proportion.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Proportion: %#v has no filter type", param.Proportion.Filter.Value)
+		}
 		for _, chain := range param.Proportion.QueryGroup {
 			query = query.Where("proportion", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -2140,6 +2180,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 					return query, 0, false, false, "", xerrors.New("invalid filter of TaskKind: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.TaskKind.Filter.Value != nil && len(param.TaskKind.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of TaskKind: %#v has no filter type", param.TaskKind.Filter.Value)
 		}
 		for _, chain := range param.TaskKind.QueryGroup {
 			query = query.Where("taskKind", chain.Operator, chain.Value)
@@ -2208,6 +2252,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Flag.Filter.Value != nil && len(param.Flag.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Flag: %#v has no filter type", param.Flag.Filter.Value)
+		}
 		if strict && len(param.Flag.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Flag: the field has no index to filter by")
 		}
@@ -2256,6 +2304,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 					return query, 0, false, false, "", xerrors.New("invalid filter of Inner.A: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Inner.A.Filter.Value != nil && len(param.Inner.A.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Inner.A: %#v has no filter type", param.Inner.A.Filter.Value)
 		}
 		for _, chain := range param.Inner.A.QueryGroup {
 			query = query.Where("inner.a", chain.Operator, chain.Value)
@@ -2324,6 +2376,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Inner.Code.Filter.Value != nil && len(param.Inner.Code.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Inner.Code: %#v has no filter type", param.Inner.Code.Filter.Value)
+		}
 		for _, chain := range param.Inner.Code.QueryGroup {
 			query = query.Where("inner.code", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -2390,6 +2446,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 					return query, 0, false, false, "", xerrors.New("invalid filter of Inner.Email: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Inner.Email.Filter.Value != nil && len(param.Inner.Email.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Inner.Email: %#v has no filter type", param.Inner.Email.Filter.Value)
 		}
 		for _, chain := range param.Inner.Email.QueryGroup {
 			query = query.Where("inner.Email", chain.Operator, chain.Value)
@@ -2458,6 +2518,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.InnerRef.A.Filter.Value != nil && len(param.InnerRef.A.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of InnerRef.A: %#v has no filter type", param.InnerRef.A.Filter.Value)
+		}
 		for _, chain := range param.InnerRef.A.QueryGroup {
 			query = query.Where("innerRef.a", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -2524,6 +2588,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 					return query, 0, false, false, "", xerrors.New("invalid filter of InnerRef.Code: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.InnerRef.Code.Filter.Value != nil && len(param.InnerRef.Code.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of InnerRef.Code: %#v has no filter type", param.InnerRef.Code.Filter.Value)
 		}
 		for _, chain := range param.InnerRef.Code.QueryGroup {
 			query = query.Where("innerRef.code", chain.Operator, chain.Value)
@@ -2592,6 +2660,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.InnerRef.Email.Filter.Value != nil && len(param.InnerRef.Email.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of InnerRef.Email: %#v has no filter type", param.InnerRef.Email.Filter.Value)
+		}
 		for _, chain := range param.InnerRef.Email.QueryGroup {
 			query = query.Where("innerRef.Email", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -2658,6 +2730,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 					return query, 0, false, false, "", xerrors.New("invalid filter of InnerMap: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.InnerMap.Filter.Value != nil && len(param.InnerMap.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of InnerMap: %#v has no filter type", param.InnerMap.Filter.Value)
 		}
 		if strict && len(param.InnerMap.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of InnerMap: the field has no index to filter by")

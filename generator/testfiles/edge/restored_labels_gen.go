@@ -1345,6 +1345,10 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.ID.Filter.Value != nil && len(param.ID.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %#v has no filter type", param.ID.Filter.Value)
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1389,6 +1393,10 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 					return query, 0, false, false, "", xerrors.New("invalid filter of A: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.A.Filter.Value != nil && len(param.A.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of A: %#v has no filter type", param.A.Filter.Value)
 		}
 		for _, chain := range param.A.QueryGroup {
 			query = query.Where("A", chain.Operator, chain.Value)
@@ -1462,6 +1470,10 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.A1.Filter.Value != nil && len(param.A1.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of A1: %#v has no filter type", param.A1.Filter.Value)
+		}
 		for _, chain := range param.A1.QueryGroup {
 			query = query.Where("a1", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1534,6 +1546,10 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Aad.Filter.Value != nil && len(param.Aad.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Aad: %#v has no filter type", param.Aad.Filter.Value)
+		}
 		for _, chain := range param.Aad.QueryGroup {
 			query = query.Where("aad", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1605,6 +1621,10 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 					return query, 0, false, false, "", xerrors.New("invalid filter of A12B: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.A12B.Filter.Value != nil && len(param.A12B.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of A12B: %#v has no filter type", param.A12B.Filter.Value)
 		}
 		for _, chain := range param.A12B.QueryGroup {
 			query = query.Where("a12b", chain.Operator, chain.Value)

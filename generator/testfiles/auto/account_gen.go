@@ -1280,6 +1280,10 @@ func (repo *accountRepository) buildSearchQuery(param *AccountSearchParam, stric
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.ID.Filter.Value != nil && len(param.ID.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %#v has no filter type", param.ID.Filter.Value)
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1325,6 +1329,10 @@ func (repo *accountRepository) buildSearchQuery(param *AccountSearchParam, stric
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Email.Filter.Value != nil && len(param.Email.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Email: %#v has no filter type", param.Email.Filter.Value)
+		}
 		if strict && len(param.Email.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Email: the field has no index to filter by")
 		}
@@ -1362,6 +1370,10 @@ func (repo *accountRepository) buildSearchQuery(param *AccountSearchParam, stric
 					return query, 0, false, false, "", xerrors.New("invalid filter of Handle: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Handle.Filter.Value != nil && len(param.Handle.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Handle: %#v has no filter type", param.Handle.Filter.Value)
 		}
 		if strict && len(param.Handle.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Handle: the field has no index to filter by")

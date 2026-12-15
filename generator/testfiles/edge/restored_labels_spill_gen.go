@@ -1344,6 +1344,10 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.ID.Filter.Value != nil && len(param.ID.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %#v has no filter type", param.ID.Filter.Value)
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1388,6 +1392,10 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 					return query, 0, false, false, "", xerrors.New("invalid filter of Aardvark: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Aardvark.Filter.Value != nil && len(param.Aardvark.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Aardvark: %#v has no filter type", param.Aardvark.Filter.Value)
 		}
 		for _, chain := range param.Aardvark.QueryGroup {
 			query = query.Where("aardvark", chain.Operator, chain.Value)
@@ -1461,6 +1469,10 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Abacus.Filter.Value != nil && len(param.Abacus.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Abacus: %#v has no filter type", param.Abacus.Filter.Value)
+		}
 		for _, chain := range param.Abacus.QueryGroup {
 			query = query.Where("abacus", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1533,6 +1545,10 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.A1.Filter.Value != nil && len(param.A1.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of A1: %#v has no filter type", param.A1.Filter.Value)
+		}
 		for _, chain := range param.A1.QueryGroup {
 			query = query.Where("A1", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1604,6 +1620,10 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 					return query, 0, false, false, "", xerrors.New("invalid filter of Acorn: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Acorn.Filter.Value != nil && len(param.Acorn.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Acorn: %#v has no filter type", param.Acorn.Filter.Value)
 		}
 		for _, chain := range param.Acorn.QueryGroup {
 			query = query.Where("acorn", chain.Operator, chain.Value)

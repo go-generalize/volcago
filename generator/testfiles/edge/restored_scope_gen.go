@@ -1294,6 +1294,10 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.ID.Filter.Value != nil && len(param.ID.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %#v has no filter type", param.ID.Filter.Value)
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1339,6 +1343,10 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Public.Filter.Value != nil && len(param.Public.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Public: %#v has no filter type", param.Public.Filter.Value)
+		}
 		if strict && len(param.Public.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Public: the field has no index to filter by")
 		}
@@ -1376,6 +1384,10 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 					return query, 0, false, false, "", xerrors.New("invalid filter of A.B: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.A.B.Filter.Value != nil && len(param.A.B.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of A.B: %#v has no filter type", param.A.B.Filter.Value)
 		}
 		if strict && len(param.A.B.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of A.B: the field has no index to filter by")
@@ -1415,6 +1427,10 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.A_B.Filter.Value != nil && len(param.A_B.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of A_B: %#v has no filter type", param.A_B.Filter.Value)
+		}
 		if strict && len(param.A_B.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of A_B: the field has no index to filter by")
 		}
@@ -1453,6 +1469,10 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.C.Filter.Value != nil && len(param.C.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of C: %#v has no filter type", param.C.Filter.Value)
+		}
 		if strict && len(param.C.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of C: the field has no index to filter by")
 		}
@@ -1490,6 +1510,10 @@ func (repo *restoredScopeRepository) buildSearchQuery(param *RestoredScopeSearch
 					return query, 0, false, false, "", xerrors.New("invalid filter of Note: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Note.Filter.Value != nil && len(param.Note.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Note: %#v has no filter type", param.Note.Filter.Value)
 		}
 		if strict && len(param.Note.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Note: the field has no index to filter by")

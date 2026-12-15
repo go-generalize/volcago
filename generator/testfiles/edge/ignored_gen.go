@@ -1290,6 +1290,10 @@ func (repo *ignoredRepository) buildSearchQuery(param *IgnoredSearchParam, stric
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.ID.Filter.Value != nil && len(param.ID.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %#v has no filter type", param.ID.Filter.Value)
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1335,6 +1339,10 @@ func (repo *ignoredRepository) buildSearchQuery(param *IgnoredSearchParam, stric
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Name.Filter.Value != nil && len(param.Name.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Name: %#v has no filter type", param.Name.Filter.Value)
+		}
 		if strict && len(param.Name.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Name: the field has no index to filter by")
 		}
@@ -1373,6 +1381,10 @@ func (repo *ignoredRepository) buildSearchQuery(param *IgnoredSearchParam, stric
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.JSONOnly.Filter.Value != nil && len(param.JSONOnly.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of JSONOnly: %#v has no filter type", param.JSONOnly.Filter.Value)
+		}
 		if strict && len(param.JSONOnly.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of JSONOnly: the field has no index to filter by")
 		}
@@ -1410,6 +1422,10 @@ func (repo *ignoredRepository) buildSearchQuery(param *IgnoredSearchParam, stric
 					return query, 0, false, false, "", xerrors.New("invalid filter of Nested.Kept: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Nested.Kept.Filter.Value != nil && len(param.Nested.Kept.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Nested.Kept: %#v has no filter type", param.Nested.Kept.Filter.Value)
 		}
 		if strict && len(param.Nested.Kept.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Nested.Kept: the field has no index to filter by")

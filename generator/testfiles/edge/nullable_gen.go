@@ -1385,6 +1385,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.ID.Filter.Value != nil && len(param.ID.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %#v has no filter type", param.ID.Filter.Value)
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1429,6 +1433,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 					return query, 0, false, false, "", xerrors.New("invalid filter of First.Name: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.First.Name.Filter.Value != nil && len(param.First.Name.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of First.Name: %#v has no filter type", param.First.Name.Filter.Value)
 		}
 		for _, chain := range param.First.Name.QueryGroup {
 			query = query.Where("first.name", chain.Operator, chain.Value)
@@ -1497,6 +1505,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Second.Name.Filter.Value != nil && len(param.Second.Name.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Second.Name: %#v has no filter type", param.Second.Name.Filter.Value)
+		}
 		for _, chain := range param.Second.Name.QueryGroup {
 			query = query.Where("second.name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1563,6 +1575,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 					return query, 0, false, false, "", xerrors.New("invalid filter of Third.Left.Name: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Third.Left.Name.Filter.Value != nil && len(param.Third.Left.Name.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Left.Name: %#v has no filter type", param.Third.Left.Name.Filter.Value)
 		}
 		for _, chain := range param.Third.Left.Name.QueryGroup {
 			query = query.Where("third.left.name", chain.Operator, chain.Value)
@@ -1631,6 +1647,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Third.Right.Name.Filter.Value != nil && len(param.Third.Right.Name.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Right.Name: %#v has no filter type", param.Third.Right.Name.Filter.Value)
+		}
 		for _, chain := range param.Third.Right.Name.QueryGroup {
 			query = query.Where("third.right.name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1697,6 +1717,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 					return query, 0, false, false, "", xerrors.New("invalid filter of Third.Note: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Third.Note.Filter.Value != nil && len(param.Third.Note.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Note: %#v has no filter type", param.Third.Note.Filter.Value)
 		}
 		for _, chain := range param.Third.Note.QueryGroup {
 			query = query.Where("third.note", chain.Operator, chain.Value)
@@ -1765,6 +1789,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Plain.Filter.Value != nil && len(param.Plain.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Plain: %#v has no filter type", param.Plain.Filter.Value)
+		}
 		for _, chain := range param.Plain.QueryGroup {
 			query = query.Where("plain", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1832,6 +1860,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Value.Name.Filter.Value != nil && len(param.Value.Name.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Value.Name: %#v has no filter type", param.Value.Name.Filter.Value)
+		}
 		for _, chain := range param.Value.Name.QueryGroup {
 			query = query.Where("value.name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1898,6 +1930,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 					return query, 0, false, false, "", xerrors.New("invalid filter of Last: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Last.Filter.Value != nil && len(param.Last.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Last: %#v has no filter type", param.Last.Filter.Value)
 		}
 		for _, chain := range param.Last.QueryGroup {
 			query = query.Where("last", chain.Operator, chain.Value)

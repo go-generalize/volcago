@@ -1292,6 +1292,10 @@ func (repo *restoredGenericRepository) buildSearchQuery(param *RestoredGenericSe
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.ID.Filter.Value != nil && len(param.ID.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %#v has no filter type", param.ID.Filter.Value)
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1337,6 +1341,10 @@ func (repo *restoredGenericRepository) buildSearchQuery(param *RestoredGenericSe
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.R.Filter.Value != nil && len(param.R.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of R: %#v has no filter type", param.R.Filter.Value)
+		}
 		if strict && len(param.R.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of R: the field has no index to filter by")
 		}
@@ -1374,6 +1382,10 @@ func (repo *restoredGenericRepository) buildSearchQuery(param *RestoredGenericSe
 					return query, 0, false, false, "", xerrors.New("invalid filter of Payload.Value: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Payload.Value.Filter.Value != nil && len(param.Payload.Value.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Payload.Value: %#v has no filter type", param.Payload.Value.Filter.Value)
 		}
 		if strict && len(param.Payload.Value.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Payload.Value: the field has no index to filter by")
@@ -1413,6 +1425,10 @@ func (repo *restoredGenericRepository) buildSearchQuery(param *RestoredGenericSe
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Payload.Y.Filter.Value != nil && len(param.Payload.Y.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Payload.Y: %#v has no filter type", param.Payload.Y.Filter.Value)
+		}
 		if strict && len(param.Payload.Y.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Payload.Y: the field has no index to filter by")
 		}
@@ -1450,6 +1466,10 @@ func (repo *restoredGenericRepository) buildSearchQuery(param *RestoredGenericSe
 					return query, 0, false, false, "", xerrors.New("invalid filter of S: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.S.Filter.Value != nil && len(param.S.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of S: %#v has no filter type", param.S.Filter.Value)
 		}
 		if strict && len(param.S.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of S: the field has no index to filter by")

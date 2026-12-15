@@ -1533,6 +1533,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.ID.Filter.Value != nil && len(param.ID.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %#v has no filter type", param.ID.Filter.Value)
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1577,6 +1581,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					return query, 0, false, false, "", xerrors.New("invalid filter of Name: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Name.Filter.Value != nil && len(param.Name.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Name: %#v has no filter type", param.Name.Filter.Value)
 		}
 		for _, chain := range param.Name.QueryGroup {
 			query = query.Where("name", chain.Operator, chain.Value)
@@ -1667,6 +1675,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Group.Filter.Value != nil && len(param.Group.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Group: %#v has no filter type", param.Group.Filter.Value)
+		}
 		for _, chain := range param.Group.QueryGroup {
 			query = query.Where("group", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1755,6 +1767,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					return query, 0, false, false, "", xerrors.New("invalid filter of Count: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Count.Filter.Value != nil && len(param.Count.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count: %#v has no filter type", param.Count.Filter.Value)
 		}
 		for _, chain := range param.Count.QueryGroup {
 			query = query.Where("count", chain.Operator, chain.Value)
@@ -1845,6 +1861,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Price.Filter.Value != nil && len(param.Price.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Price: %#v has no filter type", param.Price.Filter.Value)
+		}
 		for _, chain := range param.Price.QueryGroup {
 			query = query.Where("price", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1933,6 +1953,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					return query, 0, false, false, "", xerrors.New("invalid filter of Discount: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Discount.Filter.Value != nil && len(param.Discount.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Discount: %#v has no filter type", param.Discount.Filter.Value)
 		}
 		for _, chain := range param.Discount.QueryGroup {
 			query = query.Where("discount", chain.Operator, chain.Value)
@@ -2023,6 +2047,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Elapsed.Filter.Value != nil && len(param.Elapsed.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Elapsed: %#v has no filter type", param.Elapsed.Filter.Value)
+		}
 		for _, chain := range param.Elapsed.QueryGroup {
 			query = query.Where("elapsed", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -2111,6 +2139,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					return query, 0, false, false, "", xerrors.New("invalid filter of Net: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Net.Filter.Value != nil && len(param.Net.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Net: %#v has no filter type", param.Net.Filter.Value)
 		}
 		for _, chain := range param.Net.QueryGroup {
 			query = query.Where("net/total", chain.Operator, chain.Value)
@@ -2201,6 +2233,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Scores.Filter.Value != nil && len(param.Scores.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Scores: %#v has no filter type", param.Scores.Filter.Value)
+		}
 		if strict && len(param.Scores.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Scores: the field has no index to filter by")
 		}
@@ -2249,6 +2285,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					return query, 0, false, false, "", xerrors.New("invalid filter of Code: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Code.Filter.Value != nil && len(param.Code.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %#v has no filter type", param.Code.Filter.Value)
 		}
 		for _, chain := range param.Code.QueryGroup {
 			query = query.Where("code", chain.Operator, chain.Value)
@@ -2391,6 +2431,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.TenantID.Filter.Value != nil && len(param.TenantID.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of TenantID: %#v has no filter type", param.TenantID.Filter.Value)
+		}
 		for _, chain := range param.TenantID.QueryGroup {
 			query = query.Where("tenant.id", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -2479,6 +2523,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					return query, 0, false, false, "", xerrors.New("invalid filter of CreatedAt: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.CreatedAt.Filter.Value != nil && len(param.CreatedAt.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedAt: %#v has no filter type", param.CreatedAt.Filter.Value)
 		}
 		for _, chain := range param.CreatedAt.QueryGroup {
 			query = query.Where("createdAt", chain.Operator, chain.Value)
@@ -2569,6 +2617,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.CreatedBy.Filter.Value != nil && len(param.CreatedBy.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedBy: %#v has no filter type", param.CreatedBy.Filter.Value)
+		}
 		for _, chain := range param.CreatedBy.QueryGroup {
 			query = query.Where("createdBy", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -2657,6 +2709,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					return query, 0, false, false, "", xerrors.New("invalid filter of UpdatedAt: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.UpdatedAt.Filter.Value != nil && len(param.UpdatedAt.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedAt: %#v has no filter type", param.UpdatedAt.Filter.Value)
 		}
 		for _, chain := range param.UpdatedAt.QueryGroup {
 			query = query.Where("updatedAt", chain.Operator, chain.Value)
@@ -2747,6 +2803,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.UpdatedBy.Filter.Value != nil && len(param.UpdatedBy.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedBy: %#v has no filter type", param.UpdatedBy.Filter.Value)
+		}
 		for _, chain := range param.UpdatedBy.QueryGroup {
 			query = query.Where("updatedBy", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -2835,6 +2895,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					return query, 0, false, false, "", xerrors.New("invalid filter of DeletedAt: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.DeletedAt.Filter.Value != nil && len(param.DeletedAt.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedAt: %#v has no filter type", param.DeletedAt.Filter.Value)
 		}
 		for _, chain := range param.DeletedAt.QueryGroup {
 			query = query.Where("deletedAt", chain.Operator, chain.Value)
@@ -2925,6 +2989,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.DeletedBy.Filter.Value != nil && len(param.DeletedBy.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedBy: %#v has no filter type", param.DeletedBy.Filter.Value)
+		}
 		for _, chain := range param.DeletedBy.QueryGroup {
 			query = query.Where("deletedBy", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -3013,6 +3081,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					return query, 0, false, false, "", xerrors.New("invalid filter of Version: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Version.Filter.Value != nil && len(param.Version.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Version: %#v has no filter type", param.Version.Filter.Value)
 		}
 		for _, chain := range param.Version.QueryGroup {
 			query = query.Where("version", chain.Operator, chain.Value)

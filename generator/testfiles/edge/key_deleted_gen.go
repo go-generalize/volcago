@@ -1282,6 +1282,10 @@ func (repo *keyDeletedRepository) buildSearchQuery(param *KeyDeletedSearchParam,
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Deleted.Filter.Value != nil && len(param.Deleted.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Deleted: %#v has no filter type", param.Deleted.Filter.Value)
+		}
 		if strict && len(param.Deleted.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Deleted: the field has no index to filter by")
 		}
@@ -1326,6 +1330,10 @@ func (repo *keyDeletedRepository) buildSearchQuery(param *KeyDeletedSearchParam,
 					return query, 0, false, false, "", xerrors.New("invalid filter of Name: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Name.Filter.Value != nil && len(param.Name.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Name: %#v has no filter type", param.Name.Filter.Value)
 		}
 		if strict && len(param.Name.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Name: the field has no index to filter by")

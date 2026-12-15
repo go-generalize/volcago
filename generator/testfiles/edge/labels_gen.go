@@ -1356,6 +1356,10 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.ID.Filter.Value != nil && len(param.ID.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %#v has no filter type", param.ID.Filter.Value)
+		}
 		if strict && len(param.ID.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
@@ -1400,6 +1404,10 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 					return query, 0, false, false, "", xerrors.New("invalid filter of UserName: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.UserName.Filter.Value != nil && len(param.UserName.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UserName: %#v has no filter type", param.UserName.Filter.Value)
 		}
 		for _, chain := range param.UserName.QueryGroup {
 			query = query.Where("userName", chain.Operator, chain.Value)
@@ -1468,6 +1476,10 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.UserNote.Filter.Value != nil && len(param.UserNote.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UserNote: %#v has no filter type", param.UserNote.Filter.Value)
+		}
 		for _, chain := range param.UserNote.QueryGroup {
 			query = query.Where("userNote", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1534,6 +1546,10 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 					return query, 0, false, false, "", xerrors.New("invalid filter of UsedName: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.UsedName.Filter.Value != nil && len(param.UsedName.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UsedName: %#v has no filter type", param.UsedName.Filter.Value)
 		}
 		for _, chain := range param.UsedName.QueryGroup {
 			query = query.Where("usedName", chain.Operator, chain.Value)
@@ -1620,6 +1636,10 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.NickName.Filter.Value != nil && len(param.NickName.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of NickName: %#v has no filter type", param.NickName.Filter.Value)
+		}
 		for _, chain := range param.NickName.QueryGroup {
 			query = query.Where("nickName", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1686,6 +1706,10 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 					return query, 0, false, false, "", xerrors.New("invalid filter of Nested.UserName: a nil query")
 				}
 			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Nested.UserName.Filter.Value != nil && len(param.Nested.UserName.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Nested.UserName: %#v has no filter type", param.Nested.UserName.Filter.Value)
 		}
 		for _, chain := range param.Nested.UserName.QueryGroup {
 			query = query.Where("nested.userName", chain.Operator, chain.Value)
