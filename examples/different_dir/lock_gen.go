@@ -1524,6 +1524,9 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam, strict bool
 		if strict && len(param.Flag.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Flag: the field has no index to filter by")
 		}
+		if strict && param.Flag.OrderByDirection != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid order of Flag: the search does not order by a map field")
+		}
 		for _, chain := range param.Flag.QueryGroup {
 			items, ok := chain.Value.(map[string]float64)
 			if !ok {
@@ -1595,6 +1598,9 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam, strict bool
 		}
 		if strict && len(param.MapInterface.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of MapInterface: the field has no index to filter by")
+		}
+		if strict && param.MapInterface.OrderByDirection != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid order of MapInterface: the search does not order by a map field")
 		}
 		for _, chain := range param.MapInterface.QueryGroup {
 			items, ok := chain.Value.(map[string]interface{})

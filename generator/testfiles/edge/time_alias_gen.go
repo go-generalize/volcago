@@ -1824,6 +1824,9 @@ func (repo *aliasedTimeRepository) buildSearchQuery(param *AliasedTimeSearchPara
 		if strict && len(param.Map.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Map: the field has no index to filter by")
 		}
+		if strict && param.Map.OrderByDirection != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid order of Map: the search does not order by a map field")
+		}
 		for _, chain := range param.Map.QueryGroup {
 			items, ok := chain.Value.(map[string]interface{})
 			if !ok {

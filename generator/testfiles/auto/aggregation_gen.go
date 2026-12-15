@@ -1961,6 +1961,9 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if strict && len(param.Scores.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Scores: the field has no index to filter by")
 		}
+		if strict && param.Scores.OrderByDirection != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid order of Scores: the search does not order by a map field")
+		}
 		for _, chain := range param.Scores.QueryGroup {
 			items, ok := chain.Value.(map[string]float64)
 			if !ok {

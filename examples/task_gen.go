@@ -2053,6 +2053,9 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if strict && len(param.Flag.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Flag: the field has no index to filter by")
 		}
+		if strict && param.Flag.OrderByDirection != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid order of Flag: the search does not order by a map field")
+		}
 		for _, chain := range param.Flag.QueryGroup {
 			items, ok := chain.Value.(map[string]float64)
 			if !ok {
@@ -2444,6 +2447,9 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		if strict && len(param.InnerMap.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of InnerMap: the field has no index to filter by")
+		}
+		if strict && param.InnerMap.OrderByDirection != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid order of InnerMap: the search does not order by a map field")
 		}
 		for _, chain := range param.InnerMap.QueryGroup {
 			items, ok := chain.Value.(map[string]interface{})

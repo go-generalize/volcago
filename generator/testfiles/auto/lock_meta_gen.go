@@ -1463,6 +1463,9 @@ func (repo *lockMetaRepository) buildSearchQuery(param *LockMetaSearchParam, str
 		if strict && len(param.Flag.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of Flag: the field has no index to filter by")
 		}
+		if strict && param.Flag.OrderByDirection != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid order of Flag: the search does not order by a map field")
+		}
 		for _, chain := range param.Flag.QueryGroup {
 			items, ok := chain.Value.(map[string]float64)
 			if !ok {
