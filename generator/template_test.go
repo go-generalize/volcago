@@ -484,7 +484,7 @@ func TestAggregationRefusedFilters(t *testing.T) {
 func TestAggregationRefusedSoftDelete(t *testing.T) {
 	const meta = "type Meta struct {\n\tCreatedAt time.Time\n\tCreatedBy string\n\tUpdatedAt time.Time\n\tUpdatedBy string\n" +
 		"\tDeletedAt *time.Time %s\n\tDeletedBy string\n\tVersion int\n}\n\n"
-	const refused = "the search would read another path than the one of DeletedAt"
+	const refused = "deleted documents cannot be left out"
 	for _, tc := range []struct {
 		tag     string
 		field   string // a field of the model before Meta
@@ -492,6 +492,7 @@ func TestAggregationRefusedSoftDelete(t *testing.T) {
 	}{
 		{tag: "", refused: false},
 		{tag: "`firestore:\"retention.deleted\"`", refused: true},
+		{tag: "`firestore:\"deleted_at,omitempty\"`", refused: true},
 		// The generated code sets the DeletedAt of the model, but the parser gives that of Meta.
 		{
 			tag:     "`firestore:\"legacy_deleted_at\"`",

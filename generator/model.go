@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -84,6 +85,7 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 		g.param.storedPaths = map[string]bool{}
 		firestorePaths(g.parsed.goStruct, "", g.param.storedPaths, map[*gotypes.Struct]bool{})
 		g.param.selectedPath = g.selectedPath
+		g.param.deletedAtOmitEmpty = g.selectedOmitEmpty(metaDeletedAt)
 		if name := taggedEmbedding(g.parsed.goStruct, map[*gotypes.Struct]bool{}); name != "" {
 			return nil, xerrors.Errorf(
 				"-aggregation does not support the embedded field %s with a name or - in its firestore tag: "+
@@ -695,6 +697,40 @@ func (g *modelBuilder) selectedPath(name string) (string, bool) {
 	}
 
 	return strings.Join(segments, "."), true
+}
+
+// selectedOmitEmpty is whether the field that name selects on a pointer to the model has omitempty in
+// its firestore tag, so that the SDK does not store its zero value.
+func (g *modelBuilder) selectedOmitEmpty(name string) bool {
+	if g.parsed.goNamed == nil {
+		return false
+	}
+	obj, _, _ := gotypes.LookupFieldOrMethod(gotypes.NewPointer(g.parsed.goNamed), true, g.parsed.goPkg, name)
+	field, ok := obj.(*gotypes.Var)
+	if !ok {
+		return false
+	}
+	tag := fieldTag(g.parsed.goStruct, field, map[*gotypes.Struct]bool{})
+
+	return slices.Contains(strings.Split(reflect.StructTag(tag).Get("firestore"), ",")[1:], "omitempty")
+}
+
+// fieldTag is the tag of field in s or in a struct in it, "" when it is not there.
+func fieldTag(s *gotypes.Struct, field *gotypes.Var, seen map[*gotypes.Struct]bool) string {
+	if s == nil || seen[s] {
+		return ""
+	}
+	seen[s] = true
+	for i := 0; i < s.NumFields(); i++ {
+		if s.Field(i) == field {
+			return s.Tag(i)
+		}
+		if tag := fieldTag(goStructOf(s.Field(i).Type()), field, seen); tag != "" {
+			return tag
+		}
+	}
+
+	return ""
 }
 
 // firestorePaths adds to paths the Firestore paths of the fields of s, and of the structs in it, under

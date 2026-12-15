@@ -244,6 +244,12 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 			return query, 0, false, false, "", xerrors.New("deleted documents cannot be left out: the search would read another path than the one of DeletedAt")
 		}
 {{- 	end }}
+{{- 	if $.DeletedAtOmitEmpty }}
+		if strict {
+			// The SDK does not store a nil DeletedAt with omitempty, and the search finds an explicit null only.
+			return query, 0, false, false, "", xerrors.New("deleted documents cannot be left out: DeletedAt has omitempty, so the documents that are not deleted have no null in it")
+		}
+{{- 	end }}
 		query = query.Where("{{ (LookUpFieldByName .FieldInfos "DeletedAt").FsTag }}", OpTypeEqual, nil)
 	}
 {{- end }}
