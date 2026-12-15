@@ -280,6 +280,14 @@ func TestAggregationByParam(t *testing.T) {
 			t.Errorf("CountByParam() = %d, %v, want the error of the index filter", got, err)
 		}
 
+		// The search orders by Asc and Desc only, also without a cursor.
+		param = inGroup(group)
+		param.Count = model.NewQueryChainer()
+		param.Count.OrderByDirection = -1
+		if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "invalid order of Count") {
+			t.Errorf("CountByParam() = %d, %v, want the error of the direction", got, err)
+		}
+
 		// The search does not order by a map field.
 		param = inGroup(group)
 		param.Scores = model.NewQueryChainer().Asc()
