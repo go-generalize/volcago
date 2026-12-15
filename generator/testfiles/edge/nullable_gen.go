@@ -1318,29 +1318,80 @@ func (repo *nullableRepository) runQueryToLast(v interface{}, query firestore.Qu
 	return subjects, nil
 }
 
-// BUG(54m): there may be potential bugs
-func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSearchParam) ([]*Nullable, *PagingResult, error) {
-	query := func() firestore.Query {
+// cursorError is why BuildCursorQuery would leave out the cursor of qc, nil when it would not or when qc
+// has no cursor. ordered is whether the field of qc can take an order. It is a method of the repository,
+// not of QueryChainer, so that the repository builds with a query_chain_gen.go of an older volcago.
+func (repo *nullableRepository) cursorError(qc *QueryChainer, ordered bool) error {
+	c := qc.cursor
+	set := 0
+	for _, is := range []bool{c.isStartAt, c.isStartAfter, c.isEndAt, c.isEndBefore} {
+		if is {
+			set++
+		}
+	}
+	switch {
+	case set == 0:
+		return nil
+	case !ordered:
+		return xerrors.New("the field takes no cursor")
+	case set > 1:
+		return xerrors.New("a QueryChainer keeps one cursor, which another replaced")
+	case len(c.values) == 0:
+		return xerrors.New("the cursor has no value")
+	case qc.OrderByDirection != firestore.Asc && qc.OrderByDirection != firestore.Desc:
+		return xerrors.New("the cursor needs an order of the same QueryChainer")
+	}
+
+	return nil
+} // buildSearchQuery builds the query of param: its filters, its orders and the cursors of its QueryChainers.
+// lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
+// needs. idOrdered is whether one of them is by the document ID. bounded is whether a QueryChainer gives
+// the query a cursor of field values, which has to have a value for each order, so that the cursor
+// options cannot add the document ID order. unordered is a field with a range filter that the param
+// does not order by. Firestore orders the query by it after the explicit orders, but after the document
+// ID once a cursor gives that order, so that the pages of CursorBefore and CursorExclusive could skip or
+// repeat documents. With strict, a filter that a QueryChainer, the type of a map field or an indexer
+// leaves out is an error, as are an empty map filter, a cursor that the query would lose or replace,
+// one with a nil snapshot or that of a missing document, and one that the query rejects, whose error a
+// later cursor would clear. The search, unlike an aggregation, has always ignored them, and its
+// CursorKey replaces the cursors of the QueryChainers.
+func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, strict bool) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
+	query = func() firestore.Query {
 		return repo.GetCollection().Query
 	}()
-	// lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
-	// needs. idOrdered is whether one of them is by the document ID.
-	var lastDirection firestore.Direction
-	idOrdered := false
-	// bounded is whether a QueryChainer of the param gives the query a cursor of field values, which
-	// has to have a value for each order, so that the cursor options cannot add the document ID order.
-	bounded := false
-	// unordered is a field with a range filter that the param does not order by. Firestore orders the
-	// query by it after the explicit orders, but after the document ID once a cursor gives that order,
-	// so that the pages of CursorBefore and CursorExclusive could skip or repeat documents.
-	unordered := ""
-	before, exclusive := param.CursorBefore, param.CursorExclusive
+	// The cursors of the QueryChainers are set last, after the check of the filters.
+	var cursors []*QueryChainer
 	filters := xim.NewFilters(&xim.Config{
 		IgnoreCase:         true,
 		SaveNoFiltersIndex: true,
 	})
 
 	if param.ID != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.ID.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
+		}
+		if err := repo.cursorError(param.ID, true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.ID.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of ID: %d is not Asc or Desc", direction)
+		}
+		if strict {
+			for _, chain := range param.ID.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of ID: a nil query")
+				}
+			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.ID.Filter.Value != nil && len(param.ID.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %#v has no filter type", param.ID.Filter.Value)
+		}
+		if strict && len(param.ID.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
+		}
 		for _, chain := range param.ID.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -1353,7 +1404,7 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 				}
 				value = docRefs
 			default:
-				return nil, nil, xerrors.Errorf("document id can only be of type `string` and `[]string`. value: %#v", chain.Value)
+				return query, 0, false, false, "", xerrors.Errorf("document id can only be of type `string` and `[]string`. value: %#v", chain.Value)
 			}
 			query = query.Where(firestore.DocumentID, chain.Operator, value)
 		}
@@ -1361,10 +1412,32 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 			query = query.OrderBy(firestore.DocumentID, direction)
 			lastDirection, idOrdered = direction, true
 			bounded = bounded || len(param.ID.cursor.values) != 0
-			query = param.ID.BuildCursorQuery(query)
+			cursors = append(cursors, param.ID)
 		}
 	}
 	if param.First.Name != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.First.Name.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of First.Name: %w", err)
+		}
+		if err := repo.cursorError(param.First.Name, true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of First.Name: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.First.Name.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of First.Name: %d is not Asc or Desc", direction)
+		}
+		if strict {
+			for _, chain := range param.First.Name.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of First.Name: a nil query")
+				}
+			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.First.Name.Filter.Value != nil && len(param.First.Name.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of First.Name: %#v has no filter type", param.First.Name.Filter.Value)
+		}
 		for _, chain := range param.First.Name.QueryGroup {
 			query = query.Where("first.name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1378,25 +1451,64 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 			query = query.OrderBy("first.name", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.First.Name.cursor.values) != 0
-			query = param.First.Name.BuildCursorQuery(query)
+			cursors = append(cursors, param.First.Name)
 		}
 		value, ok := param.First.Name.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of First.Name: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.First.Name.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(NullableIndexLabelFirst_NameEqual, param.First.Name.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(NullableIndexLabelFirst_NameEqual, param.First.Name.Filter.Value)
+						continue
+					}
+					target.Add(NullableIndexLabelFirst_NameEqual, value)
 				}
-				filters.Add(NullableIndexLabelFirst_NameEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of First.Name: %#v gives no token to filter by", param.First.Name.Filter.Value)
+				}
 			}
 		}
 	}
 	if param.Second.Name != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Second.Name.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Second.Name: %w", err)
+		}
+		if err := repo.cursorError(param.Second.Name, true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Second.Name: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Second.Name.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Second.Name: %d is not Asc or Desc", direction)
+		}
+		if strict {
+			for _, chain := range param.Second.Name.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Second.Name: a nil query")
+				}
+			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Second.Name.Filter.Value != nil && len(param.Second.Name.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Second.Name: %#v has no filter type", param.Second.Name.Filter.Value)
+		}
 		for _, chain := range param.Second.Name.QueryGroup {
 			query = query.Where("second.name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1410,25 +1522,64 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 			query = query.OrderBy("second.name", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Second.Name.cursor.values) != 0
-			query = param.Second.Name.BuildCursorQuery(query)
+			cursors = append(cursors, param.Second.Name)
 		}
 		value, ok := param.Second.Name.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Second.Name: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Second.Name.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(NullableIndexLabelSecond_NameEqual, param.Second.Name.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(NullableIndexLabelSecond_NameEqual, param.Second.Name.Filter.Value)
+						continue
+					}
+					target.Add(NullableIndexLabelSecond_NameEqual, value)
 				}
-				filters.Add(NullableIndexLabelSecond_NameEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Second.Name: %#v gives no token to filter by", param.Second.Name.Filter.Value)
+				}
 			}
 		}
 	}
 	if param.Third.Left.Name != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Third.Left.Name.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Left.Name: %w", err)
+		}
+		if err := repo.cursorError(param.Third.Left.Name, true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Third.Left.Name: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Third.Left.Name.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Third.Left.Name: %d is not Asc or Desc", direction)
+		}
+		if strict {
+			for _, chain := range param.Third.Left.Name.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Third.Left.Name: a nil query")
+				}
+			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Third.Left.Name.Filter.Value != nil && len(param.Third.Left.Name.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Left.Name: %#v has no filter type", param.Third.Left.Name.Filter.Value)
+		}
 		for _, chain := range param.Third.Left.Name.QueryGroup {
 			query = query.Where("third.left.name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1442,25 +1593,64 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 			query = query.OrderBy("third.left.name", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Third.Left.Name.cursor.values) != 0
-			query = param.Third.Left.Name.BuildCursorQuery(query)
+			cursors = append(cursors, param.Third.Left.Name)
 		}
 		value, ok := param.Third.Left.Name.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Left.Name: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Third.Left.Name.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(NullableIndexLabelThird_Left_NameEqual, param.Third.Left.Name.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(NullableIndexLabelThird_Left_NameEqual, param.Third.Left.Name.Filter.Value)
+						continue
+					}
+					target.Add(NullableIndexLabelThird_Left_NameEqual, value)
 				}
-				filters.Add(NullableIndexLabelThird_Left_NameEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Left.Name: %#v gives no token to filter by", param.Third.Left.Name.Filter.Value)
+				}
 			}
 		}
 	}
 	if param.Third.Right.Name != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Third.Right.Name.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Right.Name: %w", err)
+		}
+		if err := repo.cursorError(param.Third.Right.Name, true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Third.Right.Name: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Third.Right.Name.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Third.Right.Name: %d is not Asc or Desc", direction)
+		}
+		if strict {
+			for _, chain := range param.Third.Right.Name.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Third.Right.Name: a nil query")
+				}
+			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Third.Right.Name.Filter.Value != nil && len(param.Third.Right.Name.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Right.Name: %#v has no filter type", param.Third.Right.Name.Filter.Value)
+		}
 		for _, chain := range param.Third.Right.Name.QueryGroup {
 			query = query.Where("third.right.name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1474,25 +1664,64 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 			query = query.OrderBy("third.right.name", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Third.Right.Name.cursor.values) != 0
-			query = param.Third.Right.Name.BuildCursorQuery(query)
+			cursors = append(cursors, param.Third.Right.Name)
 		}
 		value, ok := param.Third.Right.Name.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Right.Name: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Third.Right.Name.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(NullableIndexLabelThird_Right_NameEqual, param.Third.Right.Name.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(NullableIndexLabelThird_Right_NameEqual, param.Third.Right.Name.Filter.Value)
+						continue
+					}
+					target.Add(NullableIndexLabelThird_Right_NameEqual, value)
 				}
-				filters.Add(NullableIndexLabelThird_Right_NameEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Right.Name: %#v gives no token to filter by", param.Third.Right.Name.Filter.Value)
+				}
 			}
 		}
 	}
 	if param.Third.Note != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Third.Note.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Note: %w", err)
+		}
+		if err := repo.cursorError(param.Third.Note, true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Third.Note: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Third.Note.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Third.Note: %d is not Asc or Desc", direction)
+		}
+		if strict {
+			for _, chain := range param.Third.Note.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Third.Note: a nil query")
+				}
+			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Third.Note.Filter.Value != nil && len(param.Third.Note.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Note: %#v has no filter type", param.Third.Note.Filter.Value)
+		}
 		for _, chain := range param.Third.Note.QueryGroup {
 			query = query.Where("third.note", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1506,25 +1735,64 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 			query = query.OrderBy("third.note", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Third.Note.cursor.values) != 0
-			query = param.Third.Note.BuildCursorQuery(query)
+			cursors = append(cursors, param.Third.Note)
 		}
 		value, ok := param.Third.Note.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Note: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Third.Note.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(NullableIndexLabelThird_NoteEqual, param.Third.Note.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(NullableIndexLabelThird_NoteEqual, param.Third.Note.Filter.Value)
+						continue
+					}
+					target.Add(NullableIndexLabelThird_NoteEqual, value)
 				}
-				filters.Add(NullableIndexLabelThird_NoteEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Note: %#v gives no token to filter by", param.Third.Note.Filter.Value)
+				}
 			}
 		}
 	}
 	if param.Plain != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Plain.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Plain: %w", err)
+		}
+		if err := repo.cursorError(param.Plain, true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Plain: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Plain.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Plain: %d is not Asc or Desc", direction)
+		}
+		if strict {
+			for _, chain := range param.Plain.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Plain: a nil query")
+				}
+			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Plain.Filter.Value != nil && len(param.Plain.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Plain: %#v has no filter type", param.Plain.Filter.Value)
+		}
 		for _, chain := range param.Plain.QueryGroup {
 			query = query.Where("plain", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1538,25 +1806,64 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 			query = query.OrderBy("plain", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Plain.cursor.values) != 0
-			query = param.Plain.BuildCursorQuery(query)
+			cursors = append(cursors, param.Plain)
 		}
 		value, ok := param.Plain.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Plain: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Plain.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(NullableIndexLabelPlainEqual, param.Plain.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(NullableIndexLabelPlainEqual, param.Plain.Filter.Value)
+						continue
+					}
+					target.Add(NullableIndexLabelPlainEqual, value)
 				}
-				filters.Add(NullableIndexLabelPlainEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Plain: %#v gives no token to filter by", param.Plain.Filter.Value)
+				}
 			}
 		}
 	}
 	if param.Value.Name != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Value.Name.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Value.Name: %w", err)
+		}
+		if err := repo.cursorError(param.Value.Name, true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Value.Name: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Value.Name.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Value.Name: %d is not Asc or Desc", direction)
+		}
+		if strict {
+			for _, chain := range param.Value.Name.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Value.Name: a nil query")
+				}
+			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Value.Name.Filter.Value != nil && len(param.Value.Name.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Value.Name: %#v has no filter type", param.Value.Name.Filter.Value)
+		}
 		for _, chain := range param.Value.Name.QueryGroup {
 			query = query.Where("value.name", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1570,25 +1877,64 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 			query = query.OrderBy("value.name", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Value.Name.cursor.values) != 0
-			query = param.Value.Name.BuildCursorQuery(query)
+			cursors = append(cursors, param.Value.Name)
 		}
 		value, ok := param.Value.Name.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Value.Name: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Value.Name.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(NullableIndexLabelValue_NameEqual, param.Value.Name.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(NullableIndexLabelValue_NameEqual, param.Value.Name.Filter.Value)
+						continue
+					}
+					target.Add(NullableIndexLabelValue_NameEqual, value)
 				}
-				filters.Add(NullableIndexLabelValue_NameEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Value.Name: %#v gives no token to filter by", param.Value.Name.Filter.Value)
+				}
 			}
 		}
 	}
 	if param.Last != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Last.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Last: %w", err)
+		}
+		if err := repo.cursorError(param.Last, true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Last: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Last.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Last: %d is not Asc or Desc", direction)
+		}
+		if strict {
+			for _, chain := range param.Last.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Last: a nil query")
+				}
+			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Last.Filter.Value != nil && len(param.Last.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Last: %#v has no filter type", param.Last.Filter.Value)
+		}
 		for _, chain := range param.Last.QueryGroup {
 			query = query.Where("last", chain.Operator, chain.Value)
 			switch chain.Operator {
@@ -1602,33 +1948,98 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 			query = query.OrderBy("last", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.Last.cursor.values) != 0
-			query = param.Last.BuildCursorQuery(query)
+			cursors = append(cursors, param.Last)
 		}
 		value, ok := param.Last.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Last: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Last.Filter.FilterTypes {
-			switch filter {
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething(NullableIndexLabelLastEqual, param.Last.Filter.Value)
-					continue
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					if !ok {
+						target.AddSomething(NullableIndexLabelLastEqual, param.Last.Filter.Value)
+						continue
+					}
+					target.Add(NullableIndexLabelLastEqual, value)
 				}
-				filters.Add(NullableIndexLabelLastEqual, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Last: %#v gives no token to filter by", param.Last.Filter.Value)
+				}
 			}
 		}
 	}
 
 	build, err := filters.Build()
 	if err != nil {
-		return nil, nil, xerrors.Errorf("failed to filter build: %w", err)
+		return query, 0, false, false, "", xerrors.Errorf("failed to filter build: %w", err)
 	}
 	for key := range build {
 		query = query.WherePath(firestore.FieldPath{"indexes", key}, OpTypeEqual, true)
 	}
 
+	if bounded {
+		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
+		// query would then run without that filter: return the error first. Firestore matches the values
+		// of the cursors to the orders when the query runs, so setting them last changes nothing else.
+		if _, err := query.Serialize(); err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid query: %w", err)
+		}
+	}
+	lower, upper := 0, 0
+	for _, qc := range cursors {
+		if strict {
+			// A later cursor of the same side replaces the bound of an earlier one.
+			if qc.cursor.isStartAt || qc.cursor.isStartAfter {
+				lower++
+			}
+			if qc.cursor.isEndAt || qc.cursor.isEndBefore {
+				upper++
+			}
+			if lower > 1 || upper > 1 {
+				return query, 0, false, false, "", xerrors.New("invalid query: two QueryChainers set a cursor of the same side")
+			}
+			// The SDK takes a nil snapshot as a cursor without a bound, and panics at that of a missing
+			// document.
+			for _, v := range qc.cursor.values {
+				if ds, ok := v.(*firestore.DocumentSnapshot); ok && (ds == nil || !ds.Exists()) {
+					return query, 0, false, false, "", xerrors.New("invalid query: a cursor has a nil DocumentSnapshot or that of a missing document")
+				}
+			}
+		}
+		query = qc.BuildCursorQuery(query)
+		// Each cursor also clears the error of a cursor before it that the query rejected.
+		if strict {
+			if _, err := query.Serialize(); err != nil {
+				return query, 0, false, false, "", xerrors.Errorf("invalid query: %w", err)
+			}
+		}
+	}
+
+	return query, lastDirection, idOrdered, bounded, unordered, nil
+}
+
+// BUG(54m): there may be potential bugs
+func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSearchParam) ([]*Nullable, *PagingResult, error) {
+	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	before, exclusive := param.CursorBefore, param.CursorExclusive
 	limit := param.CursorLimit + 1
 
 	if before && lastDirection == 0 {
@@ -1655,8 +2066,9 @@ func (repo *nullableRepository) searchByParam(v interface{}, param *NullableSear
 
 	if param.CursorKey != "" {
 		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
-		// search would then run without that filter: return the error first. A cursor of a QueryChainer
-		// has cleared it already, and Serialize could refuse such a cursor that this one replaces.
+		// search would then run without that filter: return the error first. buildSearchQuery has checked
+		// the query before a cursor of a QueryChainer, and Serialize could refuse such a cursor that this
+		// one replaces.
 		if !bounded {
 			if _, err := query.Serialize(); err != nil {
 				return nil, nil, xerrors.Errorf("invalid query: %w", err)

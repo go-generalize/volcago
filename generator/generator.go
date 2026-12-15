@@ -116,6 +116,11 @@ type GenerateOption struct {
 	// different collections. It must be a valid collection ID of Firestore and differ from the
 	// collection of the model.
 	UniqueCollectionName string
+	// Aggregation adds CountByParam, SumByParam and AvgByParam, with their WithTx versions, to the
+	// repository: they count, sum or average the documents that a search param finds. Without it the
+	// interface of the repository stays as it was, so that the other implementations of it still
+	// satisfy it.
+	Aggregation bool
 }
 
 // NewDefaultGenerateOption returns a default GenerateOption

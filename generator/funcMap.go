@@ -15,6 +15,16 @@ import (
 // funcMap returns the functions of the templates.
 func funcMap() template.FuncMap {
 	return template.FuncMap{
+		// AmbiguousPath is whether the search filters fieldInfo by a path other than the one that the
+		// Firestore SDK stores it at: a map field under a struct is filtered by its Firestore name as
+		// one segment, and the dot of a name such as "a.b" is read as a separator.
+		"AmbiguousPath": func(fieldInfo *FieldInfo, isMap bool) bool {
+			if isMap {
+				return strings.Contains(fieldInfo.Field, ".")
+			}
+
+			return strings.Count(fieldInfo.FsTag, ".") != strings.Count(fieldInfo.Field, ".")
+		},
 		"Parse": func(fieldType string) string {
 			fieldType = strings.TrimPrefix(fieldType, "[]")
 			fn := "Int"

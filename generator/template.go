@@ -2,6 +2,7 @@ package generator
 
 import (
 	"embed"
+	"go/types"
 	"strings"
 )
 
@@ -69,6 +70,19 @@ type templateParameter struct {
 	IsSubCollection     bool
 
 	MetaFieldsEnabled bool
+
+	// Aggregation generates CountByParam, SumByParam and AvgByParam.
+	Aggregation bool
+	// storedPath gives whether the Firestore SDK stores a field at a path, and whether it stores the
+	// value of the Go type there and not one of its own, such as BSONInt32, which it stores as a map. It
+	// is nil when they are not known.
+	storedPath func(path string) (stored, number bool)
+	// selectedPath gives the Firestore path of the field of a name, such as A.B, that the generated code
+	// reads and sets, and false when it is not known.
+	selectedPath func(field string) (string, bool)
+	// deletedAtWithoutNull is whether the DeletedAt that the generated code sets has an option in its
+	// firestore tag, such as omitempty, with which the documents that are not deleted have no null in it.
+	deletedAtWithoutNull bool
 }
 
 // CursorDirection is whether SearchParam declares CursorBefore and CursorExclusive. A model with a
@@ -82,4 +96,142 @@ func (p templateParameter) CursorDirection() bool {
 	}
 
 	return true
+}
+
+// NumericFields are the fields that SumByParam and AvgByParam take: those of a number type, pointers
+// to them included. A field whose Firestore name, or that of a struct around it, has a dot is left out:
+// the aggregation would read the dot as a separator of the path. FieldType is the underlying type, so a
+// named number type such as time.Duration is taken, as the SDK stores it by its kind.
+func (p templateParameter) NumericFields() []*FieldInfo {
+	// Fields with the same Firestore name, such as a field of the model and one of an embedded struct,
+	// are left out too: which of them the SDK stores depends on rules that the generator does not follow.
+	names := make(map[string]int, len(p.FieldInfos))
+	for _, fi := range p.FieldInfos {
+		names[fi.FsTag]++
+	}
+
+	var res []*FieldInfo
+	for _, fi := range p.FieldInfos {
+		if names[fi.FsTag] > 1 || strings.Count(fi.FsTag, ".") != strings.Count(fi.Field, ".") {
+			continue
+		}
+		// go-easyparser also gives the fields under a struct field tagged "-" or under a name that two
+		// struct fields share, which the SDK does not store.
+		if p.storedPath != nil {
+			if _, number := p.storedPath(fi.FsTag); !number {
+				continue
+			}
+		}
+		name, ok := types.Universe.Lookup(strings.TrimLeft(fi.FieldType, "*")).(*types.TypeName)
+		if !ok {
+			continue
+		}
+		// The Firestore SDK stores the integers and the floats as numbers, but not uint, uint64 and uintptr.
+		basic, ok := name.Type().(*types.Basic)
+		if !ok || basic.Info()&(types.IsInteger|types.IsFloat) == 0 {
+			continue
+		}
+		switch basic.Kind() {
+		case types.Uint, types.Uint64, types.Uintptr:
+		default:
+			res = append(res, fi)
+		}
+	}
+
+	return res
+}
+
+// UnstoredField is whether the Firestore SDK does not store fi at its Firestore name: under a struct
+// field tagged "-", at a name that another field has, or for a field of the model that the field that
+// the parser gives, of an embedded struct, shadows. It is known only with -aggregation. A name with
+// a backslash or a double quote counts too, as the generated code writes it in a string literal without
+// escaping it, and would query another name.
+func (p templateParameter) UnstoredField(fi *FieldInfo) bool {
+	if p.storedPath == nil || fi.IsDocumentID {
+		return false
+	}
+	if strings.ContainsAny(fi.FsTag, `\"`) {
+		return true
+	}
+	shared := 0
+	for _, other := range p.FieldInfos {
+		if other.FsTag == fi.FsTag {
+			shared++
+		}
+	}
+
+	stored, _ := p.storedPath(fi.FsTag)
+
+	return shared > 1 || !stored || p.OtherSelected(fi)
+}
+
+// SharedIndexLabel is whether another index in use, of fi or of another field, has the label of an
+// index in use of fi. The labels are kept as they are for the documents already stored, but the tokens of the two
+// fields can then be the same, and a filter on one of them can find documents by the other.
+func (p templateParameter) SharedIndexLabel(fi *FieldInfo) bool {
+	labels := map[string]bool{}
+	for _, idx := range fi.Indexes {
+		if !idx.Use {
+			continue
+		}
+		// Two indexes of fi can have the same label too, as a prefix and an equality.
+		if labels[idx.Label] {
+			return true
+		}
+		labels[idx.Label] = true
+	}
+	for _, other := range p.FieldInfos {
+		if other == fi {
+			continue
+		}
+		for _, idx := range other.Indexes {
+			if idx.Use && labels[idx.Label] {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// OtherSelected is whether fi, as the parser gives it, is at another path than the field of its name
+// that the generated code reads and sets, as when an embedded struct has a field of that name too, or
+// whether its name selects no field, as when two embedded structs at the same depth have it, so that
+// the parser keeps one of them.
+func (p templateParameter) OtherSelected(fi *FieldInfo) bool {
+	if fi == nil {
+		return false
+	}
+	if p.selectedPath == nil {
+		return false
+	}
+	path, ok := p.selectedPath(fi.Field)
+
+	return !ok || path != fi.FsTag
+}
+
+// DeletedAtWithoutNull is whether the DeletedAt that the generated code sets has an option in its
+// firestore tag, omitempty, omitzero or serverTimestamp, with which the search for documents with a
+// null DeletedAt finds none of those not deleted.
+func (p templateParameter) DeletedAtWithoutNull() bool {
+	return p.deletedAtWithoutNull
+}
+
+// aggregationPath is a field that SumByParam and AvgByParam take: Name is its Firestore name, which
+// they take, and Segments its path, which they query, as the SDK does not parse every name as a path.
+type aggregationPath struct {
+	Name     string
+	Segments []string
+}
+
+// AggregationPaths are the NumericFields with their paths. A Firestore name of them has no dot but
+// between the names of nested fields.
+func (p templateParameter) AggregationPaths() []aggregationPath {
+	fields := p.NumericFields()
+	res := make([]aggregationPath, 0, len(fields))
+	for _, fi := range fields {
+		res = append(res, aggregationPath{Name: fi.FsTag, Segments: strings.Split(fi.FsTag, ".")})
+	}
+
+	return res
 }

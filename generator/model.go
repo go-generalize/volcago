@@ -6,6 +6,8 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"sort"
 	"strings"
 
@@ -18,6 +20,19 @@ import (
 
 // indexesField is the name of the field that holds the indexes of the struct.
 const indexesField = "Indexes"
+
+// The packages and the names of the types that the Firestore SDK stores as one value.
+const (
+	timePackage      = "time"
+	timeName         = "Time"
+	timestampPackage = "google.golang.org/protobuf/types/known/timestamppb"
+	timestampName    = "Timestamp"
+	latLngPackage    = "google.golang.org/genproto/googleapis/type/latlng"
+	latLngName       = "LatLng"
+	firestorePackage = "cloud.google.com/go/firestore"
+	bsonInt32Name    = "BSONInt32"
+	documentRefName  = "DocumentRef"
+)
 
 // keyValueName is the name of the parameter and of the variables that hold the key in the generated code.
 const keyValueName = "id"
@@ -68,6 +83,19 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 	g.param.GeneratedFileName = g.param.FileName + "_gen"
 	g.param.MetaFieldsEnabled = hasMetaFields
 	g.param.IsSubCollection = g.opt.Subcollection
+	g.param.Aggregation = g.opt.Aggregation
+	if g.opt.Aggregation && g.parsed.goStruct != nil {
+		g.param.storedPath = newStoredFields(g.parsed.goStruct).lookup
+		if g.parsed.goNamed != nil {
+			g.param.selectedPath = g.selectedPath
+		}
+		g.param.deletedAtWithoutNull = g.selectedWithoutNull(metaDeletedAt)
+		if name := taggedEmbedding(g.parsed.goStruct, map[*gotypes.Struct]bool{}); name != "" {
+			return nil, xerrors.Errorf(
+				"-aggregation does not support the embedded field %s with a name or - in its firestore tag: "+
+					"the Firestore SDK stores its fields under that name, or not at all, but volcago reads them as promoted", name)
+		}
+	}
 
 	g.param.AppVersion = appVersion
 	g.param.RepositoryInterfaceName = structName + "Repository"
@@ -368,7 +396,7 @@ func metaTimeAssignable(want string, field, timeType gotypes.Type) bool {
 
 	n, ok := t.(*gotypes.Named)
 
-	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "time" && n.Obj().Name() == "Time"
+	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == timePackage && n.Obj().Name() == timeName
 }
 
 // findPackage returns the package with the path, among pkg and the packages that it imports, directly
@@ -607,4 +635,313 @@ func (g *modelBuilder) addEntry(e parsedEntry) error {
 	g.param.FieldInfos = append(g.param.FieldInfos, fieldInfo)
 
 	return nil
+}
+
+// taggedEmbedding returns the name of an embedded field of s, or of a struct in it, that has a name or
+// "-" in its firestore tag, or "" without one. go-easyparser promotes the fields of such an embedded
+// struct, which the Firestore SDK stores under its name, or leaves out.
+func taggedEmbedding(s *gotypes.Struct, seen map[*gotypes.Struct]bool) string {
+	if seen[s] {
+		return ""
+	}
+	seen[s] = true
+
+	for i := 0; i < s.NumFields(); i++ {
+		f := s.Field(i)
+		name := strings.Split(reflect.StructTag(s.Tag(i)).Get("firestore"), ",")[0]
+		if f.Embedded() && name != "" {
+			return f.Name()
+		}
+		if name == "-" {
+			continue
+		}
+		if inner := goStructOf(f.Type()); inner != nil {
+			if found := taggedEmbedding(inner, seen); found != "" {
+				return found
+			}
+		}
+	}
+
+	return ""
+}
+
+// selectedPath is the Firestore path of the field that name, such as A or A.B, selects on a pointer to
+// the model, as the generated code reads and assigns it, and false when it selects no field or the
+// struct is not known. The parser can give another field of the same name, of an embedded struct.
+func (g *modelBuilder) selectedPath(name string) (string, bool) {
+	if g.parsed.goNamed == nil {
+		return "", false
+	}
+
+	var segments []string
+	var t gotypes.Type = gotypes.NewPointer(g.parsed.goNamed)
+	for _, part := range strings.Split(name, ".") {
+		obj, index, _ := gotypes.LookupFieldOrMethod(t, true, g.parsed.goPkg, part)
+		if _, ok := obj.(*gotypes.Var); !ok {
+			return "", false
+		}
+		s := goStructOf(t)
+		for _, i := range index {
+			if s == nil {
+				return "", false
+			}
+			f := s.Field(i)
+			tag := strings.Split(reflect.StructTag(s.Tag(i)).Get("firestore"), ",")[0]
+			t = f.Type()
+			s = goStructOf(t)
+			switch {
+			case f.Embedded() && tag == "" && s != nil && !embeddedLeaf(t):
+				// The SDK puts the fields of the embedded struct among those around it.
+			case tag != "":
+				segments = append(segments, tag)
+			default:
+				segments = append(segments, f.Name())
+			}
+		}
+	}
+
+	return strings.Join(segments, "."), true
+}
+
+// selectedWithoutNull is whether the field that name selects on a pointer to the model has an option in
+// its firestore tag with which the SDK does not store a nil as null: omitempty and omitzero leave it
+// out, and serverTimestamp stores the time of the write.
+func (g *modelBuilder) selectedWithoutNull(name string) bool {
+	if g.parsed.goNamed == nil {
+		return false
+	}
+	obj, _, _ := gotypes.LookupFieldOrMethod(gotypes.NewPointer(g.parsed.goNamed), true, g.parsed.goPkg, name)
+	field, ok := obj.(*gotypes.Var)
+	if !ok {
+		return false
+	}
+	tag := fieldTag(g.parsed.goStruct, field, map[*gotypes.Struct]bool{})
+
+	return slices.ContainsFunc(strings.Split(reflect.StructTag(tag).Get("firestore"), ",")[1:], func(option string) bool {
+		return option == "omitempty" || option == "omitzero" || option == "serverTimestamp"
+	})
+}
+
+// fieldTag is the tag of field in s or in a struct in it, "" when it is not there.
+func fieldTag(s *gotypes.Struct, field *gotypes.Var, seen map[*gotypes.Struct]bool) string {
+	if s == nil || seen[s] {
+		return ""
+	}
+	seen[s] = true
+	for i := 0; i < s.NumFields(); i++ {
+		if s.Field(i) == field {
+			return s.Tag(i)
+		}
+		if tag := fieldTag(goStructOf(s.Field(i).Type()), field, seen); tag != "" {
+			return tag
+		}
+	}
+
+	return ""
+}
+
+// storedFields looks up the Firestore paths that the SDK stores for a struct, with the fields of each
+// struct, keyed by their Firestore names, kept for the next lookup. It walks only the structs on the
+// paths looked up, so that a type reused under many fields is not walked once for each of them.
+type storedFields struct {
+	model   *gotypes.Struct
+	layouts map[*gotypes.Struct]map[string][]*gotypes.Var
+}
+
+func newStoredFields(model *gotypes.Struct) *storedFields {
+	return &storedFields{model: model, layouts: map[*gotypes.Struct]map[string][]*gotypes.Var{}}
+}
+
+// lookup gives whether the SDK stores a field at path, the names of nested fields joined by dots, as it
+// stores them: without the fields tagged "-" and what is under them, with the fields of an embedded
+// struct without a name in its tag among those around it, and without a name that two fields share,
+// as the generator does not follow the rules of the SDK for it, or a name with a dot, which a search
+// reads as a separator. number is whether the SDK stores the value of the Go type there, and not a type
+// of its own, such as BSONInt32, which it stores as a map.
+func (l *storedFields) lookup(path string) (stored, number bool) {
+	s := l.model
+	segments := strings.Split(path, ".")
+	for i, segment := range segments {
+		fs := l.fields(s)[segment]
+		if len(fs) != 1 {
+			return false, false
+		}
+		t := fs[0].Type()
+		inner := goStructOf(t)
+		leaf := inner == nil || storedAsValue(t)
+		if i == len(segments)-1 {
+			return leaf, leaf && !firestoreType(t)
+		}
+		if leaf {
+			return false, false
+		}
+		s = inner
+	}
+
+	return false, false
+}
+
+// fields are the fields of s by their Firestore names, with those of the embedded structs that the SDK
+// flattens, two at most for a name, as two are enough to leave it out. A struct embedded through two
+// others gives its fields twice, so that they are left out, as the SDK does. The fields of each struct
+// are kept, so that a struct embedded through many routes is walked once.
+func (l *storedFields) fields(s *gotypes.Struct) map[string][]*gotypes.Var {
+	if fields, ok := l.layouts[s]; ok {
+		return fields
+	}
+	// An embedding cycle ends at the struct that it began with, which has no fields until it is done.
+	l.layouts[s] = nil
+
+	fields := map[string][]*gotypes.Var{}
+	add := func(name string, fs ...*gotypes.Var) {
+		for _, f := range fs {
+			if len(fields[name]) < 2 {
+				fields[name] = append(fields[name], f)
+			}
+		}
+	}
+	for i := 0; i < s.NumFields(); i++ {
+		f := s.Field(i)
+		name := strings.Split(reflect.StructTag(s.Tag(i)).Get("firestore"), ",")[0]
+		if name == "-" {
+			continue
+		}
+		// The SDK does not flatten an embedded leaf type, such as time.Time, but stores it as a field
+		// named by its type.
+		if inner := goStructOf(f.Type()); f.Embedded() && name == "" && inner != nil && !embeddedLeaf(f.Type()) {
+			for name, fs := range l.fields(inner) {
+				add(name, fs...)
+			}
+
+			continue
+		}
+		if !f.Exported() {
+			continue
+		}
+		if name == "" {
+			name = f.Name()
+		}
+		add(name, f)
+	}
+	l.layouts[s] = fields
+
+	return fields
+}
+
+// firestoreType is whether t, or what it points to, is BSONInt32, the type of a number that the Firestore
+// SDK stores as a map of its own, not as the value of the type under it. The SDK stores its other types
+// of numbers, such as DocumentChangeKind, as those of any other package.
+func firestoreType(t gotypes.Type) bool {
+	for {
+		t = gotypes.Unalias(t)
+		if p, ok := t.(*gotypes.Pointer); ok {
+			t = p.Elem()
+			continue
+		}
+		named, ok := t.(*gotypes.Named)
+		if !ok {
+			return false
+		}
+		if named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == firestorePackage && named.Obj().Name() == bsonInt32Name {
+			return true
+		}
+		// A defined pointer type, as type Ref *firestore.BSONInt32, points to what its pointer does.
+		p, ok := named.Underlying().(*gotypes.Pointer)
+		if !ok {
+			return false
+		}
+		t = p.Elem()
+	}
+}
+
+// embeddedLeaves are the types that the Firestore SDK does not flatten when they are embedded, as
+// isLeafType of the SDK has them: time.Time, and pointers to the protobuf timestamp and to LatLng. Its
+// cache of fields flattens the others, such as a protobuf timestamp by value.
+var embeddedLeaves = []struct {
+	pointer   bool
+	pkg, name string
+}{
+	{pointer: false, pkg: timePackage, name: timeName},
+	{pointer: true, pkg: timestampPackage, name: timestampName},
+	{pointer: true, pkg: latLngPackage, name: latLngName},
+}
+
+// embeddedLeaf is whether t is one of embeddedLeaves.
+func embeddedLeaf(t gotypes.Type) bool {
+	t = gotypes.Unalias(t)
+	pointer := false
+	if p, ok := t.(*gotypes.Pointer); ok {
+		pointer, t = true, gotypes.Unalias(p.Elem())
+	}
+	named, ok := t.(*gotypes.Named)
+	if !ok || named.Obj().Pkg() == nil {
+		return false
+	}
+	for _, leaf := range embeddedLeaves {
+		if leaf.pointer == pointer && leaf.pkg == named.Obj().Pkg().Path() && leaf.name == named.Obj().Name() {
+			return true
+		}
+	}
+
+	return false
+}
+
+// firestoreStructValues are the struct types of the Firestore SDK that toProtoValue of the SDK stores as
+// one value, through any pointers. It stores its other struct types as maps of their fields.
+var firestoreStructValues = map[string]bool{
+	"BSONRegex": true, "BSONTimestamp": true, "BSONMinKey": true, "BSONMaxKey": true, "BSONBinary": true,
+}
+
+// storedAsValue is whether the Firestore SDK stores a value of t as one value, and not as a map of its
+// fields, as toProtoValue of the SDK does at each pointer it follows: time.Time, the BSON structs of the
+// SDK, a value that is an Expression or an AggregateFunction of the SDK, and the protobuf timestamp,
+// LatLng and DocumentRef through the pointer types themselves.
+func storedAsValue(t gotypes.Type) bool {
+	pointer := false
+	for {
+		t = gotypes.Unalias(t)
+		if firestoreInterfaceValue(t) {
+			return true
+		}
+		if p, ok := t.(*gotypes.Pointer); ok {
+			pointer, t = true, p.Elem()
+			continue
+		}
+		named, ok := t.(*gotypes.Named)
+		if !ok {
+			return false
+		}
+		if named.Obj().Pkg() != nil {
+			switch path, name := named.Obj().Pkg().Path(), named.Obj().Name(); {
+			case path == timePackage && name == timeName, path == firestorePackage && firestoreStructValues[name]:
+				return true
+			case path == timestampPackage && name == timestampName, path == latLngPackage && name == latLngName,
+				path == firestorePackage && name == documentRefName:
+				return pointer
+			}
+		}
+		// A defined pointer type, as type TimeRef *time.Time, points to what its pointer does. The SDK
+		// stores a protobuf timestamp, a LatLng and a DocumentRef as values only through the exact pointer
+		// types, so it stores those behind a defined pointer type as maps of their fields.
+		p, ok := named.Underlying().(*gotypes.Pointer)
+		if !ok {
+			return false
+		}
+		pointer, t = false, p.Elem()
+	}
+}
+
+// firestoreInterfaceValue is whether a value of t is an Expression or an AggregateFunction of the
+// Firestore SDK, which the SDK stores as one value. Only the types of the SDK, and those that embed them,
+// have their unexported methods.
+func firestoreInterfaceValue(t gotypes.Type) bool {
+	methods := gotypes.NewMethodSet(t)
+	for i := 0; i < methods.Len(); i++ {
+		obj := methods.At(i).Obj()
+		if obj.Pkg() != nil && obj.Pkg().Path() == firestorePackage && (obj.Name() == "isExpr" || obj.Name() == "isAggregateFunction") {
+			return true
+		}
+	}
+
+	return false
 }

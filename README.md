@@ -167,6 +167,52 @@ if err != nil {
 }
 ```
 
+### Aggregation
+Add the argument `-aggregation` to generate `CountByParam`, `SumByParam` and `AvgByParam`, and their versions
+in a transaction, which aggregate the documents that a search param finds without reading them.
+`CursorKey`, `CursorLimit` and the other cursor fields of the search param are ignored, but the orders and the
+cursors of its query chainers apply as they do to `SearchByParam`.
+`SumByParam` and `AvgByParam` take the Firestore name of a field of a number type, such as `int`, `float64` or
+`time.Duration`, or a pointer to one. Fields of `uint` and `uint64`, which the Firestore SDK does not store, are not
+taken, nor are fields with a dot in their Firestore name or in that of a struct around them, as the dot would be read
+as a separator of the path.
+A model with an embedded struct that has a name or `-` in its `firestore` tag is refused: the Firestore SDK stores the
+fields of that struct under the name, or not at all, but volcago reads them as fields of the model.
+Fields that share their Firestore name with another field are not taken either, nor are the fields that the search
+param has no field for, such as one of two fields of a nested struct that share a JSON name.
+The aggregations return an error, where `SearchByParam` would leave a filter out or read another path, for a filter
+that the query cannot apply, such as a value of a type that the query chainer does not take, a cursor without an order
+or an index filter without a token, for a filter on a map field inside a struct, on a field with a dot in its
+Firestore name or on a field that the SDK stores at another name, for a filter by document ID in a collection group,
+and when `DeletedAt` has such a name and the soft-deleted documents are to be left out. They also return an error for
+a nil param.
+A sum is a `float64`, exact up to 2^53.
+In a transaction, call them before its writes: after the writes they do not fail but do not see them.
+They read the latest data, also with a client that reads at a time set by `WithReadOptions`: the Firestore SDK sends
+no read time with an aggregation query.
+The generated code needs `cloud.google.com/go/firestore` v1.17.0 or later.
+When Firestore runs the aggregation, `AvgByParam` returns nil when no document has a number in the field.
+Firestore can refuse an aggregation that the emulator runs, as the emulator does not check indexes: a sum or an
+average can need an index that the search with the same param does not, and Firestore in Standard edition returns an
+error for a sum or an average of a field that no document has. Run them against Firestore before relying on them,
+such as before adding a number field to a collection in use.
+The methods are added to the interface of the repository, so mocks and other implementations need them too.
+
+```go
+param := &model.TaskSearchParam{
+	Done: model.NewQueryChainer().Equal(true),
+}
+
+count, err := taskRepo.CountByParam(ctx, param)
+if err != nil {
+	// error handling
+}
+sum, err := taskRepo.SumByParam(ctx, param, "count")
+if err != nil {
+	// error handling
+}
+```
+
 ### Strict update
 Use a function called `StrictUpdate`.  
 By using this, firestore.Increment etc. can also be used.  

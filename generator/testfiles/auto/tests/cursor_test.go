@@ -6,6 +6,7 @@ package tests
 import (
 	"context"
 	"fmt"
+	"math"
 	"reflect"
 	"sort"
 	"strings"
@@ -183,6 +184,21 @@ func TestSearchByParamCursorDirection(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			param := newParam(ids[3], tt.before, tt.exclusive, 2)
 			param.Flag = model.NewQueryChainer().Equal(map[string]float64{"": 1})
+			tasks, _, err := taskRepo.SearchByParam(ctx, param)
+			if err == nil || !strings.Contains(err.Error(), "invalid query") {
+				t.Fatalf("err = %v and %d tasks, want the error of the rejected filter", err, len(tasks))
+			}
+		})
+	}
+
+	// A cursor of a QueryChainer, on a field after that of the rejected filter, does not clear the
+	// error either, with or without CursorKey. The SDK rejects NaN in a range filter.
+	for _, key := range []string{"", ids[1]} {
+		t.Run(fmt.Sprintf("RejectedFilterValueCursor%q", key), func(t *testing.T) {
+			param := newParam(key, false, false, 2)
+			param.Count = model.NewQueryChainer().Asc().GreaterThan(math.NaN())
+			// One value for each order, Count and Proportion.
+			param.Proportion = model.NewQueryChainer().Asc().StartAt(0, 0.0)
 			tasks, _, err := taskRepo.SearchByParam(ctx, param)
 			if err == nil || !strings.Contains(err.Error(), "invalid query") {
 				t.Fatalf("err = %v and %d tasks, want the error of the rejected filter", err, len(tasks))

@@ -1,0 +1,148 @@
+{{- /* The aggregations of the documents that a search param finds, with -aggregation. Included by gen.go.tmpl.
+They need cloud.google.com/go/firestore v1.17.0 or later: v1.14.0 added AggregationQuery.Transaction, WithSum and WithAvg,
+and v1.17.0 stopped Get from panicking at a response without a result. */}}
+
+// CountByParam - count the documents that the search param finds, as SearchByParam finds them. It
+// ignores CursorKey, CursorLimit and the other cursor fields of the search param, but the orders and
+// the cursors of its QueryChainers apply as they do to SearchByParam. It reads the latest data, also
+// when the client reads at a time set by WithReadOptions, as the SDK sends no read time with an
+// aggregation query
+func (repo *{{ .RepositoryStructName }}) {{ template "CountByParamFunc" . }} {
+	return repo.countByParam(ctx, nil, param)
+}
+
+// CountByParamWithTx - CountByParam in a transaction. Call it before the writes of the transaction:
+// after them it does not fail, unlike SearchByParamWithTx, but it does not see them
+func (repo *{{ .RepositoryStructName }}) {{ template "CountByParamWithTxFunc" . }} {
+	if tx == nil {
+		return 0, xerrors.New("CountByParamWithTx needs a transaction")
+	}
+
+	return repo.countByParam(ctx, tx, param)
+}
+
+func (repo *{{ .RepositoryStructName }}) countByParam(ctx context.Context, tx *firestore.Transaction, param *{{ .StructName }}SearchParam) (int64, error) {
+	value, err := repo.aggregateByParam(ctx, tx, param, "count", "")
+	if err != nil {
+		return 0, err
+	}
+
+	return value.GetIntegerValue(), nil
+}
+
+// SumByParam - sum the numbers in field, the name of a number field in Firestore, of the documents that the
+// search param finds, as CountByParam counts them. Firestore sums integers as an integer unless it
+// overflows: the result is a float64 either way, exact up to 2^53
+func (repo *{{ .RepositoryStructName }}) {{ template "SumByParamFunc" . }} {
+	return repo.sumByParam(ctx, nil, param, field)
+}
+
+// SumByParamWithTx - SumByParam in a transaction, before its writes as CountByParamWithTx
+func (repo *{{ .RepositoryStructName }}) {{ template "SumByParamWithTxFunc" . }} {
+	if tx == nil {
+		return 0, xerrors.New("SumByParamWithTx needs a transaction")
+	}
+
+	return repo.sumByParam(ctx, tx, param, field)
+}
+
+func (repo *{{ .RepositoryStructName }}) sumByParam(ctx context.Context, tx *firestore.Transaction, param *{{ .StructName }}SearchParam, field string) (float64, error) {
+	value, err := repo.aggregateByParam(ctx, tx, param, "sum", field)
+	if err != nil {
+		return 0, err
+	}
+
+	if _, ok := value.GetValueType().(*firestorepb.Value_IntegerValue); ok {
+		return float64(value.GetIntegerValue()), nil
+	}
+
+	return value.GetDoubleValue(), nil
+}
+
+// AvgByParam - average the numbers in field, the name of a number field in Firestore, of the documents
+// that the search param finds, as CountByParam counts them. It is nil when no document has a number in
+// field, but Firestore in Standard edition, unlike the emulator, returns an error when no document has field
+func (repo *{{ .RepositoryStructName }}) {{ template "AvgByParamFunc" . }} {
+	return repo.avgByParam(ctx, nil, param, field)
+}
+
+// AvgByParamWithTx - AvgByParam in a transaction, before its writes as CountByParamWithTx
+func (repo *{{ .RepositoryStructName }}) {{ template "AvgByParamWithTxFunc" . }} {
+	if tx == nil {
+		return nil, xerrors.New("AvgByParamWithTx needs a transaction")
+	}
+
+	return repo.avgByParam(ctx, tx, param, field)
+}
+
+func (repo *{{ .RepositoryStructName }}) avgByParam(ctx context.Context, tx *firestore.Transaction, param *{{ .StructName }}SearchParam, field string) (*float64, error) {
+	value, err := repo.aggregateByParam(ctx, tx, param, "avg", field)
+	if err != nil {
+		return nil, err
+	}
+
+	if _, ok := value.GetValueType().(*firestorepb.Value_DoubleValue); !ok {
+		return nil, nil
+	}
+	avg := value.GetDoubleValue()
+
+	return &avg, nil
+}
+
+// aggregateByParam runs one aggregation, count, sum or avg, of the documents that param finds, in tx
+// unless it is nil. field is the field of sum and avg.
+func (repo *{{ .RepositoryStructName }}) aggregateByParam(ctx context.Context, tx *firestore.Transaction, param *{{ .StructName }}SearchParam, kind, field string) (*firestorepb.Value, error) {
+	if param == nil {
+		return nil, xerrors.New("the aggregation needs a search parameter")
+	}
+{{- if .IsSubCollection }}
+	// GetCollection needs the parent document, which a repository made without one or freed has not.
+	if repo.parentDocument == nil && repo.collectionGroup == nil {
+		return nil, xerrors.New("the aggregation needs a parent document or a collection group")
+	}
+{{- end }}
+
+	var path firestore.FieldPath
+	if kind != "count" {
+		// A field without numbers would give zero, or nil, rather than an error.
+		switch field {
+{{- range .AggregationPaths }}
+		case {{ printf "%q" .Name }}:
+			path = firestore.FieldPath{ {{- range $i, $s := .Segments }}{{ if $i }}, {{ end }}{{ printf "%q" $s }}{{ end -}} }
+{{- end }}
+		default:
+			return nil, xerrors.Errorf("%q is not a number field of {{ .StructName }}", field)
+		}
+	}
+
+	query, _, _, _, _, err := repo.buildSearchQuery(param, true)
+	if err != nil {
+		return nil, err
+	}
+
+	const alias = "value"
+	aq := query.NewAggregationQuery()
+	switch kind {
+	case "sum":
+		aq = aq.WithSumPath(path, alias)
+	case "avg":
+		aq = aq.WithAvgPath(path, alias)
+	default:
+		aq = aq.WithCount(alias)
+	}
+	if tx != nil {
+		aq = aq.Transaction(tx)
+	}
+
+	result, err := aq.Get(ctx)
+	if err != nil {
+		return nil, xerrors.Errorf("error in Get method: %w", err)
+	}
+	value, ok := result[alias].(*firestorepb.Value)
+	if !ok {
+		return nil, xerrors.Errorf("unexpected result of the aggregation: %#v", result[alias])
+	}
+
+	return value, nil
+}
+{{- /* gen_unique.go.tmpl follows right after the closing brace. */ -}}

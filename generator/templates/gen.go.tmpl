@@ -4,11 +4,18 @@ package {{ .PackageName }}
 
 import (
 	"context"
+{{- if and .EnableIndexes .Aggregation }}
+	"fmt"
+	"reflect"
+{{- end }}
 {{- if .MetaFieldsEnabled }}
 	"time"
 {{- end }}
 
 	"cloud.google.com/go/firestore"
+{{- if .Aggregation }}
+	"cloud.google.com/go/firestore/apiv1/firestorepb"
+{{- end }}
 {{- if .EnableIndexes }}
 	"github.com/go-utils/xim"
 {{- if .UseLo }}
@@ -64,6 +71,15 @@ type {{ .RepositoryInterfaceName }} interface {
 	{{ template "SearchWithTxFunc" . }}
 	{{ template "SearchByParamFunc" . }}
 	{{ template "SearchByParamWithTxFunc" . }}
+{{- if .Aggregation }}
+	// Aggregation
+	{{ template "CountByParamFunc" . }}
+	{{ template "CountByParamWithTxFunc" . }}
+	{{ template "SumByParamFunc" . }}
+	{{ template "SumByParamWithTxFunc" . }}
+	{{ template "AvgByParamFunc" . }}
+	{{ template "AvgByParamWithTxFunc" . }}
+{{- end }}
 	// misc
 	GetCollection() *firestore.CollectionRef
 	GetCollectionName() string
@@ -492,4 +508,5 @@ type {{ .StructName }}UpdateParam struct {
 {{ template "gen_tx_methods.go.tmpl" . -}}
 {{ template "gen_internal.go.tmpl" . -}}
 {{ template "gen_search.go.tmpl" . -}}
+{{ if .Aggregation }}{{ template "gen_aggregation.go.tmpl" . }}{{ end -}}
 {{ template "gen_unique.go.tmpl" . -}}

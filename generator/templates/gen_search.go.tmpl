@@ -1,7 +1,78 @@
 {{- /* The search by query and by search parameters. Included by gen.go.tmpl. */ -}}
-// BUG(54m): there may be potential bugs
-func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ .StructName }}SearchParam) ([]*{{ .StructNameRef }}, *PagingResult, error) {
-	query := func() firestore.Query {
+// cursorError is why BuildCursorQuery would leave out the cursor of qc, nil when it would not or when qc
+// has no cursor. ordered is whether the field of qc can take an order. It is a method of the repository,
+// not of QueryChainer, so that the repository builds with a query_chain_gen.go of an older volcago.
+func (repo *{{ .RepositoryStructName }}) cursorError(qc *QueryChainer, ordered bool) error {
+	c := qc.cursor
+	set := 0
+	for _, is := range []bool{c.isStartAt, c.isStartAfter, c.isEndAt, c.isEndBefore} {
+		if is {
+			set++
+		}
+	}
+	switch {
+	case set == 0:
+		return nil
+	case !ordered:
+		return xerrors.New("the field takes no cursor")
+	case set > 1:
+		return xerrors.New("a QueryChainer keeps one cursor, which another replaced")
+	case len(c.values) == 0:
+		return xerrors.New("the cursor has no value")
+	case qc.OrderByDirection != firestore.Asc && qc.OrderByDirection != firestore.Desc:
+		return xerrors.New("the cursor needs an order of the same QueryChainer")
+	}
+
+	return nil
+}
+
+{{- if and .EnableIndexes .Aggregation }}
+// somethingStrings are the strings that AddSomething of xim makes of v, the value of an index filter that
+// is not a string: one for each element of a slice or an array, the Unix time in nanoseconds of a
+// time.Time, or one for v.
+func (repo *{{ .RepositoryStructName }}) somethingStrings(v interface{}) []string {
+	rv := reflect.Indirect(reflect.ValueOf(v))
+	switch rv.Kind() {
+	case reflect.Invalid:
+		return nil
+	case reflect.Struct:
+		if rv.Type().PkgPath() == "time" && rv.Type().Name() == "Time" && rv.CanInterface() {
+			if unix, ok := rv.Interface().(interface{ UnixNano() int64 }); ok {
+				return []string{fmt.Sprintf("%d", unix.UnixNano())}
+			}
+		}
+	case reflect.Array, reflect.Slice:
+		res := make([]string, 0, rv.Len())
+		for i := 0; i < rv.Len(); i++ {
+			if rv.Index(i).CanInterface() {
+				res = append(res, fmt.Sprintf("%v", rv.Index(i).Interface()))
+			}
+		}
+
+		return res
+	}
+	if !rv.CanInterface() {
+		return nil
+	}
+
+	return []string{fmt.Sprintf("%v", rv.Interface())}
+}
+
+{{ end -}}
+// buildSearchQuery builds the query of param: its filters, its orders and the cursors of its QueryChainers.
+// lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
+// needs. idOrdered is whether one of them is by the document ID. bounded is whether a QueryChainer gives
+// the query a cursor of field values, which has to have a value for each order, so that the cursor
+// options cannot add the document ID order. unordered is a field with a range filter that the param
+// does not order by. Firestore orders the query by it after the explicit orders, but after the document
+// ID once a cursor gives that order, so that the pages of CursorBefore and CursorExclusive could skip or
+// repeat documents. With strict, a filter that a QueryChainer, the type of a map field or an indexer
+// leaves out is an error, as are an empty map filter, a cursor that the query would lose or replace,
+// one with a nil snapshot or that of a missing document, and one that the query rejects, whose error a
+// later cursor would clear. The search, unlike an aggregation, has always ignored them, and its
+// CursorKey replaces the cursors of the QueryChainers.
+func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName }}SearchParam, strict bool) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
+	query = func() firestore.Query {
 {{- if eq .IsSubCollection true }}
 		if repo.collectionGroup != nil {
 			return repo.collectionGroup.Query
@@ -9,23 +80,8 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 {{- end }}
 		return repo.GetCollection().Query
 	}()
-	// lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
-	// needs. idOrdered is whether one of them is by the document ID.
-	var lastDirection firestore.Direction
-	idOrdered := false
-	// bounded is whether a QueryChainer of the param gives the query a cursor of field values, which
-	// has to have a value for each order, so that the cursor options cannot add the document ID order.
-	bounded := false
-	// unordered is a field with a range filter that the param does not order by. Firestore orders the
-	// query by it after the explicit orders, but after the document ID once a cursor gives that order,
-	// so that the pages of CursorBefore and CursorExclusive could skip or repeat documents.
-	unordered := ""
-{{- if .CursorDirection }}
-	before, exclusive := param.CursorBefore, param.CursorExclusive
-{{- else }}
-	// SearchParam has a field of the model named CursorBefore or CursorExclusive instead.
-	before, exclusive := false, false
-{{- end }}
+	// The cursors of the QueryChainers are set last, after the check of the filters.
+	var cursors []*QueryChainer
 {{- if .EnableIndexes }}
 	filters := xim.NewFilters(&xim.Config{
 		IgnoreCase:         true,
@@ -40,13 +96,67 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 {{- 	$IsSlice := HasSlice $fi.FieldType }}
 {{- 	$IsMap := HasMap $fi.FieldType }}
 	if param.{{ $fi.Field }} != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.{{ $fi.Field }}.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %w", err)
+		}
+{{- 		if or (AmbiguousPath $fi $IsMap) ($.UnstoredField $fi) }}
+		// An empty QueryChainer adds nothing to the query, as a nil one.
+		chainer := param.{{ $fi.Field }}
+		if strict && (len(chainer.QueryGroup) != 0 || chainer.OrderByDirection != 0 || chainer.Filter.Value != nil ||
+			len(chainer.Filter.FilterTypes) != 0 || chainer.cursor.isStartAt || chainer.cursor.isStartAfter ||
+			chainer.cursor.isEndAt || chainer.cursor.isEndBefore || len(chainer.cursor.values) != 0) {
+			return query, 0, false, false, "", xerrors.New("invalid filter of {{ $fi.Field }}: the search would read another path than the one of the field")
+		}
+{{- 		end }}
+		if err := repo.cursorError(param.{{ $fi.Field }}, {{ not $IsMap }}); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of {{ $fi.Field }}: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.{{ $fi.Field }}.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of {{ $fi.Field }}: %d is not Asc or Desc", direction)
+		}
+		if strict {
+			for _, chain := range param.{{ $fi.Field }}.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of {{ $fi.Field }}: a nil query")
+				}
+			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.{{ $fi.Field }}.Filter.Value != nil && len(param.{{ $fi.Field }}.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %#v has no filter type", param.{{ $fi.Field }}.Filter.Value)
+		}
+{{- 		if or $IsMap $fi.IsDocumentID (not $EnableIndexes) (eq (len $fi.Indexes) 0) }}
+		if strict && len(param.{{ $fi.Field }}.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of {{ $fi.Field }}: the field has no index to filter by")
+		}
+{{- 		end }}
+{{- 		if and $EnableIndexes ($.SharedIndexLabel $fi) }}
+		if strict && len(param.{{ $fi.Field }}.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of {{ $fi.Field }}: another index has the label of its index, and its tokens could find other documents")
+		}
+{{- 		end }}
 {{- 		if eq $IsMap true }}
+		if strict && param.{{ $fi.Field }}.OrderByDirection != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid order of {{ $fi.Field }}: the search does not order by a map field")
+		}
 		for _, chain := range param.{{ $fi.Field }}.QueryGroup {
 			items, ok := chain.Value.({{ PrimitiveMap $fi.FieldType }})
 			if !ok {
+				if strict {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %#v is not a {{ PrimitiveMap $fi.FieldType }}", chain.Value)
+				}
 				continue
 			}
+			if strict && len(items) == 0 {
+				return query, 0, false, false, "", xerrors.New("invalid filter of {{ $fi.Field }}: an empty map filters by nothing")
+			}
 			for key, value := range items {
+				// The SDK reads malformed UTF-8 in a key as U+FFFD, so the key would select another field.
+				if strict && string([]rune(key)) != key {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: the key %q is not valid UTF-8", key)
+				}
 				query = query.WherePath(firestore.FieldPath{{ $bracketsStart }}"{{ $fi.FsTag }}", key{{ $bracketsEnd }}, chain.Operator, value)
 				switch chain.Operator {
 				case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
@@ -55,6 +165,12 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 			}
 		}
 {{- 		else if $fi.IsDocumentID }}
+{{- 			if $.IsSubCollection }}
+		// A repository of a collection group has no references to filter its documents by.
+		if strict && repo.collectionGroup != nil && len(param.{{ $fi.Field }}.QueryGroup) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of {{ $fi.Field }}: a collection group has no document references to filter by")
+		}
+{{- 			end }}
 		for _, chain := range param.{{ $fi.Field }}.QueryGroup {
 			var value interface{}
 			switch val := chain.Value.(type) {
@@ -67,7 +183,7 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 				}
 				value = docRefs
 			default:
-				return nil, nil, xerrors.Errorf("document id can only be of type `string` and `[]string`. value: %#v", chain.Value)
+				return query, 0, false, false, "", xerrors.Errorf("document id can only be of type `string` and `[]string`. value: %#v", chain.Value)
 			}
 			query = query.Where(firestore.DocumentID, chain.Operator, value)
 		}
@@ -75,7 +191,7 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 			query = query.OrderBy(firestore.DocumentID, direction)
 			lastDirection, idOrdered = direction, true
 			bounded = bounded || len(param.{{ $fi.Field }}.cursor.values) != 0
-			query = param.{{ $fi.Field }}.BuildCursorQuery(query)
+			cursors = append(cursors, param.{{ $fi.Field }})
 		}
 {{- 		else }}
 		for _, chain := range param.{{ $fi.Field }}.QueryGroup {
@@ -91,39 +207,143 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 			query = query.OrderBy("{{ $fi.FsTag }}", direction)
 			lastDirection = direction
 			bounded = bounded || len(param.{{ $fi.Field }}.cursor.values) != 0
-			query = param.{{ $fi.Field }}.BuildCursorQuery(query)
+			cursors = append(cursors, param.{{ $fi.Field }})
 		}
 {{- 			if and (eq $EnableIndexes true ) (ne ( len $fi.Indexes ) 0) }}
 		value, ok := param.{{ $fi.Field }}.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %q is not valid UTF-8", value)
+		}
+{{- 				if $.Aggregation }}
+		// With strict, the strings of a value that is not a string, made once, so that the filter has the
+		// strings that are checked even when the value formats itself differently each time.
+		var texts []string
+		formatted := false
+{{- 				end }}
 {{- 				$indexerInfo := IndexerInfo $fi }}
 {{- 				if ne $indexerInfo "" }}
 		{{ print $indexerInfo }}
 {{- 				end }}
+{{- 				$EqualUse := false }}
+{{- 				$BiunigramsUse := false }}
+{{- 				range $fi.Indexes }}
+{{- 					if and (HasSuffix .ConstName "Equal") .Use }}
+{{- 						$EqualUse = true }}
+{{- 					end }}
+{{- 					if and (eq .Method "AddBiunigrams") .Use }}
+{{- 						$BiunigramsUse = true }}
+{{- 					end }}
+{{- 				end }}
 		for _, filter := range param.{{ $fi.Field }}.Filter.FilterTypes {
-			switch filter {
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+{{- 				if not $EqualUse }}
+			// The repository writes no equality index of {{ $fi.Field }}, so a filter by equality finds nothing.
+			equality := false
+{{- 				end }}
+{{- 				if $BiunigramsUse }}
+			// A word of one character, which a bi-unigram filter leaves out.
+			dropped := false
+{{- 				end }}
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
 {{- 				$EqualLabel := "" }}
 {{- 				range $filters := $fi.Indexes }}
 {{- 					if eq (HasSuffix $filters.ConstName "Equal") true }}
-							{{- $EqualLabel = $filters.ConstName }}
+								{{- $EqualLabel = $filters.ConstName }}
 {{- 					end }}
 {{- 					if and (ne $filters.Method "AddSomething" ) (eq $filters.Use true) }}
 {{- 						if ne $filters.Method "Add" }}
-			case {{ if eq $filters.Method "AddPrefix" }}FilterTypeAddPrefix{{ else if eq $filters.Method "AddSuffix" }}FilterTypeAddSuffix{{ else if eq $filters.Method "AddBiunigrams" }}FilterTypeAddBiunigrams{{ end }}:
-				if ok {
-					filters.{{ $filters.Method }}({{ $filters.ConstName }}, value)
-				}
+				case {{ if eq $filters.Method "AddPrefix" }}FilterTypeAddPrefix{{ else if eq $filters.Method "AddSuffix" }}FilterTypeAddSuffix{{ else if eq $filters.Method "AddBiunigrams" }}FilterTypeAddBiunigrams{{ end }}:
+					if !ok && strict {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %#v is not a string", param.{{ $fi.Field }}.Filter.Value)
+					}
+{{- 							if or (eq $filters.Method "AddPrefix") (eq $filters.Method "AddSuffix") }}
+					if ok && strict {
+						// The repository stores the tokens of each word, so a value that is not one word, empty
+						// or with a space, finds nothing.
+						word := value != ""
+						for _, c := range value {
+							word = word && c != ' '
+						}
+						if !word {
+							return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %q is not one word, which the indexes have", value)
+						}
+					}
+{{- 							else if eq $filters.Method "AddBiunigrams" }}
+					// The repository stores no space as a token, but the filter of one character is the
+					// character itself.
+					if ok && strict && value == " " {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %q has no token that the indexes have", value)
+					}
+					// The filter of more than one character has the pairs of characters in each word, so a
+					// word of one character is left out of it.
+					if ok && strict && len([]rune(value)) > 1 {
+						length := 0
+						for _, c := range value + " " {
+							if c != ' ' {
+								length++
+								continue
+							}
+							dropped = dropped || length == 1
+							length = 0
+						}
+					}
+{{- 							end }}
+					if ok {
+						target.{{ $filters.Method }}({{ $filters.ConstName }}, value)
+					}
 {{- 						end }}
 {{- 					end }}
 {{- 				end }}
-			// Treat `Add` or otherwise as `Equal`.
-			case FilterTypeAdd:
-				fallthrough
-			default:
-				if !ok {
-					filters.AddSomething({{ $EqualLabel }}, param.{{ $fi.Field }}.Filter.Value)
-					continue
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+{{- 				if not $EqualUse }}
+					equality = true
+{{- 				end }}
+					if !ok {
+{{- 				if $.Aggregation }}
+						if strict {
+							if !formatted {
+								texts, formatted = repo.somethingStrings(param.{{ $fi.Field }}.Filter.Value), true
+								// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+								for _, text := range texts {
+									if string([]rune(text)) != text {
+										return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %q is not valid UTF-8", text)
+									}
+								}
+							}
+							target.Add({{ $EqualLabel }}, texts...)
+							continue
+						}
+{{- 				end }}
+						target.AddSomething({{ $EqualLabel }}, param.{{ $fi.Field }}.Filter.Value)
+						continue
+					}
+					target.Add({{ $EqualLabel }}, value)
 				}
-				filters.Add({{ $EqualLabel }}, value)
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %#v gives no token to filter by", param.{{ $fi.Field }}.Filter.Value)
+				}
+{{- 				if $BiunigramsUse }}
+				if dropped {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %q has a word of one character, which the filter leaves out", value)
+				}
+{{- 				end }}
+{{- 				if not $EqualUse }}
+				if equality {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %#v is filtered by equality, which {{ $fi.Field }} has no index of", param.{{ $fi.Field }}.Filter.Value)
+				}
+{{- 				end }}
 			}
 		}
 {{- 			end }}
@@ -132,18 +352,90 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 {{- end }}
 {{- if .MetaFieldsEnabled }}
 	if !param.IncludeSoftDeleted {
+{{- 	$deletedAt := LookUpFieldByName .FieldInfos "DeletedAt" }}
+{{- 	if or (AmbiguousPath $deletedAt false) ($.UnstoredField $deletedAt) ($.OtherSelected $deletedAt) }}
+		if strict {
+			// The search would read another path than the one of the field, and count deleted documents.
+			return query, 0, false, false, "", xerrors.New("deleted documents cannot be left out: the search would read another path than the one of DeletedAt")
+		}
+{{- 	end }}
+{{- 	if $.DeletedAtWithoutNull }}
+		if strict {
+			// With the option, the SDK does not store a nil DeletedAt as null, and the search finds a null only.
+			return query, 0, false, false, "", xerrors.New("deleted documents cannot be left out: the firestore tag of DeletedAt has an option with which the documents that are not deleted have no null in it")
+		}
+{{- 	end }}
 		query = query.Where("{{ (LookUpFieldByName .FieldInfos "DeletedAt").FsTag }}", OpTypeEqual, nil)
 	}
 {{- end }}
 {{ if .EnableIndexes }}
+{{- 	if or ($.UnstoredField .FieldInfoForIndexes) ($.OtherSelected .FieldInfoForIndexes) }}
+	if strict {
+		// The filters, even without one, are read from the index map, which the SDK does not store.
+		return query, 0, false, false, "", xerrors.New("invalid filter: the SDK does not store {{ .FieldInfoForIndexes.Field }} at {{ .FieldInfoForIndexes.FsTag }}")
+	}
+{{- 	end }}
 	build, err := filters.Build()
 	if err != nil {
-		return nil, nil, xerrors.Errorf("failed to filter build: %w", err)
+		return query, 0, false, false, "", xerrors.Errorf("failed to filter build: %w", err)
 	}
 	for key := range build {
 		query = query.WherePath(firestore.FieldPath{{ $bracketsStart }}"{{ .FieldInfoForIndexes.FsTag }}", key{{ $bracketsEnd}}, OpTypeEqual, true)
 	}
 {{ end }}
+	if bounded {
+		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
+		// query would then run without that filter: return the error first. Firestore matches the values
+		// of the cursors to the orders when the query runs, so setting them last changes nothing else.
+		if _, err := query.Serialize(); err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid query: %w", err)
+		}
+	}
+	lower, upper := 0, 0
+	for _, qc := range cursors {
+		if strict {
+			// A later cursor of the same side replaces the bound of an earlier one.
+			if qc.cursor.isStartAt || qc.cursor.isStartAfter {
+				lower++
+			}
+			if qc.cursor.isEndAt || qc.cursor.isEndBefore {
+				upper++
+			}
+			if lower > 1 || upper > 1 {
+				return query, 0, false, false, "", xerrors.New("invalid query: two QueryChainers set a cursor of the same side")
+			}
+			// The SDK takes a nil snapshot as a cursor without a bound, and panics at that of a missing
+			// document.
+			for _, v := range qc.cursor.values {
+				if ds, ok := v.(*firestore.DocumentSnapshot); ok && (ds == nil || !ds.Exists()) {
+					return query, 0, false, false, "", xerrors.New("invalid query: a cursor has a nil DocumentSnapshot or that of a missing document")
+				}
+			}
+		}
+		query = qc.BuildCursorQuery(query)
+		// Each cursor also clears the error of a cursor before it that the query rejected.
+		if strict {
+			if _, err := query.Serialize(); err != nil {
+				return query, 0, false, false, "", xerrors.Errorf("invalid query: %w", err)
+			}
+		}
+	}
+
+	return query, lastDirection, idOrdered, bounded, unordered, nil
+}
+
+// BUG(54m): there may be potential bugs
+func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ .StructName }}SearchParam) ([]*{{ .StructNameRef }}, *PagingResult, error) {
+	query, lastDirection, idOrdered, bounded, unordered, err := repo.buildSearchQuery(param, false)
+	if err != nil {
+		return nil, nil, err
+	}
+{{- if .CursorDirection }}
+	before, exclusive := param.CursorBefore, param.CursorExclusive
+{{- else }}
+	// SearchParam has a field of the model named CursorBefore or CursorExclusive instead.
+	before, exclusive := false, false
+{{- end }}
 	limit := param.CursorLimit + 1
 
 	if before && lastDirection == 0 {
@@ -170,8 +462,9 @@ func (repo *{{ .RepositoryStructName }}) searchByParam(v interface{}, param *{{ 
 
 	if param.CursorKey != "" {
 		// Setting a cursor clears the error that the query keeps for a filter that it rejected, and the
-		// search would then run without that filter: return the error first. A cursor of a QueryChainer
-		// has cleared it already, and Serialize could refuse such a cursor that this one replaces.
+		// search would then run without that filter: return the error first. buildSearchQuery has checked
+		// the query before a cursor of a QueryChainer, and Serialize could refuse such a cursor that this
+		// one replaces.
 		if !bounded {
 			if _, err := query.Serialize(); err != nil {
 				return nil, nil, xerrors.Errorf("invalid query: %w", err)
