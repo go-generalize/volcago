@@ -776,43 +776,47 @@ func (l *storedFields) lookup(path string) (stored, number bool) {
 }
 
 // fields are the fields of s by their Firestore names, with those of the embedded structs that the SDK
-// flattens. A struct embedded through two others gives its fields twice, so that they are left out, as
-// the SDK does.
+// flattens, two at most for a name, as two are enough to leave it out. A struct embedded through two
+// others gives its fields twice, so that they are left out, as the SDK does. The fields of each struct
+// are kept, so that a struct embedded through many routes is walked once.
 func (l *storedFields) fields(s *gotypes.Struct) map[string][]*gotypes.Var {
 	if fields, ok := l.layouts[s]; ok {
 		return fields
 	}
+	// An embedding cycle ends at the struct that it began with, which has no fields until it is done.
+	l.layouts[s] = nil
+
 	fields := map[string][]*gotypes.Var{}
-	// embedding holds the structs that the walk is in, to stop at a cycle.
-	var collect func(s *gotypes.Struct, embedding map[*gotypes.Struct]bool)
-	collect = func(s *gotypes.Struct, embedding map[*gotypes.Struct]bool) {
-		if embedding[s] {
-			return
-		}
-		embedding[s] = true
-		defer delete(embedding, s)
-		for i := 0; i < s.NumFields(); i++ {
-			f := s.Field(i)
-			name := strings.Split(reflect.StructTag(s.Tag(i)).Get("firestore"), ",")[0]
-			if name == "-" {
-				continue
+	add := func(name string, fs ...*gotypes.Var) {
+		for _, f := range fs {
+			if len(fields[name]) < 2 {
+				fields[name] = append(fields[name], f)
 			}
-			// The SDK does not flatten an embedded leaf type, such as time.Time, but stores it as a field
-			// named by its type.
-			if inner := goStructOf(f.Type()); f.Embedded() && name == "" && inner != nil && !embeddedLeaf(f.Type()) {
-				collect(inner, embedding)
-				continue
-			}
-			if !f.Exported() {
-				continue
-			}
-			if name == "" {
-				name = f.Name()
-			}
-			fields[name] = append(fields[name], f)
 		}
 	}
-	collect(s, map[*gotypes.Struct]bool{})
+	for i := 0; i < s.NumFields(); i++ {
+		f := s.Field(i)
+		name := strings.Split(reflect.StructTag(s.Tag(i)).Get("firestore"), ",")[0]
+		if name == "-" {
+			continue
+		}
+		// The SDK does not flatten an embedded leaf type, such as time.Time, but stores it as a field
+		// named by its type.
+		if inner := goStructOf(f.Type()); f.Embedded() && name == "" && inner != nil && !embeddedLeaf(f.Type()) {
+			for name, fs := range l.fields(inner) {
+				add(name, fs...)
+			}
+
+			continue
+		}
+		if !f.Exported() {
+			continue
+		}
+		if name == "" {
+			name = f.Name()
+		}
+		add(name, f)
+	}
 	l.layouts[s] = fields
 
 	return fields

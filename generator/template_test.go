@@ -380,6 +380,38 @@ func TestAggregationReusedTypes(t *testing.T) {
 	}
 }
 
+// TestStoredFieldsRepeatedDiamonds checks that the stored fields of a chain of diamond embeddings are
+// found without walking every route through them: 30 diamonds would give 2^30 routes. The Go toolchain
+// itself is slow to load such a model, so it is built in go/types.
+func TestStoredFieldsRepeatedDiamonds(t *testing.T) {
+	const diamonds, price = 30, "Price"
+	pkg := gotypes.NewPackage("example.com/model", "model")
+	named := func(name string) *gotypes.Named {
+		return gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, pkg, name, nil), nil, nil)
+	}
+	embed := func(typ *gotypes.Named) *gotypes.Var {
+		return gotypes.NewField(token.NoPos, pkg, typ.Obj().Name(), gotypes.NewPointer(typ), true)
+	}
+	next := named(fmt.Sprintf("d%d", diamonds))
+	next.SetUnderlying(gotypes.NewStruct([]*gotypes.Var{
+		gotypes.NewField(token.NoPos, pkg, "Leaf", gotypes.Typ[gotypes.Int], false),
+	}, nil))
+	for i := diamonds - 1; i >= 0; i-- {
+		left, right, d := named(fmt.Sprintf("l%d", i)), named(fmt.Sprintf("r%d", i)), named(fmt.Sprintf("d%d", i))
+		left.SetUnderlying(gotypes.NewStruct([]*gotypes.Var{embed(next)}, nil))
+		right.SetUnderlying(gotypes.NewStruct([]*gotypes.Var{embed(next)}, nil))
+		d.SetUnderlying(gotypes.NewStruct([]*gotypes.Var{embed(left), embed(right)}, nil))
+		next = d
+	}
+	model := gotypes.NewStruct([]*gotypes.Var{
+		gotypes.NewField(token.NoPos, pkg, price, gotypes.Typ[gotypes.Int], false), embed(next),
+	}, nil)
+
+	if got, want := storedOf(model, price, "Leaf"), map[string]bool{price: true}; !reflect.DeepEqual(got, want) {
+		t.Errorf("stored paths = %v, want %v, as the diamonds give Leaf twice", got, want)
+	}
+}
+
 // TestFirestorePathsOfSDKTypes checks that a field of a type of the Firestore SDK, such as BSONInt32,
 // which it stores as a map, is stored but not taken as a number.
 func TestFirestorePathsOfSDKTypes(t *testing.T) {
