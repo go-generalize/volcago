@@ -1461,12 +1461,19 @@ func (repo *aggregatedRepository) cursorError(qc *QueryChainer, ordered bool) er
 }
 
 // somethingStrings are the strings that AddSomething of xim makes of v, the value of an index filter that
-// is not a string: one for each element of a slice or an array, or one for v.
+// is not a string: one for each element of a slice or an array, the Unix time in nanoseconds of a
+// time.Time, or one for v.
 func (repo *aggregatedRepository) somethingStrings(v interface{}) []string {
 	rv := reflect.Indirect(reflect.ValueOf(v))
 	switch rv.Kind() {
 	case reflect.Invalid:
 		return nil
+	case reflect.Struct:
+		if rv.Type().PkgPath() == "time" && rv.Type().Name() == "Time" && rv.CanInterface() {
+			if unix, ok := rv.Interface().(interface{ UnixNano() int64 }); ok {
+				return []string{fmt.Sprintf("%d", unix.UnixNano())}
+			}
+		}
 	case reflect.Array, reflect.Slice:
 		res := make([]string, 0, rv.Len())
 		for i := 0; i < rv.Len(); i++ {
@@ -1591,6 +1598,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if ok && strict && string([]rune(value)) != value {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Name: %q is not valid UTF-8", value)
 		}
+		// With strict, the strings of a value that is not a string, made once, so that the filter has the
+		// strings that are checked even when the value formats itself differently each time.
+		var texts []string
+		formatted := false
 		for _, filter := range param.Name.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1609,12 +1620,17 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					equality = true
 					if !ok {
 						if strict {
-							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
-							for _, text := range repo.somethingStrings(param.Name.Filter.Value) {
-								if string([]rune(text)) != text {
-									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Name: %q is not valid UTF-8", text)
+							if !formatted {
+								texts, formatted = repo.somethingStrings(param.Name.Filter.Value), true
+								// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+								for _, text := range texts {
+									if string([]rune(text)) != text {
+										return query, 0, false, false, "", xerrors.Errorf("invalid filter of Name: %q is not valid UTF-8", text)
+									}
 								}
 							}
+							target.Add(AggregatedIndexLabelNameEqual, texts...)
+							continue
 						}
 						target.AddSomething(AggregatedIndexLabelNameEqual, param.Name.Filter.Value)
 						continue
@@ -1671,6 +1687,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if ok && strict && string([]rune(value)) != value {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Group: %q is not valid UTF-8", value)
 		}
+		// With strict, the strings of a value that is not a string, made once, so that the filter has the
+		// strings that are checked even when the value formats itself differently each time.
+		var texts []string
+		formatted := false
 		for _, filter := range param.Group.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1689,12 +1709,17 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					equality = true
 					if !ok {
 						if strict {
-							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
-							for _, text := range repo.somethingStrings(param.Group.Filter.Value) {
-								if string([]rune(text)) != text {
-									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Group: %q is not valid UTF-8", text)
+							if !formatted {
+								texts, formatted = repo.somethingStrings(param.Group.Filter.Value), true
+								// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+								for _, text := range texts {
+									if string([]rune(text)) != text {
+										return query, 0, false, false, "", xerrors.Errorf("invalid filter of Group: %q is not valid UTF-8", text)
+									}
 								}
 							}
+							target.Add(AggregatedIndexLabelGroupEqual, texts...)
+							continue
 						}
 						target.AddSomething(AggregatedIndexLabelGroupEqual, param.Group.Filter.Value)
 						continue
@@ -1751,6 +1776,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if ok && strict && string([]rune(value)) != value {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count: %q is not valid UTF-8", value)
 		}
+		// With strict, the strings of a value that is not a string, made once, so that the filter has the
+		// strings that are checked even when the value formats itself differently each time.
+		var texts []string
+		formatted := false
 		for _, filter := range param.Count.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1769,12 +1798,17 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					equality = true
 					if !ok {
 						if strict {
-							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
-							for _, text := range repo.somethingStrings(param.Count.Filter.Value) {
-								if string([]rune(text)) != text {
-									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count: %q is not valid UTF-8", text)
+							if !formatted {
+								texts, formatted = repo.somethingStrings(param.Count.Filter.Value), true
+								// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+								for _, text := range texts {
+									if string([]rune(text)) != text {
+										return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count: %q is not valid UTF-8", text)
+									}
 								}
 							}
+							target.Add(AggregatedIndexLabelCountEqual, texts...)
+							continue
 						}
 						target.AddSomething(AggregatedIndexLabelCountEqual, param.Count.Filter.Value)
 						continue
@@ -1831,6 +1865,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if ok && strict && string([]rune(value)) != value {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Price: %q is not valid UTF-8", value)
 		}
+		// With strict, the strings of a value that is not a string, made once, so that the filter has the
+		// strings that are checked even when the value formats itself differently each time.
+		var texts []string
+		formatted := false
 		for _, filter := range param.Price.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1849,12 +1887,17 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					equality = true
 					if !ok {
 						if strict {
-							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
-							for _, text := range repo.somethingStrings(param.Price.Filter.Value) {
-								if string([]rune(text)) != text {
-									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Price: %q is not valid UTF-8", text)
+							if !formatted {
+								texts, formatted = repo.somethingStrings(param.Price.Filter.Value), true
+								// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+								for _, text := range texts {
+									if string([]rune(text)) != text {
+										return query, 0, false, false, "", xerrors.Errorf("invalid filter of Price: %q is not valid UTF-8", text)
+									}
 								}
 							}
+							target.Add(AggregatedIndexLabelPriceEqual, texts...)
+							continue
 						}
 						target.AddSomething(AggregatedIndexLabelPriceEqual, param.Price.Filter.Value)
 						continue
@@ -1911,6 +1954,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if ok && strict && string([]rune(value)) != value {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Discount: %q is not valid UTF-8", value)
 		}
+		// With strict, the strings of a value that is not a string, made once, so that the filter has the
+		// strings that are checked even when the value formats itself differently each time.
+		var texts []string
+		formatted := false
 		for _, filter := range param.Discount.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1929,12 +1976,17 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					equality = true
 					if !ok {
 						if strict {
-							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
-							for _, text := range repo.somethingStrings(param.Discount.Filter.Value) {
-								if string([]rune(text)) != text {
-									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Discount: %q is not valid UTF-8", text)
+							if !formatted {
+								texts, formatted = repo.somethingStrings(param.Discount.Filter.Value), true
+								// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+								for _, text := range texts {
+									if string([]rune(text)) != text {
+										return query, 0, false, false, "", xerrors.Errorf("invalid filter of Discount: %q is not valid UTF-8", text)
+									}
 								}
 							}
+							target.Add(AggregatedIndexLabelDiscountEqual, texts...)
+							continue
 						}
 						target.AddSomething(AggregatedIndexLabelDiscountEqual, param.Discount.Filter.Value)
 						continue
@@ -1991,6 +2043,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if ok && strict && string([]rune(value)) != value {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Elapsed: %q is not valid UTF-8", value)
 		}
+		// With strict, the strings of a value that is not a string, made once, so that the filter has the
+		// strings that are checked even when the value formats itself differently each time.
+		var texts []string
+		formatted := false
 		for _, filter := range param.Elapsed.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -2009,12 +2065,17 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					equality = true
 					if !ok {
 						if strict {
-							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
-							for _, text := range repo.somethingStrings(param.Elapsed.Filter.Value) {
-								if string([]rune(text)) != text {
-									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Elapsed: %q is not valid UTF-8", text)
+							if !formatted {
+								texts, formatted = repo.somethingStrings(param.Elapsed.Filter.Value), true
+								// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+								for _, text := range texts {
+									if string([]rune(text)) != text {
+										return query, 0, false, false, "", xerrors.Errorf("invalid filter of Elapsed: %q is not valid UTF-8", text)
+									}
 								}
 							}
+							target.Add(AggregatedIndexLabelElapsedEqual, texts...)
+							continue
 						}
 						target.AddSomething(AggregatedIndexLabelElapsedEqual, param.Elapsed.Filter.Value)
 						continue
@@ -2071,6 +2132,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if ok && strict && string([]rune(value)) != value {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Net: %q is not valid UTF-8", value)
 		}
+		// With strict, the strings of a value that is not a string, made once, so that the filter has the
+		// strings that are checked even when the value formats itself differently each time.
+		var texts []string
+		formatted := false
 		for _, filter := range param.Net.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -2089,12 +2154,17 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					equality = true
 					if !ok {
 						if strict {
-							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
-							for _, text := range repo.somethingStrings(param.Net.Filter.Value) {
-								if string([]rune(text)) != text {
-									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Net: %q is not valid UTF-8", text)
+							if !formatted {
+								texts, formatted = repo.somethingStrings(param.Net.Filter.Value), true
+								// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+								for _, text := range texts {
+									if string([]rune(text)) != text {
+										return query, 0, false, false, "", xerrors.Errorf("invalid filter of Net: %q is not valid UTF-8", text)
+									}
 								}
 							}
+							target.Add(AggregatedIndexLabelNetEqual, texts...)
+							continue
 						}
 						target.AddSomething(AggregatedIndexLabelNetEqual, param.Net.Filter.Value)
 						continue
@@ -2200,6 +2270,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if ok && strict && string([]rune(value)) != value {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %q is not valid UTF-8", value)
 		}
+		// With strict, the strings of a value that is not a string, made once, so that the filter has the
+		// strings that are checked even when the value formats itself differently each time.
+		var texts []string
+		formatted := false
 		// The value of the "indexer" tag = "p,l"
 		for _, filter := range param.Code.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
@@ -2264,12 +2338,17 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					equality = true
 					if !ok {
 						if strict {
-							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
-							for _, text := range repo.somethingStrings(param.Code.Filter.Value) {
-								if string([]rune(text)) != text {
-									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %q is not valid UTF-8", text)
+							if !formatted {
+								texts, formatted = repo.somethingStrings(param.Code.Filter.Value), true
+								// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+								for _, text := range texts {
+									if string([]rune(text)) != text {
+										return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %q is not valid UTF-8", text)
+									}
 								}
 							}
+							target.Add(AggregatedIndexLabelCodeEqual, texts...)
+							continue
 						}
 						target.AddSomething(AggregatedIndexLabelCodeEqual, param.Code.Filter.Value)
 						continue
@@ -2332,6 +2411,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if ok && strict && string([]rune(value)) != value {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of TenantID: %q is not valid UTF-8", value)
 		}
+		// With strict, the strings of a value that is not a string, made once, so that the filter has the
+		// strings that are checked even when the value formats itself differently each time.
+		var texts []string
+		formatted := false
 		for _, filter := range param.TenantID.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -2350,12 +2433,17 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					equality = true
 					if !ok {
 						if strict {
-							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
-							for _, text := range repo.somethingStrings(param.TenantID.Filter.Value) {
-								if string([]rune(text)) != text {
-									return query, 0, false, false, "", xerrors.Errorf("invalid filter of TenantID: %q is not valid UTF-8", text)
+							if !formatted {
+								texts, formatted = repo.somethingStrings(param.TenantID.Filter.Value), true
+								// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+								for _, text := range texts {
+									if string([]rune(text)) != text {
+										return query, 0, false, false, "", xerrors.Errorf("invalid filter of TenantID: %q is not valid UTF-8", text)
+									}
 								}
 							}
+							target.Add(AggregatedIndexLabelTenantIDEqual, texts...)
+							continue
 						}
 						target.AddSomething(AggregatedIndexLabelTenantIDEqual, param.TenantID.Filter.Value)
 						continue
@@ -2412,6 +2500,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if ok && strict && string([]rune(value)) != value {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedAt: %q is not valid UTF-8", value)
 		}
+		// With strict, the strings of a value that is not a string, made once, so that the filter has the
+		// strings that are checked even when the value formats itself differently each time.
+		var texts []string
+		formatted := false
 		for _, filter := range param.CreatedAt.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -2430,12 +2522,17 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					equality = true
 					if !ok {
 						if strict {
-							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
-							for _, text := range repo.somethingStrings(param.CreatedAt.Filter.Value) {
-								if string([]rune(text)) != text {
-									return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedAt: %q is not valid UTF-8", text)
+							if !formatted {
+								texts, formatted = repo.somethingStrings(param.CreatedAt.Filter.Value), true
+								// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+								for _, text := range texts {
+									if string([]rune(text)) != text {
+										return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedAt: %q is not valid UTF-8", text)
+									}
 								}
 							}
+							target.Add(AggregatedIndexLabelCreatedAtEqual, texts...)
+							continue
 						}
 						target.AddSomething(AggregatedIndexLabelCreatedAtEqual, param.CreatedAt.Filter.Value)
 						continue
@@ -2492,6 +2589,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if ok && strict && string([]rune(value)) != value {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedBy: %q is not valid UTF-8", value)
 		}
+		// With strict, the strings of a value that is not a string, made once, so that the filter has the
+		// strings that are checked even when the value formats itself differently each time.
+		var texts []string
+		formatted := false
 		for _, filter := range param.CreatedBy.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -2510,12 +2611,17 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					equality = true
 					if !ok {
 						if strict {
-							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
-							for _, text := range repo.somethingStrings(param.CreatedBy.Filter.Value) {
-								if string([]rune(text)) != text {
-									return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedBy: %q is not valid UTF-8", text)
+							if !formatted {
+								texts, formatted = repo.somethingStrings(param.CreatedBy.Filter.Value), true
+								// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+								for _, text := range texts {
+									if string([]rune(text)) != text {
+										return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedBy: %q is not valid UTF-8", text)
+									}
 								}
 							}
+							target.Add(AggregatedIndexLabelCreatedByEqual, texts...)
+							continue
 						}
 						target.AddSomething(AggregatedIndexLabelCreatedByEqual, param.CreatedBy.Filter.Value)
 						continue
@@ -2572,6 +2678,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if ok && strict && string([]rune(value)) != value {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedAt: %q is not valid UTF-8", value)
 		}
+		// With strict, the strings of a value that is not a string, made once, so that the filter has the
+		// strings that are checked even when the value formats itself differently each time.
+		var texts []string
+		formatted := false
 		for _, filter := range param.UpdatedAt.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -2590,12 +2700,17 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					equality = true
 					if !ok {
 						if strict {
-							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
-							for _, text := range repo.somethingStrings(param.UpdatedAt.Filter.Value) {
-								if string([]rune(text)) != text {
-									return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedAt: %q is not valid UTF-8", text)
+							if !formatted {
+								texts, formatted = repo.somethingStrings(param.UpdatedAt.Filter.Value), true
+								// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+								for _, text := range texts {
+									if string([]rune(text)) != text {
+										return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedAt: %q is not valid UTF-8", text)
+									}
 								}
 							}
+							target.Add(AggregatedIndexLabelUpdatedAtEqual, texts...)
+							continue
 						}
 						target.AddSomething(AggregatedIndexLabelUpdatedAtEqual, param.UpdatedAt.Filter.Value)
 						continue
@@ -2652,6 +2767,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if ok && strict && string([]rune(value)) != value {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedBy: %q is not valid UTF-8", value)
 		}
+		// With strict, the strings of a value that is not a string, made once, so that the filter has the
+		// strings that are checked even when the value formats itself differently each time.
+		var texts []string
+		formatted := false
 		for _, filter := range param.UpdatedBy.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -2670,12 +2789,17 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					equality = true
 					if !ok {
 						if strict {
-							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
-							for _, text := range repo.somethingStrings(param.UpdatedBy.Filter.Value) {
-								if string([]rune(text)) != text {
-									return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedBy: %q is not valid UTF-8", text)
+							if !formatted {
+								texts, formatted = repo.somethingStrings(param.UpdatedBy.Filter.Value), true
+								// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+								for _, text := range texts {
+									if string([]rune(text)) != text {
+										return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedBy: %q is not valid UTF-8", text)
+									}
 								}
 							}
+							target.Add(AggregatedIndexLabelUpdatedByEqual, texts...)
+							continue
 						}
 						target.AddSomething(AggregatedIndexLabelUpdatedByEqual, param.UpdatedBy.Filter.Value)
 						continue
@@ -2732,6 +2856,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if ok && strict && string([]rune(value)) != value {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedAt: %q is not valid UTF-8", value)
 		}
+		// With strict, the strings of a value that is not a string, made once, so that the filter has the
+		// strings that are checked even when the value formats itself differently each time.
+		var texts []string
+		formatted := false
 		for _, filter := range param.DeletedAt.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -2750,12 +2878,17 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					equality = true
 					if !ok {
 						if strict {
-							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
-							for _, text := range repo.somethingStrings(param.DeletedAt.Filter.Value) {
-								if string([]rune(text)) != text {
-									return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedAt: %q is not valid UTF-8", text)
+							if !formatted {
+								texts, formatted = repo.somethingStrings(param.DeletedAt.Filter.Value), true
+								// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+								for _, text := range texts {
+									if string([]rune(text)) != text {
+										return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedAt: %q is not valid UTF-8", text)
+									}
 								}
 							}
+							target.Add(AggregatedIndexLabelDeletedAtEqual, texts...)
+							continue
 						}
 						target.AddSomething(AggregatedIndexLabelDeletedAtEqual, param.DeletedAt.Filter.Value)
 						continue
@@ -2812,6 +2945,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if ok && strict && string([]rune(value)) != value {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedBy: %q is not valid UTF-8", value)
 		}
+		// With strict, the strings of a value that is not a string, made once, so that the filter has the
+		// strings that are checked even when the value formats itself differently each time.
+		var texts []string
+		formatted := false
 		for _, filter := range param.DeletedBy.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -2830,12 +2967,17 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					equality = true
 					if !ok {
 						if strict {
-							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
-							for _, text := range repo.somethingStrings(param.DeletedBy.Filter.Value) {
-								if string([]rune(text)) != text {
-									return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedBy: %q is not valid UTF-8", text)
+							if !formatted {
+								texts, formatted = repo.somethingStrings(param.DeletedBy.Filter.Value), true
+								// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+								for _, text := range texts {
+									if string([]rune(text)) != text {
+										return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedBy: %q is not valid UTF-8", text)
+									}
 								}
 							}
+							target.Add(AggregatedIndexLabelDeletedByEqual, texts...)
+							continue
 						}
 						target.AddSomething(AggregatedIndexLabelDeletedByEqual, param.DeletedBy.Filter.Value)
 						continue
@@ -2892,6 +3034,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if ok && strict && string([]rune(value)) != value {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Version: %q is not valid UTF-8", value)
 		}
+		// With strict, the strings of a value that is not a string, made once, so that the filter has the
+		// strings that are checked even when the value formats itself differently each time.
+		var texts []string
+		formatted := false
 		for _, filter := range param.Version.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -2910,12 +3056,17 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					equality = true
 					if !ok {
 						if strict {
-							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
-							for _, text := range repo.somethingStrings(param.Version.Filter.Value) {
-								if string([]rune(text)) != text {
-									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Version: %q is not valid UTF-8", text)
+							if !formatted {
+								texts, formatted = repo.somethingStrings(param.Version.Filter.Value), true
+								// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+								for _, text := range texts {
+									if string([]rune(text)) != text {
+										return query, 0, false, false, "", xerrors.Errorf("invalid filter of Version: %q is not valid UTF-8", text)
+									}
 								}
 							}
+							target.Add(AggregatedIndexLabelVersionEqual, texts...)
+							continue
 						}
 						target.AddSomething(AggregatedIndexLabelVersionEqual, param.Version.Filter.Value)
 						continue
