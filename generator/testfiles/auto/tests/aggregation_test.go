@@ -334,6 +334,17 @@ func TestAggregationByParam(t *testing.T) {
 			t.Errorf("CountByParam() = %d, %v, want the error of the malformed UTF-8 in the slice", got, err)
 		}
 
+		// The strings of a value that is not a string are made once, so that they are the strings checked.
+		calls := 0
+		param = inGroup(group)
+		param.Code = model.NewQueryChainer().Filters([]fmt.Stringer{countedStringer{calls: &calls}}, model.FilterTypeAdd)
+		if got, err := repo.CountByParam(ctx, param); err == nil {
+			t.Errorf("CountByParam() = %d, want the error of the equality filter", got)
+		}
+		if calls != 1 {
+			t.Errorf("String() was called %d times, want once", calls)
+		}
+
 		// The repository stores no space as a token.
 		param = inGroup(group)
 		param.Code = model.NewQueryChainer().Filters(" ", model.FilterTypeAddBiunigrams)
@@ -437,6 +448,17 @@ func TestAggregationByParam(t *testing.T) {
 			t.Fatalf("%+v", err)
 		}
 	})
+}
+
+// countedStringer counts the calls of its String.
+type countedStringer struct {
+	calls *int
+}
+
+func (s countedStringer) String() string {
+	*s.calls++
+
+	return "a"
 }
 
 func ptr(f float64) *float64 {
