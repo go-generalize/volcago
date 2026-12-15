@@ -1498,6 +1498,8 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		for _, filter := range param.Desc.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			// A word of one character, which a bi-unigram filter leaves out.
+			dropped := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -1512,6 +1514,19 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 					// character itself.
 					if ok && strict && value == " " {
 						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %q has no token that the indexes have", value)
+					}
+					// The filter of more than one character has the pairs of characters in each word, so a
+					// word of one character is left out of it.
+					if ok && strict && len([]rune(value)) > 1 {
+						length := 0
+						for _, c := range value + " " {
+							if c != ' ' {
+								length++
+								continue
+							}
+							dropped = dropped || length == 1
+							length = 0
+						}
 					}
 					if ok {
 						target.AddBiunigrams(TaskIndexLabelDescLike, value)
@@ -1574,6 +1589,9 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %#v gives no token to filter by", param.Desc.Filter.Value)
+				}
+				if dropped {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %q has a word of one character, which the filter leaves out", value)
 				}
 			}
 		}

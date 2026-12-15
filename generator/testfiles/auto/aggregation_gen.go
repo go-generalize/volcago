@@ -2202,6 +2202,8 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
 			// The repository writes no equality index of Code, so a filter by equality finds nothing.
 			equality := false
+			// A word of one character, which a bi-unigram filter leaves out.
+			dropped := false
 			targets := []*xim.Filters{filters}
 			if strict {
 				targets = append(targets, own)
@@ -2216,6 +2218,19 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					// character itself.
 					if ok && strict && value == " " {
 						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %q has no token that the indexes have", value)
+					}
+					// The filter of more than one character has the pairs of characters in each word, so a
+					// word of one character is left out of it.
+					if ok && strict && len([]rune(value)) > 1 {
+						length := 0
+						for _, c := range value + " " {
+							if c != ' ' {
+								length++
+								continue
+							}
+							dropped = dropped || length == 1
+							length = 0
+						}
 					}
 					if ok {
 						target.AddBiunigrams(AggregatedIndexLabelCodeLike, value)
@@ -2261,6 +2276,9 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			if strict {
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %#v gives no token to filter by", param.Code.Filter.Value)
+				}
+				if dropped {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %q has a word of one character, which the filter leaves out", value)
 				}
 				if equality {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %#v is filtered by equality, which Code has no index of", param.Code.Filter.Value)
