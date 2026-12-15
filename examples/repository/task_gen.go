@@ -1357,6 +1357,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.ID.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of ID: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.ID.QueryGroup {
 				if chain == nil {
@@ -1397,6 +1401,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		if err := param.Desc.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Desc: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Desc.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Desc: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.Desc.QueryGroup {
@@ -1479,6 +1487,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Created.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Created: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Created.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Created: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.Created.QueryGroup {
 				if chain == nil {
@@ -1542,6 +1554,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		if err := param.ReservedDate.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ReservedDate: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.ReservedDate.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of ReservedDate: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.ReservedDate.QueryGroup {
@@ -1607,6 +1623,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Done.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Done: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Done.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Done: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.Done.QueryGroup {
 				if chain == nil {
@@ -1670,6 +1690,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		if err := param.Done2.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Done2: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Done2.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Done2: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.Done2.QueryGroup {
@@ -1735,6 +1759,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Count.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Count: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Count.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Count: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.Count.QueryGroup {
 				if chain == nil {
@@ -1798,6 +1826,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		if err := param.Count64.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Count64: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Count64.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Count64: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.Count64.QueryGroup {
@@ -1863,6 +1895,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.NameList.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of NameList: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.NameList.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of NameList: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.NameList.QueryGroup {
 				if chain == nil {
@@ -1927,6 +1963,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Proportion.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Proportion: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Proportion.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Proportion: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.Proportion.QueryGroup {
 				if chain == nil {
@@ -1985,6 +2025,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		if err := param.TaskKind.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of TaskKind: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.TaskKind.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of TaskKind: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.TaskKind.QueryGroup {
@@ -2045,6 +2089,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Flag.cursorError(false); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Flag: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Flag.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Flag: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.Flag.QueryGroup {
 				if chain == nil {
@@ -2085,6 +2133,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		if err := param.Inner.A.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Inner.A: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Inner.A.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Inner.A: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.Inner.A.QueryGroup {
@@ -2145,6 +2197,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Inner.Code.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Inner.Code: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Inner.Code.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Inner.Code: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.Inner.Code.QueryGroup {
 				if chain == nil {
@@ -2203,6 +2259,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		if err := param.Inner.Email.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Inner.Email: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Inner.Email.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Inner.Email: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.Inner.Email.QueryGroup {
@@ -2263,6 +2323,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.InnerRef.A.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of InnerRef.A: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.InnerRef.A.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of InnerRef.A: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.InnerRef.A.QueryGroup {
 				if chain == nil {
@@ -2321,6 +2385,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		if err := param.InnerRef.Code.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of InnerRef.Code: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.InnerRef.Code.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of InnerRef.Code: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.InnerRef.Code.QueryGroup {
@@ -2381,6 +2449,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.InnerRef.Email.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of InnerRef.Email: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.InnerRef.Email.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of InnerRef.Email: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.InnerRef.Email.QueryGroup {
 				if chain == nil {
@@ -2439,6 +2511,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		}
 		if err := param.InnerMap.cursorError(false); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of InnerMap: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.InnerMap.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of InnerMap: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.InnerMap.QueryGroup {

@@ -1308,6 +1308,10 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.ID.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of ID: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.ID.QueryGroup {
 				if chain == nil {
@@ -1348,6 +1352,10 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 		}
 		if err := param.Aardvark.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Aardvark: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Aardvark.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Aardvark: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.Aardvark.QueryGroup {
@@ -1413,6 +1421,10 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 		if err := param.Abacus.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Abacus: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Abacus.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Abacus: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.Abacus.QueryGroup {
 				if chain == nil {
@@ -1477,6 +1489,10 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 		if err := param.A1.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of A1: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.A1.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of A1: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.A1.QueryGroup {
 				if chain == nil {
@@ -1540,6 +1556,10 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 		}
 		if err := param.Acorn.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Acorn: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Acorn.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Acorn: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.Acorn.QueryGroup {

@@ -1250,6 +1250,10 @@ func (repo *restoredPrivateCycleRepository) buildSearchQuery(param *RestoredPriv
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.ID.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of ID: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.ID.QueryGroup {
 				if chain == nil {
@@ -1291,6 +1295,10 @@ func (repo *restoredPrivateCycleRepository) buildSearchQuery(param *RestoredPriv
 		if err := param.Status.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Status: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Status.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Status: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.Status.QueryGroup {
 				if chain == nil {
@@ -1325,6 +1333,10 @@ func (repo *restoredPrivateCycleRepository) buildSearchQuery(param *RestoredPriv
 		if err := param.First.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of First: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.First.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of First: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.First.QueryGroup {
 				if chain == nil {
@@ -1358,6 +1370,10 @@ func (repo *restoredPrivateCycleRepository) buildSearchQuery(param *RestoredPriv
 		}
 		if err := param.Second.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Second: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Second.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Second: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.Second.QueryGroup {

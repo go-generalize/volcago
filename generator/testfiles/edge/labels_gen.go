@@ -1320,6 +1320,10 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.ID.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of ID: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.ID.QueryGroup {
 				if chain == nil {
@@ -1360,6 +1364,10 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 		}
 		if err := param.UserName.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of UserName: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.UserName.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of UserName: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.UserName.QueryGroup {
@@ -1420,6 +1428,10 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 		if err := param.UserNote.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of UserNote: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.UserNote.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of UserNote: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.UserNote.QueryGroup {
 				if chain == nil {
@@ -1478,6 +1490,10 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 		}
 		if err := param.UsedName.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of UsedName: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.UsedName.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of UsedName: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.UsedName.QueryGroup {
@@ -1545,6 +1561,10 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 		if err := param.NickName.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of NickName: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.NickName.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of NickName: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.NickName.QueryGroup {
 				if chain == nil {
@@ -1603,6 +1623,10 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 		}
 		if err := param.Nested.UserName.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Nested.UserName: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Nested.UserName.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Nested.UserName: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.Nested.UserName.QueryGroup {

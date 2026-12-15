@@ -1254,6 +1254,10 @@ func (repo *ignoredRepository) buildSearchQuery(param *IgnoredSearchParam, stric
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.ID.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of ID: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.ID.QueryGroup {
 				if chain == nil {
@@ -1295,6 +1299,10 @@ func (repo *ignoredRepository) buildSearchQuery(param *IgnoredSearchParam, stric
 		if err := param.Name.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Name: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Name.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Name: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.Name.QueryGroup {
 				if chain == nil {
@@ -1329,6 +1337,10 @@ func (repo *ignoredRepository) buildSearchQuery(param *IgnoredSearchParam, stric
 		if err := param.JSONOnly.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of JSONOnly: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.JSONOnly.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of JSONOnly: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.JSONOnly.QueryGroup {
 				if chain == nil {
@@ -1362,6 +1374,10 @@ func (repo *ignoredRepository) buildSearchQuery(param *IgnoredSearchParam, stric
 		}
 		if err := param.Nested.Kept.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Nested.Kept: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Nested.Kept.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Nested.Kept: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.Nested.Kept.QueryGroup {

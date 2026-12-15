@@ -1254,6 +1254,10 @@ func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearch
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.ID.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of ID: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.ID.QueryGroup {
 				if chain == nil {
@@ -1295,6 +1299,10 @@ func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearch
 		if err := param.Details.Left.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Details.Left: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Details.Left.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Details.Left: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.Details.Left.QueryGroup {
 				if chain == nil {
@@ -1329,6 +1337,10 @@ func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearch
 		if err := param.Details.Right.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Details.Right: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Details.Right.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Details.Right: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.Details.Right.QueryGroup {
 				if chain == nil {
@@ -1362,6 +1374,10 @@ func (repo *restoredSplitRepository) buildSearchQuery(param *RestoredSplitSearch
 		}
 		if err := param.Winner.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Winner: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Winner.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Winner: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.Winner.QueryGroup {

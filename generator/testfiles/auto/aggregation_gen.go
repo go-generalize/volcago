@@ -1462,6 +1462,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.ID.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of ID: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.ID.QueryGroup {
 				if chain == nil {
@@ -1502,6 +1506,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		if err := param.Name.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Name: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Name.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Name: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.Name.QueryGroup {
@@ -1567,6 +1575,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if err := param.Group.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Group: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Group.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Group: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.Group.QueryGroup {
 				if chain == nil {
@@ -1630,6 +1642,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		if err := param.Count.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Count: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Count.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Count: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.Count.QueryGroup {
@@ -1695,6 +1711,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if err := param.Price.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Price: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Price.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Price: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.Price.QueryGroup {
 				if chain == nil {
@@ -1758,6 +1778,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		if err := param.Discount.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Discount: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Discount.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Discount: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.Discount.QueryGroup {
@@ -1823,6 +1847,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if err := param.Elapsed.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Elapsed: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Elapsed.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Elapsed: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.Elapsed.QueryGroup {
 				if chain == nil {
@@ -1886,6 +1914,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		if err := param.Net.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Net: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Net.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Net: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.Net.QueryGroup {
@@ -1951,6 +1983,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if err := param.Scores.cursorError(false); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Scores: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Scores.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Scores: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.Scores.QueryGroup {
 				if chain == nil {
@@ -1991,6 +2027,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		if err := param.Code.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Code: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Code.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Code: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.Code.QueryGroup {
@@ -2074,6 +2114,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if err := param.TenantID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of TenantID: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.TenantID.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of TenantID: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.TenantID.QueryGroup {
 				if chain == nil {
@@ -2137,6 +2181,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		if err := param.CreatedAt.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of CreatedAt: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.CreatedAt.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of CreatedAt: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.CreatedAt.QueryGroup {
@@ -2202,6 +2250,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if err := param.CreatedBy.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of CreatedBy: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.CreatedBy.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of CreatedBy: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.CreatedBy.QueryGroup {
 				if chain == nil {
@@ -2265,6 +2317,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		if err := param.UpdatedAt.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of UpdatedAt: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.UpdatedAt.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of UpdatedAt: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.UpdatedAt.QueryGroup {
@@ -2330,6 +2386,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if err := param.UpdatedBy.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of UpdatedBy: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.UpdatedBy.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of UpdatedBy: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.UpdatedBy.QueryGroup {
 				if chain == nil {
@@ -2393,6 +2453,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		if err := param.DeletedAt.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of DeletedAt: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.DeletedAt.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of DeletedAt: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.DeletedAt.QueryGroup {
@@ -2458,6 +2522,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if err := param.DeletedBy.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of DeletedBy: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.DeletedBy.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of DeletedBy: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.DeletedBy.QueryGroup {
 				if chain == nil {
@@ -2521,6 +2589,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		}
 		if err := param.Version.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Version: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Version.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Version: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.Version.QueryGroup {

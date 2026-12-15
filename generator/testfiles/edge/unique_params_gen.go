@@ -1260,6 +1260,10 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.ID.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of ID: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.ID.QueryGroup {
 				if chain == nil {
@@ -1301,6 +1305,10 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 		if err := param.Ctx.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Ctx: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Ctx.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Ctx: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.Ctx.QueryGroup {
 				if chain == nil {
@@ -1334,6 +1342,10 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 		}
 		if err := param.Tx.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Tx: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Tx.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Tx: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.Tx.QueryGroup {
@@ -1369,6 +1381,10 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 		if err := param.Opts.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Opts: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Opts.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Opts: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.Opts.QueryGroup {
 				if chain == nil {
@@ -1403,6 +1419,10 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 		if err := param.Repo.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Repo: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Repo.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Repo: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.Repo.QueryGroup {
 				if chain == nil {
@@ -1436,6 +1456,10 @@ func (repo *uniqueParamsRepository) buildSearchQuery(param *UniqueParamsSearchPa
 		}
 		if err := param.Value.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Value: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Value.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Value: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.Value.QueryGroup {

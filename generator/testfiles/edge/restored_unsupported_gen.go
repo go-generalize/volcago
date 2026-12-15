@@ -1248,6 +1248,10 @@ func (repo *restoredUnsupportedRepository) buildSearchQuery(param *RestoredUnsup
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.ID.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of ID: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.ID.QueryGroup {
 				if chain == nil {
@@ -1289,6 +1293,10 @@ func (repo *restoredUnsupportedRepository) buildSearchQuery(param *RestoredUnsup
 		if err := param.R.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of R: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.R.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of R: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.R.QueryGroup {
 				if chain == nil {
@@ -1322,6 +1330,10 @@ func (repo *restoredUnsupportedRepository) buildSearchQuery(param *RestoredUnsup
 		}
 		if err := param.S.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of S: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.S.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of S: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.S.QueryGroup {

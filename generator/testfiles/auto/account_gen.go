@@ -1244,6 +1244,10 @@ func (repo *accountRepository) buildSearchQuery(param *AccountSearchParam, stric
 		if err := param.ID.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.ID.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of ID: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.ID.QueryGroup {
 				if chain == nil {
@@ -1285,6 +1289,10 @@ func (repo *accountRepository) buildSearchQuery(param *AccountSearchParam, stric
 		if err := param.Email.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Email: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Email.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Email: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.Email.QueryGroup {
 				if chain == nil {
@@ -1318,6 +1326,10 @@ func (repo *accountRepository) buildSearchQuery(param *AccountSearchParam, stric
 		}
 		if err := param.Handle.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Handle: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Handle.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Handle: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.Handle.QueryGroup {

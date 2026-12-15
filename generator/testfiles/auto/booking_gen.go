@@ -1239,6 +1239,10 @@ func (repo *bookingRepository) buildSearchQuery(param *BookingSearchParam, stric
 		if err := param.Reservation.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Reservation: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Reservation.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Reservation: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.Reservation.QueryGroup {
 				if chain == nil {
@@ -1279,6 +1283,10 @@ func (repo *bookingRepository) buildSearchQuery(param *BookingSearchParam, stric
 		}
 		if err := param.Note.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Note: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Note.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Note: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.Note.QueryGroup {

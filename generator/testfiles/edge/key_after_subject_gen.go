@@ -1246,6 +1246,10 @@ func (repo *keyAfterSubjectRepository) buildSearchQuery(param *KeyAfterSubjectSe
 		if err := param.AfterSubject.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of AfterSubject: %w", err)
 		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.AfterSubject.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of AfterSubject: %d is not Asc or Desc", direction)
+		}
 		if strict {
 			for _, chain := range param.AfterSubject.QueryGroup {
 				if chain == nil {
@@ -1286,6 +1290,10 @@ func (repo *keyAfterSubjectRepository) buildSearchQuery(param *KeyAfterSubjectSe
 		}
 		if err := param.Name.cursorError(true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Name: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Name.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Name: %d is not Asc or Desc", direction)
 		}
 		if strict {
 			for _, chain := range param.Name.QueryGroup {
