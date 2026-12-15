@@ -303,12 +303,19 @@ func TestAggregationByParam(t *testing.T) {
 		}
 
 		// The repository stores the tokens of each word of Code.
-		for _, value := range []string{"", "AB C"} {
+		for _, value := range []string{"", "AB C", "A\xff"} {
 			param = inGroup(group)
 			param.Code = model.NewQueryChainer().Filters(value, model.FilterTypeAddPrefix)
 			if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "is not one word") {
 				t.Errorf("%q: CountByParam() = %d, %v, want the error of the prefix filter", value, got, err)
 			}
+		}
+
+		// The repository stores no space as a token.
+		param = inGroup(group)
+		param.Code = model.NewQueryChainer().Filters(" ", model.FilterTypeAddBiunigrams)
+		if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "invalid filter of Code") {
+			t.Errorf("CountByParam() = %d, %v, want the error of the space", got, err)
 		}
 
 		// The repository writes no equality index of Code, so a filter by equality would find nothing.
