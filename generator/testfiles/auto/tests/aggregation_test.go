@@ -207,6 +207,17 @@ func TestAggregationByParam(t *testing.T) {
 		if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "another path") {
 			t.Errorf("CountByParam() = %d, %v, want the error of the path", got, err)
 		}
+
+		// An empty QueryChainer adds nothing, as a nil one.
+		want, err := repo.CountByParam(ctx, inGroup(group))
+		if err != nil {
+			t.Fatalf("CountByParam() failed: %+v", err)
+		}
+		param = inGroup(group)
+		param.TenantID = model.NewQueryChainer()
+		if got, err := repo.CountByParam(ctx, param); err != nil || got != want {
+			t.Errorf("CountByParam() with an empty chainer = %d, %v, want %d", got, err, want)
+		}
 	})
 
 	t.Run("no number field", func(t *testing.T) {
