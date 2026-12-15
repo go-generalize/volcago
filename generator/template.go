@@ -195,7 +195,9 @@ func (p templateParameter) SharedIndexLabel(fi *FieldInfo) bool {
 }
 
 // OtherSelected is whether fi, as the parser gives it, is at another path than the field of its name
-// that the generated code reads and sets, as when an embedded struct has a field of that name too.
+// that the generated code reads and sets, as when an embedded struct has a field of that name too, or
+// whether its name selects no field, as when two embedded structs at the same depth have it, so that
+// the parser keeps one of them.
 func (p templateParameter) OtherSelected(fi *FieldInfo) bool {
 	if fi == nil {
 		return false
@@ -205,7 +207,7 @@ func (p templateParameter) OtherSelected(fi *FieldInfo) bool {
 	}
 	path, ok := p.selectedPath(fi.Field)
 
-	return ok && path != fi.FsTag
+	return !ok || path != fi.FsTag
 }
 
 // DeletedAtWithoutNull is whether the DeletedAt that the generated code sets has an option in its

@@ -84,7 +84,9 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 	g.param.Aggregation = g.opt.Aggregation
 	if g.opt.Aggregation && g.parsed.goStruct != nil {
 		g.param.storedPath = newStoredFields(g.parsed.goStruct).lookup
-		g.param.selectedPath = g.selectedPath
+		if g.parsed.goNamed != nil {
+			g.param.selectedPath = g.selectedPath
+		}
 		g.param.deletedAtWithoutNull = g.selectedWithoutNull(metaDeletedAt)
 		if name := taggedEmbedding(g.parsed.goStruct, map[*gotypes.Struct]bool{}); name != "" {
 			return nil, xerrors.Errorf(

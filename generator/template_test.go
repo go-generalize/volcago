@@ -498,6 +498,33 @@ func TestAggregationShadowedField(t *testing.T) {
 	}
 }
 
+// TestAggregationAmbiguousField checks that the aggregations refuse a filter on a field that two
+// embedded structs at the same depth have, which Go selects neither of and the parser takes one of.
+func TestAggregationAmbiguousField(t *testing.T) {
+	const src = "package model\n\n" +
+		"type Home struct {\n\tTenant string `firestore:\"home_tenant\"`\n}\n\n" +
+		"type Work struct {\n\tTenant string `firestore:\"work_tenant\"`\n}\n\n" +
+		"type Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n\tName string\n\tHome\n\tWork\n}\n"
+	gen, err := NewGenerator(writeModule(t, src))
+	if err != nil {
+		t.Fatalf("NewGenerator failed: %+v", err)
+	}
+	opt := NewDefaultGenerateOption()
+	opt.Aggregation = true
+	files, err := gen.Render("Model", opt)
+	if err != nil {
+		t.Fatalf("Render failed: %+v", err)
+	}
+	got := string(contentOf(t, files, "model_gen.go"))
+	const refused = ": the search would read another path than the one of the field"
+	if !strings.Contains(got, "invalid filter of Tenant"+refused) {
+		t.Error("a filter on Tenant, which two embedded structs have, is not refused")
+	}
+	if strings.Contains(got, "invalid filter of Name"+refused) {
+		t.Error("a filter on Name is refused")
+	}
+}
+
 // TestFirestorePathsOfValues checks that the paths end at a struct that the Firestore SDK stores as one
 // value, such as a pointer to a protobuf timestamp, and go on through another struct and through a
 // protobuf timestamp by value.
