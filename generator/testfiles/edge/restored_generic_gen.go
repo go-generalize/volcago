@@ -1230,6 +1230,33 @@ func (repo *restoredGenericRepository) runQueryToLast(v interface{}, query fires
 	return subjects, nil
 }
 
+// cursorError is why BuildCursorQuery would leave out the cursor of qc, nil when it would not or when qc
+// has no cursor. ordered is whether the field of qc can take an order. It is a method of the repository,
+// not of QueryChainer, so that the repository builds with a query_chain_gen.go of an older volcago.
+func (repo *restoredGenericRepository) cursorError(qc *QueryChainer, ordered bool) error {
+	c := qc.cursor
+	set := 0
+	for _, is := range []bool{c.isStartAt, c.isStartAfter, c.isEndAt, c.isEndBefore} {
+		if is {
+			set++
+		}
+	}
+	switch {
+	case set == 0:
+		return nil
+	case !ordered:
+		return xerrors.New("the field takes no cursor")
+	case set > 1:
+		return xerrors.New("a QueryChainer keeps one cursor, which another replaced")
+	case len(c.values) == 0:
+		return xerrors.New("the cursor has no value")
+	case qc.OrderByDirection != firestore.Asc && qc.OrderByDirection != firestore.Desc:
+		return xerrors.New("the cursor needs an order of the same QueryChainer")
+	}
+
+	return nil
+}
+
 // buildSearchQuery builds the query of param: its filters, its orders and the cursors of its QueryChainers.
 // lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
 // needs. idOrdered is whether one of them is by the document ID. bounded is whether a QueryChainer gives
@@ -1253,7 +1280,7 @@ func (repo *restoredGenericRepository) buildSearchQuery(param *RestoredGenericSe
 		if err := param.ID.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
 		}
-		if err := param.ID.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.ID, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1298,7 +1325,7 @@ func (repo *restoredGenericRepository) buildSearchQuery(param *RestoredGenericSe
 		if err := param.R.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of R: %w", err)
 		}
-		if err := param.R.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.R, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of R: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1336,7 +1363,7 @@ func (repo *restoredGenericRepository) buildSearchQuery(param *RestoredGenericSe
 		if err := param.Payload.Value.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Payload.Value: %w", err)
 		}
-		if err := param.Payload.Value.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Payload.Value, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Payload.Value: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1374,7 +1401,7 @@ func (repo *restoredGenericRepository) buildSearchQuery(param *RestoredGenericSe
 		if err := param.Payload.Y.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Payload.Y: %w", err)
 		}
-		if err := param.Payload.Y.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Payload.Y, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Payload.Y: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1412,7 +1439,7 @@ func (repo *restoredGenericRepository) buildSearchQuery(param *RestoredGenericSe
 		if err := param.S.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of S: %w", err)
 		}
-		if err := param.S.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.S, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of S: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.

@@ -1356,6 +1356,33 @@ func (repo *lockRepository) runQueryToLast(v interface{}, query firestore.Query)
 	return subjects, nil
 }
 
+// cursorError is why BuildCursorQuery would leave out the cursor of qc, nil when it would not or when qc
+// has no cursor. ordered is whether the field of qc can take an order. It is a method of the repository,
+// not of QueryChainer, so that the repository builds with a query_chain_gen.go of an older volcago.
+func (repo *lockRepository) cursorError(qc *QueryChainer, ordered bool) error {
+	c := qc.cursor
+	set := 0
+	for _, is := range []bool{c.isStartAt, c.isStartAfter, c.isEndAt, c.isEndBefore} {
+		if is {
+			set++
+		}
+	}
+	switch {
+	case set == 0:
+		return nil
+	case !ordered:
+		return xerrors.New("the field takes no cursor")
+	case set > 1:
+		return xerrors.New("a QueryChainer keeps one cursor, which another replaced")
+	case len(c.values) == 0:
+		return xerrors.New("the cursor has no value")
+	case qc.OrderByDirection != firestore.Asc && qc.OrderByDirection != firestore.Desc:
+		return xerrors.New("the cursor needs an order of the same QueryChainer")
+	}
+
+	return nil
+}
+
 // buildSearchQuery builds the query of param: its filters, its orders and the cursors of its QueryChainers.
 // lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
 // needs. idOrdered is whether one of them is by the document ID. bounded is whether a QueryChainer gives
@@ -1379,7 +1406,7 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam, strict bool
 		if err := param.ID.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
 		}
-		if err := param.ID.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.ID, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1424,7 +1451,7 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam, strict bool
 		if err := param.Text.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Text: %w", err)
 		}
-		if err := param.Text.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Text, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Text: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1462,7 +1489,7 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam, strict bool
 		if err := param.Text2.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Text2: %w", err)
 		}
-		if err := param.Text2.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Text2, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Text2: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1500,7 +1527,7 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam, strict bool
 		if err := param.Flag.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Flag: %w", err)
 		}
-		if err := param.Flag.cursorError(false); strict && err != nil {
+		if err := repo.cursorError(param.Flag, false); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Flag: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1545,7 +1572,7 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam, strict bool
 		if err := param.CreatedAt.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedAt: %w", err)
 		}
-		if err := param.CreatedAt.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.CreatedAt, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of CreatedAt: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1583,7 +1610,7 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam, strict bool
 		if err := param.CreatedBy.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedBy: %w", err)
 		}
-		if err := param.CreatedBy.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.CreatedBy, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of CreatedBy: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1621,7 +1648,7 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam, strict bool
 		if err := param.UpdatedAt.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedAt: %w", err)
 		}
-		if err := param.UpdatedAt.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.UpdatedAt, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of UpdatedAt: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1659,7 +1686,7 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam, strict bool
 		if err := param.UpdatedBy.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedBy: %w", err)
 		}
-		if err := param.UpdatedBy.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.UpdatedBy, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of UpdatedBy: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1697,7 +1724,7 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam, strict bool
 		if err := param.DeletedAt.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedAt: %w", err)
 		}
-		if err := param.DeletedAt.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.DeletedAt, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of DeletedAt: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1735,7 +1762,7 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam, strict bool
 		if err := param.DeletedBy.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedBy: %w", err)
 		}
-		if err := param.DeletedBy.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.DeletedBy, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of DeletedBy: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1773,7 +1800,7 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam, strict bool
 		if err := param.Version.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Version: %w", err)
 		}
-		if err := param.Version.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Version, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Version: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.

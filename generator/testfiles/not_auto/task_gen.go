@@ -1246,6 +1246,33 @@ func (repo *taskRepository) runQueryToLast(v interface{}, query firestore.Query)
 	return subjects, nil
 }
 
+// cursorError is why BuildCursorQuery would leave out the cursor of qc, nil when it would not or when qc
+// has no cursor. ordered is whether the field of qc can take an order. It is a method of the repository,
+// not of QueryChainer, so that the repository builds with a query_chain_gen.go of an older volcago.
+func (repo *taskRepository) cursorError(qc *QueryChainer, ordered bool) error {
+	c := qc.cursor
+	set := 0
+	for _, is := range []bool{c.isStartAt, c.isStartAfter, c.isEndAt, c.isEndBefore} {
+		if is {
+			set++
+		}
+	}
+	switch {
+	case set == 0:
+		return nil
+	case !ordered:
+		return xerrors.New("the field takes no cursor")
+	case set > 1:
+		return xerrors.New("a QueryChainer keeps one cursor, which another replaced")
+	case len(c.values) == 0:
+		return xerrors.New("the cursor has no value")
+	case qc.OrderByDirection != firestore.Asc && qc.OrderByDirection != firestore.Desc:
+		return xerrors.New("the cursor needs an order of the same QueryChainer")
+	}
+
+	return nil
+}
+
 // buildSearchQuery builds the query of param: its filters, its orders and the cursors of its QueryChainers.
 // lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
 // needs. idOrdered is whether one of them is by the document ID. bounded is whether a QueryChainer gives
@@ -1269,7 +1296,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Identity.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Identity: %w", err)
 		}
-		if err := param.Identity.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Identity, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Identity: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1314,7 +1341,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Desc.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %w", err)
 		}
-		if err := param.Desc.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Desc, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Desc: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1352,7 +1379,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Desc2.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc2: %w", err)
 		}
-		if err := param.Desc2.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Desc2, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Desc2: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1390,7 +1417,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Created.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Created: %w", err)
 		}
-		if err := param.Created.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Created, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Created: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1428,7 +1455,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.ReservedDate.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ReservedDate: %w", err)
 		}
-		if err := param.ReservedDate.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.ReservedDate, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ReservedDate: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1466,7 +1493,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Done.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Done: %w", err)
 		}
-		if err := param.Done.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Done, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Done: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1504,7 +1531,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Done2.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Done2: %w", err)
 		}
-		if err := param.Done2.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Done2, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Done2: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1542,7 +1569,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Count.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count: %w", err)
 		}
-		if err := param.Count.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Count, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Count: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1580,7 +1607,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Count64.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count64: %w", err)
 		}
-		if err := param.Count64.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Count64, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Count64: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1618,7 +1645,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.NameList.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of NameList: %w", err)
 		}
-		if err := param.NameList.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.NameList, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of NameList: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1656,7 +1683,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Proportion.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Proportion: %w", err)
 		}
-		if err := param.Proportion.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Proportion, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Proportion: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1694,7 +1721,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Geo.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Geo: %w", err)
 		}
-		if err := param.Geo.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Geo, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Geo: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1732,7 +1759,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Sub.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Sub: %w", err)
 		}
-		if err := param.Sub.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Sub, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Sub: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1770,7 +1797,7 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 		if err := param.Flag.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Flag: %w", err)
 		}
-		if err := param.Flag.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Flag, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Flag: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.

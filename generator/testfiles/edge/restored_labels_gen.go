@@ -1278,6 +1278,33 @@ func (repo *restoredLabelsRepository) runQueryToLast(v interface{}, query firest
 	return subjects, nil
 }
 
+// cursorError is why BuildCursorQuery would leave out the cursor of qc, nil when it would not or when qc
+// has no cursor. ordered is whether the field of qc can take an order. It is a method of the repository,
+// not of QueryChainer, so that the repository builds with a query_chain_gen.go of an older volcago.
+func (repo *restoredLabelsRepository) cursorError(qc *QueryChainer, ordered bool) error {
+	c := qc.cursor
+	set := 0
+	for _, is := range []bool{c.isStartAt, c.isStartAfter, c.isEndAt, c.isEndBefore} {
+		if is {
+			set++
+		}
+	}
+	switch {
+	case set == 0:
+		return nil
+	case !ordered:
+		return xerrors.New("the field takes no cursor")
+	case set > 1:
+		return xerrors.New("a QueryChainer keeps one cursor, which another replaced")
+	case len(c.values) == 0:
+		return xerrors.New("the cursor has no value")
+	case qc.OrderByDirection != firestore.Asc && qc.OrderByDirection != firestore.Desc:
+		return xerrors.New("the cursor needs an order of the same QueryChainer")
+	}
+
+	return nil
+}
+
 // buildSearchQuery builds the query of param: its filters, its orders and the cursors of its QueryChainers.
 // lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
 // needs. idOrdered is whether one of them is by the document ID. bounded is whether a QueryChainer gives
@@ -1306,7 +1333,7 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 		if err := param.ID.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
 		}
-		if err := param.ID.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.ID, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1351,7 +1378,7 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 		if err := param.A.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of A: %w", err)
 		}
-		if err := param.A.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.A, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of A: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1419,7 +1446,7 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 		if err := param.A1.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of A1: %w", err)
 		}
-		if err := param.A1.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.A1, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of A1: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1487,7 +1514,7 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 		if err := param.Aad.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Aad: %w", err)
 		}
-		if err := param.Aad.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Aad, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Aad: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1555,7 +1582,7 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 		if err := param.A12B.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of A12B: %w", err)
 		}
-		if err := param.A12B.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.A12B, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of A12B: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.

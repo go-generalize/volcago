@@ -1318,6 +1318,33 @@ func (repo *nullableRepository) runQueryToLast(v interface{}, query firestore.Qu
 	return subjects, nil
 }
 
+// cursorError is why BuildCursorQuery would leave out the cursor of qc, nil when it would not or when qc
+// has no cursor. ordered is whether the field of qc can take an order. It is a method of the repository,
+// not of QueryChainer, so that the repository builds with a query_chain_gen.go of an older volcago.
+func (repo *nullableRepository) cursorError(qc *QueryChainer, ordered bool) error {
+	c := qc.cursor
+	set := 0
+	for _, is := range []bool{c.isStartAt, c.isStartAfter, c.isEndAt, c.isEndBefore} {
+		if is {
+			set++
+		}
+	}
+	switch {
+	case set == 0:
+		return nil
+	case !ordered:
+		return xerrors.New("the field takes no cursor")
+	case set > 1:
+		return xerrors.New("a QueryChainer keeps one cursor, which another replaced")
+	case len(c.values) == 0:
+		return xerrors.New("the cursor has no value")
+	case qc.OrderByDirection != firestore.Asc && qc.OrderByDirection != firestore.Desc:
+		return xerrors.New("the cursor needs an order of the same QueryChainer")
+	}
+
+	return nil
+}
+
 // buildSearchQuery builds the query of param: its filters, its orders and the cursors of its QueryChainers.
 // lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
 // needs. idOrdered is whether one of them is by the document ID. bounded is whether a QueryChainer gives
@@ -1346,7 +1373,7 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		if err := param.ID.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ID: %w", err)
 		}
-		if err := param.ID.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.ID, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of ID: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1391,7 +1418,7 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		if err := param.First.Name.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of First.Name: %w", err)
 		}
-		if err := param.First.Name.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.First.Name, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of First.Name: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1454,7 +1481,7 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		if err := param.Second.Name.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Second.Name: %w", err)
 		}
-		if err := param.Second.Name.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Second.Name, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Second.Name: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1517,7 +1544,7 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		if err := param.Third.Left.Name.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Left.Name: %w", err)
 		}
-		if err := param.Third.Left.Name.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Third.Left.Name, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Third.Left.Name: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1580,7 +1607,7 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		if err := param.Third.Right.Name.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Right.Name: %w", err)
 		}
-		if err := param.Third.Right.Name.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Third.Right.Name, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Third.Right.Name: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1643,7 +1670,7 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		if err := param.Third.Note.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Note: %w", err)
 		}
-		if err := param.Third.Note.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Third.Note, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Third.Note: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1706,7 +1733,7 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		if err := param.Plain.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Plain: %w", err)
 		}
-		if err := param.Plain.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Plain, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Plain: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1769,7 +1796,7 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		if err := param.Value.Name.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Value.Name: %w", err)
 		}
-		if err := param.Value.Name.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Value.Name, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Value.Name: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1832,7 +1859,7 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 		if err := param.Last.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Last: %w", err)
 		}
-		if err := param.Last.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Last, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Last: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.

@@ -1213,6 +1213,33 @@ func (repo *bookingRepository) runQueryToLast(v interface{}, query firestore.Que
 	return subjects, nil
 }
 
+// cursorError is why BuildCursorQuery would leave out the cursor of qc, nil when it would not or when qc
+// has no cursor. ordered is whether the field of qc can take an order. It is a method of the repository,
+// not of QueryChainer, so that the repository builds with a query_chain_gen.go of an older volcago.
+func (repo *bookingRepository) cursorError(qc *QueryChainer, ordered bool) error {
+	c := qc.cursor
+	set := 0
+	for _, is := range []bool{c.isStartAt, c.isStartAfter, c.isEndAt, c.isEndBefore} {
+		if is {
+			set++
+		}
+	}
+	switch {
+	case set == 0:
+		return nil
+	case !ordered:
+		return xerrors.New("the field takes no cursor")
+	case set > 1:
+		return xerrors.New("a QueryChainer keeps one cursor, which another replaced")
+	case len(c.values) == 0:
+		return xerrors.New("the cursor has no value")
+	case qc.OrderByDirection != firestore.Asc && qc.OrderByDirection != firestore.Desc:
+		return xerrors.New("the cursor needs an order of the same QueryChainer")
+	}
+
+	return nil
+}
+
 // buildSearchQuery builds the query of param: its filters, its orders and the cursors of its QueryChainers.
 // lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
 // needs. idOrdered is whether one of them is by the document ID. bounded is whether a QueryChainer gives
@@ -1236,7 +1263,7 @@ func (repo *bookingRepository) buildSearchQuery(param *BookingSearchParam, stric
 		if err := param.Reservation.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Reservation: %w", err)
 		}
-		if err := param.Reservation.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Reservation, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Reservation: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
@@ -1281,7 +1308,7 @@ func (repo *bookingRepository) buildSearchQuery(param *BookingSearchParam, stric
 		if err := param.Note.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Note: %w", err)
 		}
-		if err := param.Note.cursorError(true); strict && err != nil {
+		if err := repo.cursorError(param.Note, true); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Note: %w", err)
 		}
 		// The search orders by a direction of Asc or Desc only, and leaves another out.
