@@ -119,6 +119,10 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 				}
 			}
 		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.{{ $fi.Field }}.Filter.Value != nil && len(param.{{ $fi.Field }}.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %#v has no filter type", param.{{ $fi.Field }}.Filter.Value)
+		}
 {{- 		if or $IsMap $fi.IsDocumentID (not $EnableIndexes) (eq (len $fi.Indexes) 0) }}
 		if strict && len(param.{{ $fi.Field }}.Filter.FilterTypes) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of {{ $fi.Field }}: the field has no index to filter by")

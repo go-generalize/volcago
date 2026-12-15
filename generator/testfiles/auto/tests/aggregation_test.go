@@ -334,6 +334,13 @@ func TestAggregationByParam(t *testing.T) {
 			t.Errorf("CountByParam() = %d, %v, want the error of the malformed UTF-8 in the slice", got, err)
 		}
 
+		// The search leaves out a filter value without a filter type.
+		param = inGroup(group)
+		param.Code = &model.QueryChainer{Filter: model.Filter{Value: "AB"}}
+		if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "has no filter type") {
+			t.Errorf("CountByParam() = %d, %v, want the error of the value without a filter type", got, err)
+		}
+
 		// The strings of a value that is not a string are made once, so that they are the strings checked.
 		calls := 0
 		param = inGroup(group)
