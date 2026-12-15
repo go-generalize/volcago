@@ -285,12 +285,34 @@ func TestAggregationSharedIndexLabel(t *testing.T) {
 		t.Fatalf("Render failed: %+v", err)
 	}
 	got := string(contentOf(t, files, "model_gen.go"))
-	const refused = ": another field has the label of its index"
+	const refused = ": another index has the label of its index"
 	if !strings.Contains(got, "invalid filter of A1"+refused) {
 		t.Error("a filter on A1, whose label another field has, is not refused")
 	}
 	if strings.Contains(got, "invalid filter of Name"+refused) {
 		t.Error("a filter on Name, with a label of its own, is refused")
+	}
+}
+
+// TestAggregationSharedIndexLabelInField checks that a filter on a field whose own indexes in use have
+// the same label, as the prefix and the equality of A1 after three fields of A, is refused.
+func TestAggregationSharedIndexLabelInField(t *testing.T) {
+	const src = "package model\n\n" +
+		"type Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n" +
+		"\tAardvark string\n\tAbacus string\n\tAcorn string\n" +
+		"\tA1 string `indexer:\"e,p\"`\n\tIndexes map[string]bool\n}\n"
+	gen, err := NewGenerator(writeModule(t, src))
+	if err != nil {
+		t.Fatalf("NewGenerator failed: %+v", err)
+	}
+	opt := NewDefaultGenerateOption()
+	opt.Aggregation = true
+	files, err := gen.Render("Model", opt)
+	if err != nil {
+		t.Fatalf("Render failed: %+v", err)
+	}
+	if got := string(contentOf(t, files, "model_gen.go")); !strings.Contains(got, "invalid filter of A1: another index has the label of its index") {
+		t.Error("a filter on A1, whose prefix and equality have the same label, is not refused")
 	}
 }
 

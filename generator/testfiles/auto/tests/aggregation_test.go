@@ -365,6 +365,13 @@ func TestAggregationByParam(t *testing.T) {
 			}
 		}
 
+		// The SDK reads malformed UTF-8 in a key as U+FFFD.
+		param = inGroup(group)
+		param.Scores = model.NewQueryChainer().Equal(map[string]float64{"\xff": 1})
+		if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "is not valid UTF-8") {
+			t.Errorf("CountByParam() = %d, %v, want the error of the malformed key", got, err)
+		}
+
 		// Scores is a map[string]float64.
 		param = inGroup(group)
 		param.Scores = model.NewQueryChainer().Equal(map[string]int{"a": 1})

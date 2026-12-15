@@ -165,15 +165,20 @@ func (p templateParameter) UnstoredField(fi *FieldInfo) bool {
 	return shared > 1 || !stored || p.OtherSelected(fi)
 }
 
-// SharedIndexLabel is whether another field has an index in use with the label of an index in use of
-// fi. The labels are kept as they are for the documents already stored, but the tokens of the two
+// SharedIndexLabel is whether another index in use, of fi or of another field, has the label of an
+// index in use of fi. The labels are kept as they are for the documents already stored, but the tokens of the two
 // fields can then be the same, and a filter on one of them can find documents by the other.
 func (p templateParameter) SharedIndexLabel(fi *FieldInfo) bool {
 	labels := map[string]bool{}
 	for _, idx := range fi.Indexes {
-		if idx.Use {
-			labels[idx.Label] = true
+		if !idx.Use {
+			continue
 		}
+		// Two indexes of fi can have the same label too, as a prefix and an equality.
+		if labels[idx.Label] {
+			return true
+		}
+		labels[idx.Label] = true
 	}
 	for _, other := range p.FieldInfos {
 		if other == fi {

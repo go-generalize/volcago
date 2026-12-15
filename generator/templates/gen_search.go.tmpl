@@ -119,7 +119,7 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 {{- 		end }}
 {{- 		if and $EnableIndexes ($.SharedIndexLabel $fi) }}
 		if strict && len(param.{{ $fi.Field }}.Filter.FilterTypes) != 0 {
-			return query, 0, false, false, "", xerrors.New("invalid filter of {{ $fi.Field }}: another field has the label of its index, and its tokens could find documents by that field")
+			return query, 0, false, false, "", xerrors.New("invalid filter of {{ $fi.Field }}: another index has the label of its index, and its tokens could find other documents")
 		}
 {{- 		end }}
 {{- 		if eq $IsMap true }}
@@ -138,6 +138,10 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 				return query, 0, false, false, "", xerrors.New("invalid filter of {{ $fi.Field }}: an empty map filters by nothing")
 			}
 			for key, value := range items {
+				// The SDK reads malformed UTF-8 in a key as U+FFFD, so the key would select another field.
+				if strict && string([]rune(key)) != key {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: the key %q is not valid UTF-8", key)
+				}
 				query = query.WherePath(firestore.FieldPath{{ $bracketsStart }}"{{ $fi.FsTag }}", key{{ $bracketsEnd }}, chain.Operator, value)
 				switch chain.Operator {
 				case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
