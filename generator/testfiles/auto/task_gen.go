@@ -1478,6 +1478,11 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 					if !ok && strict {
 						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %#v is not a string", param.Desc.Filter.Value)
 					}
+					// The repository stores no space as a token, but the filter of one character is the
+					// character itself.
+					if ok && strict && value == " " {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %q has no token that the indexes have", value)
+					}
 					if ok {
 						target.AddBiunigrams(TaskIndexLabelDescLike, value)
 					}
@@ -1486,11 +1491,11 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %#v is not a string", param.Desc.Filter.Value)
 					}
 					if ok && strict {
-						// The repository stores the tokens of each word, so a value that is not one word,
-						// empty or with a space, finds nothing.
-						word := false
-						for _, token := range xim.Prefixes(value) {
-							word = word || token == value
+						// The repository stores the tokens of each word of valid UTF-8, so a value that is not
+						// one word, empty or with a space, finds nothing.
+						word := value != "" && string([]rune(value)) == value
+						for _, c := range value {
+							word = word && c != ' '
 						}
 						if !word {
 							return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %q is not one word, which the indexes have", value)
@@ -1504,11 +1509,11 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %#v is not a string", param.Desc.Filter.Value)
 					}
 					if ok && strict {
-						// The repository stores the tokens of each word, so a value that is not one word,
-						// empty or with a space, finds nothing.
-						word := false
-						for _, token := range xim.Prefixes(value) {
-							word = word || token == value
+						// The repository stores the tokens of each word of valid UTF-8, so a value that is not
+						// one word, empty or with a space, finds nothing.
+						word := value != "" && string([]rune(value)) == value
+						for _, c := range value {
+							word = word && c != ' '
 						}
 						if !word {
 							return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %q is not one word, which the indexes have", value)

@@ -1560,11 +1560,11 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 						return query, 0, false, false, "", xerrors.Errorf("invalid filter of UsedName: %#v is not a string", param.UsedName.Filter.Value)
 					}
 					if ok && strict {
-						// The repository stores the tokens of each word, so a value that is not one word,
-						// empty or with a space, finds nothing.
-						word := false
-						for _, token := range xim.Prefixes(value) {
-							word = word || token == value
+						// The repository stores the tokens of each word of valid UTF-8, so a value that is not
+						// one word, empty or with a space, finds nothing.
+						word := value != "" && string([]rune(value)) == value
+						for _, c := range value {
+							word = word && c != ' '
 						}
 						if !word {
 							return query, 0, false, false, "", xerrors.Errorf("invalid filter of UsedName: %q is not one word, which the indexes have", value)
