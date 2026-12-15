@@ -178,7 +178,8 @@ taken, nor are fields with a dot in their Firestore name or in that of a struct 
 as a separator of the path.
 A model with an embedded struct that has a name or `-` in its `firestore` tag is refused: the Firestore SDK stores the
 fields of that struct under the name, or not at all, but volcago reads them as fields of the model.
-Fields that share their Firestore name with another field are not taken either.
+Fields that share their Firestore name with another field are not taken either, nor are the fields that the search
+param has no field for, such as one of two fields of a nested struct that share a JSON name.
 The aggregations return an error, where `SearchByParam` would leave a filter out or read another path, for a filter
 that the query cannot apply, such as a value of a type that the query chainer does not take, a cursor without an order
 or an index filter without a token, for a filter on a map field inside a struct, on a field with a dot in its
