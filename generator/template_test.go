@@ -267,6 +267,33 @@ func TestAggregationEscapedName(t *testing.T) {
 	}
 }
 
+// TestAggregationSharedIndexLabel checks that a filter on a field whose index label another field has
+// too is refused, and one on a field with a label of its own is not.
+func TestAggregationSharedIndexLabel(t *testing.T) {
+	const src = "package model\n\n" +
+		"type Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n" +
+		"\tAardvark string `indexer:\"p\"`\n\tAbacus string `indexer:\"p\"`\n\tAcorn string `indexer:\"p\"`\n" +
+		"\tA1 string `indexer:\"e\"`\n\tName string `indexer:\"e\"`\n\tIndexes map[string]bool\n}\n"
+	gen, err := NewGenerator(writeModule(t, src))
+	if err != nil {
+		t.Fatalf("NewGenerator failed: %+v", err)
+	}
+	opt := NewDefaultGenerateOption()
+	opt.Aggregation = true
+	files, err := gen.Render("Model", opt)
+	if err != nil {
+		t.Fatalf("Render failed: %+v", err)
+	}
+	got := string(contentOf(t, files, "model_gen.go"))
+	const refused = ": another field has the label of its index"
+	if !strings.Contains(got, "invalid filter of A1"+refused) {
+		t.Error("a filter on A1, whose label another field has, is not refused")
+	}
+	if strings.Contains(got, "invalid filter of Name"+refused) {
+		t.Error("a filter on Name, with a label of its own, is refused")
+	}
+}
+
 // TestFirestorePathsOfValues checks that the paths end at a struct that the Firestore SDK stores as one
 // value, such as a protobuf timestamp, and go on through another struct.
 func TestFirestorePathsOfValues(t *testing.T) {

@@ -60,6 +60,11 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 			return query, 0, false, false, "", xerrors.New("invalid filter of {{ $fi.Field }}: the field has no index to filter by")
 		}
 {{- 		end }}
+{{- 		if and $EnableIndexes ($.SharedIndexLabel $fi) }}
+		if strict && len(param.{{ $fi.Field }}.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of {{ $fi.Field }}: another field has the label of its index, and its tokens could find documents by that field")
+		}
+{{- 		end }}
 {{- 		if eq $IsMap true }}
 		if strict && param.{{ $fi.Field }}.OrderByDirection != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid order of {{ $fi.Field }}: the search does not order by a map field")
