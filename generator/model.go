@@ -26,7 +26,9 @@ const (
 	timePackage      = "time"
 	timeName         = "Time"
 	timestampPackage = "google.golang.org/protobuf/types/known/timestamppb"
+	timestampName    = "Timestamp"
 	latLngPackage    = "google.golang.org/genproto/googleapis/type/latlng"
+	latLngName       = "LatLng"
 	firestorePackage = "cloud.google.com/go/firestore"
 )
 
@@ -846,8 +848,8 @@ var embeddedLeaves = []struct {
 	pkg, name string
 }{
 	{pointer: false, pkg: timePackage, name: timeName},
-	{pointer: true, pkg: timestampPackage, name: "Timestamp"},
-	{pointer: true, pkg: latLngPackage, name: "LatLng"},
+	{pointer: true, pkg: timestampPackage, name: timestampName},
+	{pointer: true, pkg: latLngPackage, name: latLngName},
 }
 
 // embeddedLeaf is whether t is one of embeddedLeaves.
@@ -870,29 +872,30 @@ func embeddedLeaf(t gotypes.Type) bool {
 	return false
 }
 
-// valuePackages are the packages whose structs the Firestore SDK stores as one value, such as a
-// timestamp or a reference, and not as a map of their fields.
-var valuePackages = map[string]bool{
-	timePackage:      true,
-	timestampPackage: true,
-	latLngPackage:    true,
-	firestorePackage: true,
-}
-
-// storedAsValue is whether t, or what it points to, is a struct of valuePackages.
+// storedAsValue is whether the Firestore SDK stores a value of t as one value, and not as a map of its
+// fields, as toProtoValue of the SDK does after following the pointers: time.Time, a pointer to the
+// protobuf timestamp or to LatLng, which it stores as a map by value, and the types of the SDK.
 func storedAsValue(t gotypes.Type) bool {
 	t = gotypes.Unalias(t)
+	pointer := false
 	for {
 		p, ok := t.(*gotypes.Pointer)
 		if !ok {
 			break
 		}
-		t = gotypes.Unalias(p.Elem())
+		pointer, t = true, gotypes.Unalias(p.Elem())
 	}
 	named, ok := t.(*gotypes.Named)
 	if !ok || named.Obj().Pkg() == nil {
 		return false
 	}
 
-	return valuePackages[named.Obj().Pkg().Path()]
+	switch path, name := named.Obj().Pkg().Path(), named.Obj().Name(); {
+	case path == timePackage && name == timeName, path == firestorePackage:
+		return true
+	case path == timestampPackage && name == timestampName, path == latLngPackage && name == latLngName:
+		return pointer
+	}
+
+	return false
 }

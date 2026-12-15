@@ -466,7 +466,8 @@ func TestAggregationShadowedField(t *testing.T) {
 }
 
 // TestFirestorePathsOfValues checks that the paths end at a struct that the Firestore SDK stores as one
-// value, such as a protobuf timestamp, and go on through another struct.
+// value, such as a pointer to a protobuf timestamp, and go on through another struct and through a
+// protobuf timestamp by value.
 func TestFirestorePathsOfValues(t *testing.T) {
 	field := func(name string, typ gotypes.Type) *gotypes.Var {
 		return gotypes.NewField(token.NoPos, nil, name, typ, false)
@@ -481,10 +482,12 @@ func TestFirestorePathsOfValues(t *testing.T) {
 	model := gotypes.NewStruct([]*gotypes.Var{
 		field("When", gotypes.NewPointer(named("google.golang.org/protobuf/types/known/timestamppb", "Timestamp", numbers))),
 		field("Span", named("example.com/model", "Span", numbers)),
-	}, []string{`firestore:"when"`, `firestore:"span"`})
+		field("Stamp", named("google.golang.org/protobuf/types/known/timestamppb", "Timestamp", numbers)),
+	}, []string{`firestore:"when"`, `firestore:"span"`, `firestore:"stamp"`})
 
-	got := storedOf(model, "when", "when.Seconds", "span", "span.Seconds", "span.Nanos")
-	want := map[string]bool{"when": true, "span.Seconds": true, "span.Nanos": true}
+	got := storedOf(model, "when", "when.Seconds", "span", "span.Seconds", "span.Nanos", "stamp", "stamp.Seconds")
+	// The SDK stores a protobuf timestamp by value as a map of its fields.
+	want := map[string]bool{"when": true, "span.Seconds": true, "span.Nanos": true, "stamp.Seconds": true}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("stored paths = %v, want %v", got, want)
 	}
