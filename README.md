@@ -191,7 +191,11 @@ In a transaction, call them before its writes: after the writes they do not fail
 They read the latest data, also with a client that reads at a time set by `WithReadOptions`: the Firestore SDK sends
 no read time with an aggregation query.
 The generated code needs `cloud.google.com/go/firestore` v1.17.0 or later.
-`AvgByParam` returns nil when no document has a number in the field.
+When Firestore runs the aggregation, `AvgByParam` returns nil when no document has a number in the field.
+Firestore can refuse an aggregation that the emulator runs, as the emulator does not check indexes: a sum or an
+average can need an index that the search with the same param does not, and Firestore in Standard edition returns an
+error for a sum or an average of a field that no document has. Run them against Firestore before relying on them,
+such as before adding a number field to a collection in use.
 The methods are added to the interface of the repository, so mocks and other implementations need them too.
 
 ```go
