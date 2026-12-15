@@ -4,7 +4,7 @@ package {{ .PackageName }}
 
 import (
 	"context"
-{{- if .EnableIndexes }}
+{{- if and .EnableIndexes .Aggregation }}
 	"fmt"
 	"reflect"
 {{- end }}

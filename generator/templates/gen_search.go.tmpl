@@ -26,7 +26,7 @@ func (repo *{{ .RepositoryStructName }}) cursorError(qc *QueryChainer, ordered b
 	return nil
 }
 
-{{- if .EnableIndexes }}
+{{- if and .EnableIndexes .Aggregation }}
 // somethingStrings are the strings that AddSomething of xim makes of v, the value of an index filter that
 // is not a string: one for each element of a slice or an array, or one for v.
 func (repo *{{ .RepositoryStructName }}) somethingStrings(v interface{}) []string {
@@ -288,6 +288,7 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 					equality = true
 {{- 				end }}
 					if !ok {
+{{- 				if $.Aggregation }}
 						if strict {
 							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
 							for _, text := range repo.somethingStrings(param.{{ $fi.Field }}.Filter.Value) {
@@ -296,6 +297,7 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 								}
 							}
 						}
+{{- 				end }}
 						target.AddSomething({{ $EqualLabel }}, param.{{ $fi.Field }}.Filter.Value)
 						continue
 					}
