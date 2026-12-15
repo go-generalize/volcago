@@ -201,9 +201,13 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 		{{ print $indexerInfo }}
 {{- 				end }}
 {{- 				$EqualUse := false }}
+{{- 				$BiunigramsUse := false }}
 {{- 				range $fi.Indexes }}
 {{- 					if and (HasSuffix .ConstName "Equal") .Use }}
 {{- 						$EqualUse = true }}
+{{- 					end }}
+{{- 					if and (eq .Method "AddBiunigrams") .Use }}
+{{- 						$BiunigramsUse = true }}
 {{- 					end }}
 {{- 				end }}
 		for _, filter := range param.{{ $fi.Field }}.Filter.FilterTypes {
@@ -212,6 +216,10 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 {{- 				if not $EqualUse }}
 			// The repository writes no equality index of {{ $fi.Field }}, so a filter by equality finds nothing.
 			equality := false
+{{- 				end }}
+{{- 				if $BiunigramsUse }}
+			// A word of one character, which a bi-unigram filter leaves out.
+			dropped := false
 {{- 				end }}
 			targets := []*xim.Filters{filters}
 			if strict {
@@ -248,6 +256,19 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 					if ok && strict && value == " " {
 						return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %q has no token that the indexes have", value)
 					}
+					// The filter of more than one character has the pairs of characters in each word, so a
+					// word of one character is left out of it.
+					if ok && strict && len([]rune(value)) > 1 {
+						length := 0
+						for _, c := range value + " " {
+							if c != ' ' {
+								length++
+								continue
+							}
+							dropped = dropped || length == 1
+							length = 0
+						}
+					}
 {{- 							end }}
 					if ok {
 						target.{{ $filters.Method }}({{ $filters.ConstName }}, value)
@@ -281,6 +302,11 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 				if built, err := own.Build(); err != nil || len(built) == 0 {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %#v gives no token to filter by", param.{{ $fi.Field }}.Filter.Value)
 				}
+{{- 				if $BiunigramsUse }}
+				if dropped {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %q has a word of one character, which the filter leaves out", value)
+				}
+{{- 				end }}
 {{- 				if not $EqualUse }}
 				if equality {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %#v is filtered by equality, which {{ $fi.Field }} has no index of", param.{{ $fi.Field }}.Filter.Value)

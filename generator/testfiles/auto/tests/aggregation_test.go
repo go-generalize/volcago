@@ -320,6 +320,13 @@ func TestAggregationByParam(t *testing.T) {
 			}
 		}
 
+		// The bi-unigram filter of more than one character leaves out a word of one character.
+		param = inGroup(group)
+		param.Code = model.NewQueryChainer().Filters("X ABC", model.FilterTypeAddBiunigrams)
+		if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "a word of one character") {
+			t.Errorf("CountByParam() = %d, %v, want the error of the word of one character", got, err)
+		}
+
 		// So does AddSomething in the strings of a value that is not a string.
 		param = inGroup(group)
 		param.Code = model.NewQueryChainer().Filters([]string{"A\xff"}, model.FilterTypeAdd)
