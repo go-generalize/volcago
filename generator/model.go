@@ -680,7 +680,9 @@ func firestorePaths(s *gotypes.Struct, prefix string, paths map[string]bool, onP
 			if name == "-" {
 				continue
 			}
-			if inner := goStructOf(f.Type()); f.Embedded() && name == "" && inner != nil {
+			// The SDK stores an embedded struct that it stores as one value, such as time.Time, as a field
+			// named by its type, and does not flatten it.
+			if inner := goStructOf(f.Type()); f.Embedded() && name == "" && inner != nil && !storedAsValue(f.Type()) {
 				collect(inner, embedding)
 				continue
 			}

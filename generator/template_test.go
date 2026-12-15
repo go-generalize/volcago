@@ -294,6 +294,30 @@ func TestAggregationSharedIndexLabel(t *testing.T) {
 	}
 }
 
+// TestAggregationEmbeddedTime checks that an embedded time.Time, which the SDK stores as a field named
+// Time, makes a deeper number field of that name not taken.
+func TestAggregationEmbeddedTime(t *testing.T) {
+	const src = "package model\n\nimport \"time\"\n\n" +
+		"type wrapper struct {\n\ttime.Time\n}\n\n" +
+		"type Inner struct {\n\tMetric int `firestore:\"Time\"`\n}\n\n" +
+		"type Outer struct {\n\tInner\n}\n\n" +
+		"type Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n\tPrice int `firestore:\"price\"`\n" +
+		"\twrapper\n\tOuter\n}\n"
+	gen, err := NewGenerator(writeModule(t, src))
+	if err != nil {
+		t.Fatalf("NewGenerator failed: %+v", err)
+	}
+	opt := NewDefaultGenerateOption()
+	opt.Aggregation = true
+	files, err := gen.Render("Model", opt)
+	if err != nil {
+		t.Fatalf("Render failed: %+v", err)
+	}
+	if got := string(contentOf(t, files, "model_gen.go")); strings.Contains(got, `case "Time":`) {
+		t.Error("SumByParam takes Time, at which the SDK stores the embedded time.Time")
+	}
+}
+
 // TestFirestorePathsOfValues checks that the paths end at a struct that the Firestore SDK stores as one
 // value, such as a protobuf timestamp, and go on through another struct.
 func TestFirestorePathsOfValues(t *testing.T) {
