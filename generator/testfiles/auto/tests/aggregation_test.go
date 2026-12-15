@@ -280,6 +280,13 @@ func TestAggregationByParam(t *testing.T) {
 			t.Errorf("CountByParam() = %d, %v, want the error of the index filter", got, err)
 		}
 
+		// The search does not order by a map field.
+		param = inGroup(group)
+		param.Scores = model.NewQueryChainer().Asc()
+		if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "invalid order of Scores") {
+			t.Errorf("CountByParam() = %d, %v, want the error of the map order", got, err)
+		}
+
 		// A nil query of a QueryChainer.
 		param = inGroup(group)
 		param.Count = &model.QueryChainer{QueryGroup: []*model.Query{nil}}

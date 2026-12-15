@@ -61,6 +61,9 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 		}
 {{- 		end }}
 {{- 		if eq $IsMap true }}
+		if strict && param.{{ $fi.Field }}.OrderByDirection != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid order of {{ $fi.Field }}: the search does not order by a map field")
+		}
 		for _, chain := range param.{{ $fi.Field }}.QueryGroup {
 			items, ok := chain.Value.({{ PrimitiveMap $fi.FieldType }})
 			if !ok {
