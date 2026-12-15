@@ -1588,7 +1588,7 @@ func (repo *aggregatedTextRepository) sumByParam(ctx context.Context, tx *firest
 
 // AvgByParam - average the numbers in field, the name of a number field in Firestore, of the documents
 // that the search param finds, as CountByParam counts them. It is nil when no document has a number in
-// field
+// field, but Firestore in Standard edition, unlike the emulator, returns an error when no document has field
 func (repo *aggregatedTextRepository) AvgByParam(ctx context.Context, param *AggregatedTextSearchParam, field string) (*float64, error) {
 	return repo.avgByParam(ctx, nil, param, field)
 }
