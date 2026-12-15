@@ -31,6 +31,7 @@ const (
 	latLngName       = "LatLng"
 	firestorePackage = "cloud.google.com/go/firestore"
 	bsonInt32Name    = "BSONInt32"
+	documentRefName  = "DocumentRef"
 )
 
 // keyValueName is the name of the parameter and of the variables that hold the key in the generated code.
@@ -885,13 +886,23 @@ func embeddedLeaf(t gotypes.Type) bool {
 	return false
 }
 
+// firestoreStructValues are the struct types of the Firestore SDK that toProtoValue of the SDK stores as
+// one value, through any pointers. It stores its other struct types as maps of their fields.
+var firestoreStructValues = map[string]bool{
+	"BSONRegex": true, "BSONTimestamp": true, "BSONMinKey": true, "BSONMaxKey": true, "BSONBinary": true,
+}
+
 // storedAsValue is whether the Firestore SDK stores a value of t as one value, and not as a map of its
-// fields, as toProtoValue of the SDK does after following the pointers: time.Time, a pointer to the
-// protobuf timestamp or to LatLng, which it stores as a map by value, and the types of the SDK.
+// fields, as toProtoValue of the SDK does at each pointer it follows: time.Time, the BSON structs of the
+// SDK, a value that is an Expression or an AggregateFunction of the SDK, and the protobuf timestamp,
+// LatLng and DocumentRef through the pointer types themselves.
 func storedAsValue(t gotypes.Type) bool {
 	pointer := false
 	for {
 		t = gotypes.Unalias(t)
+		if firestoreInterfaceValue(t) {
+			return true
+		}
 		if p, ok := t.(*gotypes.Pointer); ok {
 			pointer, t = true, p.Elem()
 			continue
@@ -902,19 +913,35 @@ func storedAsValue(t gotypes.Type) bool {
 		}
 		if named.Obj().Pkg() != nil {
 			switch path, name := named.Obj().Pkg().Path(), named.Obj().Name(); {
-			case path == timePackage && name == timeName, path == firestorePackage:
+			case path == timePackage && name == timeName, path == firestorePackage && firestoreStructValues[name]:
 				return true
-			case path == timestampPackage && name == timestampName, path == latLngPackage && name == latLngName:
+			case path == timestampPackage && name == timestampName, path == latLngPackage && name == latLngName,
+				path == firestorePackage && name == documentRefName:
 				return pointer
 			}
 		}
 		// A defined pointer type, as type TimeRef *time.Time, points to what its pointer does. The SDK
-		// stores a protobuf timestamp and a LatLng as values only through the exact pointer types, so it
-		// stores those behind a defined pointer type as maps of their fields.
+		// stores a protobuf timestamp, a LatLng and a DocumentRef as values only through the exact pointer
+		// types, so it stores those behind a defined pointer type as maps of their fields.
 		p, ok := named.Underlying().(*gotypes.Pointer)
 		if !ok {
 			return false
 		}
 		pointer, t = false, p.Elem()
 	}
+}
+
+// firestoreInterfaceValue is whether a value of t is an Expression or an AggregateFunction of the
+// Firestore SDK, which the SDK stores as one value. Only the types of the SDK, and those that embed them,
+// have their unexported methods.
+func firestoreInterfaceValue(t gotypes.Type) bool {
+	methods := gotypes.NewMethodSet(t)
+	for i := 0; i < methods.Len(); i++ {
+		obj := methods.At(i).Obj()
+		if obj.Pkg() != nil && obj.Pkg().Path() == firestorePackage && (obj.Name() == "isExpr" || obj.Name() == "isAggregateFunction") {
+			return true
+		}
+	}
+
+	return false
 }

@@ -570,6 +570,35 @@ func TestFirestorePathsOfValues(t *testing.T) {
 	}
 }
 
+// TestFirestorePathsOfFirestoreStructs checks that the paths end at the struct types that the Firestore
+// SDK stores as one value, and go on through its other struct types, which it stores as maps.
+func TestFirestorePathsOfFirestoreStructs(t *testing.T) {
+	const statsOps, bsonSeconds, refPath = "stats.ReadOperations", "bson.Seconds", "docv.Path"
+	pkg := gotypes.NewPackage("cloud.google.com/go/firestore", "firestore")
+	named := func(name string, fields ...*gotypes.Var) *gotypes.Named {
+		return gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, pkg, name, nil), gotypes.NewStruct(fields, nil), nil)
+	}
+	field := func(name string, typ gotypes.Type) *gotypes.Var {
+		return gotypes.NewField(token.NoPos, pkg, name, typ, false)
+	}
+	stats := named("ExecutionStats", field("ReadOperations", gotypes.Typ[gotypes.Int64]))
+	bson := named("BSONTimestamp", field("Seconds", gotypes.Typ[gotypes.Uint32]))
+	ref := named("DocumentRef", field("Path", gotypes.Typ[gotypes.String]))
+	// A type with the unexported method of an Expression of the SDK.
+	expr := named("constant", field("Value", gotypes.Typ[gotypes.Int64]))
+	expr.AddMethod(gotypes.NewFunc(token.NoPos, pkg, "isExpr", gotypes.NewSignatureType(nil, nil, nil, nil, nil, false)))
+	model := gotypes.NewStruct([]*gotypes.Var{
+		field("Stats", stats), field("BSON", gotypes.NewPointer(bson)), field("Ref", ref), field("Doc", gotypes.NewPointer(ref)),
+		field("Expr", expr),
+	}, []string{`firestore:"stats"`, `firestore:"bson"`, `firestore:"docv"`, `firestore:"doc"`, `firestore:"expr"`})
+
+	got := storedOf(model, "stats", statsOps, "bson", bsonSeconds, "docv", refPath, "doc", "doc.Path", "expr", "expr.Value")
+	want := map[string]bool{statsOps: true, "bson": true, refPath: true, "doc": true, "expr": true}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("stored paths = %v, want %v", got, want)
+	}
+}
+
 // TestFirestorePathsOfEmbeddedLeaves checks that an embedded protobuf timestamp is flattened by value,
 // as the SDK does, and kept as a field named Timestamp through a pointer.
 func TestFirestorePathsOfEmbeddedLeaves(t *testing.T) {
