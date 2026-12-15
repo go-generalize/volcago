@@ -1580,6 +1580,10 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam, strict bool
 				return query, 0, false, false, "", xerrors.New("invalid filter of Flag: an empty map filters by nothing")
 			}
 			for key, value := range items {
+				// The SDK reads malformed UTF-8 in a key as U+FFFD, so the key would select another field.
+				if strict && string([]rune(key)) != key {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Flag: the key %q is not valid UTF-8", key)
+				}
 				query = query.WherePath(firestore.FieldPath{"flag", key}, chain.Operator, value)
 				switch chain.Operator {
 				case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
@@ -1663,6 +1667,10 @@ func (repo *lockRepository) buildSearchQuery(param *LockSearchParam, strict bool
 				return query, 0, false, false, "", xerrors.New("invalid filter of MapInterface: an empty map filters by nothing")
 			}
 			for key, value := range items {
+				// The SDK reads malformed UTF-8 in a key as U+FFFD, so the key would select another field.
+				if strict && string([]rune(key)) != key {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of MapInterface: the key %q is not valid UTF-8", key)
+				}
 				query = query.WherePath(firestore.FieldPath{"map_interface", key}, chain.Operator, value)
 				switch chain.Operator {
 				case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
