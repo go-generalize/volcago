@@ -166,6 +166,10 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 		}
 {{- 			if and (eq $EnableIndexes true ) (ne ( len $fi.Indexes ) 0) }}
 		value, ok := param.{{ $fi.Field }}.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %q is not valid UTF-8", value)
+		}
 {{- 				$indexerInfo := IndexerInfo $fi }}
 {{- 				if ne $indexerInfo "" }}
 		{{ print $indexerInfo }}
@@ -202,9 +206,9 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 					}
 {{- 							if or (eq $filters.Method "AddPrefix") (eq $filters.Method "AddSuffix") }}
 					if ok && strict {
-						// The repository stores the tokens of each word of valid UTF-8, so a value that is not
-						// one word, empty or with a space, finds nothing.
-						word := value != "" && string([]rune(value)) == value
+						// The repository stores the tokens of each word, so a value that is not one word, empty
+						// or with a space, finds nothing.
+						word := value != ""
 						for _, c := range value {
 							word = word && c != ' '
 						}

@@ -303,11 +303,20 @@ func TestAggregationByParam(t *testing.T) {
 		}
 
 		// The repository stores the tokens of each word of Code.
-		for _, value := range []string{"", "AB C", "A\xff"} {
+		for _, value := range []string{"", "AB C"} {
 			param = inGroup(group)
 			param.Code = model.NewQueryChainer().Filters(value, model.FilterTypeAddPrefix)
 			if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "is not one word") {
 				t.Errorf("%q: CountByParam() = %d, %v, want the error of the prefix filter", value, got, err)
+			}
+		}
+
+		// The indexes read malformed UTF-8 as U+FFFD, whatever the filter type.
+		for _, filterType := range []model.FilterType{model.FilterTypeAddPrefix, model.FilterTypeAddBiunigrams} {
+			param = inGroup(group)
+			param.Code = model.NewQueryChainer().Filters("A\xff", filterType)
+			if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "is not valid UTF-8") {
+				t.Errorf("%v: CountByParam() = %d, %v, want the error of the malformed UTF-8", filterType, got, err)
 			}
 		}
 
