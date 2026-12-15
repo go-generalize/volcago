@@ -187,32 +187,6 @@ func (qc *QueryChainer) EndBefore(v ...interface{}) *QueryChainer {
 	return qc
 }
 
-// cursorError is why BuildCursorQuery would leave out the cursor of qc, nil when it would not or when qc
-// has no cursor. ordered is whether the field of qc can take an order.
-func (qc *QueryChainer) cursorError(ordered bool) error {
-	c := qc.cursor
-	set := 0
-	for _, is := range []bool{c.isStartAt, c.isStartAfter, c.isEndAt, c.isEndBefore} {
-		if is {
-			set++
-		}
-	}
-	switch {
-	case set == 0:
-		return nil
-	case !ordered:
-		return xerrors.New("the field takes no cursor")
-	case set > 1:
-		return xerrors.New("a QueryChainer keeps one cursor, which another replaced")
-	case len(c.values) == 0:
-		return xerrors.New("the cursor has no value")
-	case qc.OrderByDirection != firestore.Asc && qc.OrderByDirection != firestore.Desc:
-		return xerrors.New("the cursor needs an order of the same QueryChainer")
-	}
-
-	return nil
-}
-
 // BuildCursor - build query for cursor
 func (qc *QueryChainer) BuildCursorQuery(q firestore.Query) firestore.Query {
 	if qc.OrderByDirection == 0 || len(qc.cursor.values) == 0 {
