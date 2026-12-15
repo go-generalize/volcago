@@ -549,6 +549,9 @@ func TestAggregationRefusedFilters(t *testing.T) {
 	if !strings.Contains(got, "a collection group has no document references to filter by") {
 		t.Error("a filter by document ID in a collection group is not refused")
 	}
+	if !strings.Contains(got, "the aggregation needs a parent document or a collection group") {
+		t.Error("the aggregations of a repository without a parent document do not return an error")
+	}
 }
 
 func TestAggregationRefusedSoftDelete(t *testing.T) {

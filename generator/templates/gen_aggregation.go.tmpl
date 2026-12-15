@@ -95,6 +95,12 @@ func (repo *{{ .RepositoryStructName }}) aggregateByParam(ctx context.Context, t
 	if param == nil {
 		return nil, xerrors.New("the aggregation needs a search parameter")
 	}
+{{- if .IsSubCollection }}
+	// GetCollection needs the parent document, which a repository made without one or freed has not.
+	if repo.parentDocument == nil && repo.collectionGroup == nil {
+		return nil, xerrors.New("the aggregation needs a parent document or a collection group")
+	}
+{{- end }}
 
 	var path firestore.FieldPath
 	if kind != "count" {
