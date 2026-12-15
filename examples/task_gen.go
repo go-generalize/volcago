@@ -1454,6 +1454,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			cursors = append(cursors, param.Desc)
 		}
 		value, ok := param.Desc.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e,p,s,l"
 		// Add/AddBiunigrams/AddPrefix/AddSuffix is valid.
 		for _, filter := range param.Desc.Filter.FilterTypes {
@@ -1482,9 +1486,9 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %#v is not a string", param.Desc.Filter.Value)
 					}
 					if ok && strict {
-						// The repository stores the tokens of each word of valid UTF-8, so a value that is not
-						// one word, empty or with a space, finds nothing.
-						word := value != "" && string([]rune(value)) == value
+						// The repository stores the tokens of each word, so a value that is not one word, empty
+						// or with a space, finds nothing.
+						word := value != ""
 						for _, c := range value {
 							word = word && c != ' '
 						}
@@ -1500,9 +1504,9 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %#v is not a string", param.Desc.Filter.Value)
 					}
 					if ok && strict {
-						// The repository stores the tokens of each word of valid UTF-8, so a value that is not
-						// one word, empty or with a space, finds nothing.
-						word := value != "" && string([]rune(value)) == value
+						// The repository stores the tokens of each word, so a value that is not one word, empty
+						// or with a space, finds nothing.
+						word := value != ""
 						for _, c := range value {
 							word = word && c != ' '
 						}
@@ -1566,6 +1570,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			cursors = append(cursors, param.Created)
 		}
 		value, ok := param.Created.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Created: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.Created.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1634,6 +1642,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			cursors = append(cursors, param.ReservedDate)
 		}
 		value, ok := param.ReservedDate.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of ReservedDate: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.ReservedDate.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1702,6 +1714,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			cursors = append(cursors, param.Done)
 		}
 		value, ok := param.Done.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Done: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.Done.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1770,6 +1786,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			cursors = append(cursors, param.Done2)
 		}
 		value, ok := param.Done2.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Done2: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.Done2.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1838,6 +1858,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			cursors = append(cursors, param.Count)
 		}
 		value, ok := param.Count.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.Count.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1906,6 +1930,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			cursors = append(cursors, param.Count64)
 		}
 		value, ok := param.Count64.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count64: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.Count64.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1974,6 +2002,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			cursors = append(cursors, param.NameList)
 		}
 		value, ok := param.NameList.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of NameList: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.NameList.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -2042,6 +2074,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			cursors = append(cursors, param.Proportion)
 		}
 		value, ok := param.Proportion.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Proportion: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Proportion.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
@@ -2105,6 +2141,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			cursors = append(cursors, param.TaskKind)
 		}
 		value, ok := param.TaskKind.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of TaskKind: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.TaskKind.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
@@ -2213,6 +2253,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			cursors = append(cursors, param.Inner.A)
 		}
 		value, ok := param.Inner.A.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Inner.A: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Inner.A.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
@@ -2276,6 +2320,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			cursors = append(cursors, param.Inner.Code)
 		}
 		value, ok := param.Inner.Code.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Inner.Code: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Inner.Code.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
@@ -2339,6 +2387,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			cursors = append(cursors, param.Inner.Email)
 		}
 		value, ok := param.Inner.Email.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Inner.Email: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Inner.Email.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
@@ -2402,6 +2454,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			cursors = append(cursors, param.InnerRef.A)
 		}
 		value, ok := param.InnerRef.A.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of InnerRef.A: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.InnerRef.A.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
@@ -2465,6 +2521,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			cursors = append(cursors, param.InnerRef.Code)
 		}
 		value, ok := param.InnerRef.Code.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of InnerRef.Code: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.InnerRef.Code.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
@@ -2528,6 +2588,10 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 			cursors = append(cursors, param.InnerRef.Email)
 		}
 		value, ok := param.InnerRef.Email.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of InnerRef.Email: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.InnerRef.Email.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.

@@ -1408,6 +1408,10 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 			cursors = append(cursors, param.A)
 		}
 		value, ok := param.A.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of A: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.A.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1476,6 +1480,10 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 			cursors = append(cursors, param.A1)
 		}
 		value, ok := param.A1.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of A1: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.A1.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1544,6 +1552,10 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 			cursors = append(cursors, param.Aad)
 		}
 		value, ok := param.Aad.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Aad: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.Aad.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1612,6 +1624,10 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 			cursors = append(cursors, param.A12B)
 		}
 		value, ok := param.A12B.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of A12B: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.A12B.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.

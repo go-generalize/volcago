@@ -1448,6 +1448,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 			cursors = append(cursors, param.First.Name)
 		}
 		value, ok := param.First.Name.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of First.Name: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.First.Name.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
@@ -1511,6 +1515,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 			cursors = append(cursors, param.Second.Name)
 		}
 		value, ok := param.Second.Name.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Second.Name: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Second.Name.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
@@ -1574,6 +1582,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 			cursors = append(cursors, param.Third.Left.Name)
 		}
 		value, ok := param.Third.Left.Name.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Left.Name: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Third.Left.Name.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
@@ -1637,6 +1649,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 			cursors = append(cursors, param.Third.Right.Name)
 		}
 		value, ok := param.Third.Right.Name.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Right.Name: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Third.Right.Name.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
@@ -1700,6 +1716,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 			cursors = append(cursors, param.Third.Note)
 		}
 		value, ok := param.Third.Note.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Note: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Third.Note.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
@@ -1763,6 +1783,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 			cursors = append(cursors, param.Plain)
 		}
 		value, ok := param.Plain.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Plain: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Plain.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
@@ -1826,6 +1850,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 			cursors = append(cursors, param.Value.Name)
 		}
 		value, ok := param.Value.Name.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Value.Name: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Value.Name.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
@@ -1889,6 +1917,10 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 			cursors = append(cursors, param.Last)
 		}
 		value, ok := param.Last.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Last: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Last.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.

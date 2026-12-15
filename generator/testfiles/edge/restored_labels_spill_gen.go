@@ -1407,6 +1407,10 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 			cursors = append(cursors, param.Aardvark)
 		}
 		value, ok := param.Aardvark.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Aardvark: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.Aardvark.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1475,6 +1479,10 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 			cursors = append(cursors, param.Abacus)
 		}
 		value, ok := param.Abacus.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Abacus: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.Abacus.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1543,6 +1551,10 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 			cursors = append(cursors, param.A1)
 		}
 		value, ok := param.A1.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of A1: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.A1.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1611,6 +1623,10 @@ func (repo *restoredLabelsSpillRepository) buildSearchQuery(param *RestoredLabel
 			cursors = append(cursors, param.Acorn)
 		}
 		value, ok := param.Acorn.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Acorn: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.Acorn.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})

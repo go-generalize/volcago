@@ -1419,6 +1419,10 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 			cursors = append(cursors, param.UserName)
 		}
 		value, ok := param.UserName.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UserName: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.UserName.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
@@ -1482,6 +1486,10 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 			cursors = append(cursors, param.UserNote)
 		}
 		value, ok := param.UserNote.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UserNote: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.UserNote.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
@@ -1545,6 +1553,10 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 			cursors = append(cursors, param.UsedName)
 		}
 		value, ok := param.UsedName.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UsedName: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e,p"
 		for _, filter := range param.UsedName.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
@@ -1560,9 +1572,9 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 						return query, 0, false, false, "", xerrors.Errorf("invalid filter of UsedName: %#v is not a string", param.UsedName.Filter.Value)
 					}
 					if ok && strict {
-						// The repository stores the tokens of each word of valid UTF-8, so a value that is not
-						// one word, empty or with a space, finds nothing.
-						word := value != "" && string([]rune(value)) == value
+						// The repository stores the tokens of each word, so a value that is not one word, empty
+						// or with a space, finds nothing.
+						word := value != ""
 						for _, c := range value {
 							word = word && c != ' '
 						}
@@ -1626,6 +1638,10 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 			cursors = append(cursors, param.NickName)
 		}
 		value, ok := param.NickName.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of NickName: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.NickName.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
@@ -1689,6 +1705,10 @@ func (repo *labelsRepository) buildSearchQuery(param *LabelsSearchParam, strict 
 			cursors = append(cursors, param.Nested.UserName)
 		}
 		value, ok := param.Nested.UserName.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Nested.UserName: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "e"
 		for _, filter := range param.Nested.UserName.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.

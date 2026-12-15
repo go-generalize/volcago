@@ -1561,6 +1561,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			cursors = append(cursors, param.Name)
 		}
 		value, ok := param.Name.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Name: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.Name.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1629,6 +1633,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			cursors = append(cursors, param.Group)
 		}
 		value, ok := param.Group.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Group: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.Group.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1697,6 +1705,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			cursors = append(cursors, param.Count)
 		}
 		value, ok := param.Count.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.Count.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1765,6 +1777,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			cursors = append(cursors, param.Price)
 		}
 		value, ok := param.Price.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Price: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.Price.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1833,6 +1849,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			cursors = append(cursors, param.Discount)
 		}
 		value, ok := param.Discount.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Discount: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.Discount.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1901,6 +1921,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			cursors = append(cursors, param.Elapsed)
 		}
 		value, ok := param.Elapsed.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Elapsed: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.Elapsed.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -1969,6 +1993,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			cursors = append(cursors, param.Net)
 		}
 		value, ok := param.Net.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Net: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.Net.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -2082,6 +2110,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			cursors = append(cursors, param.Code)
 		}
 		value, ok := param.Code.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %q is not valid UTF-8", value)
+		}
 		// The value of the "indexer" tag = "p,l"
 		for _, filter := range param.Code.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
@@ -2111,9 +2143,9 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %#v is not a string", param.Code.Filter.Value)
 					}
 					if ok && strict {
-						// The repository stores the tokens of each word of valid UTF-8, so a value that is not
-						// one word, empty or with a space, finds nothing.
-						word := value != "" && string([]rune(value)) == value
+						// The repository stores the tokens of each word, so a value that is not one word, empty
+						// or with a space, finds nothing.
+						word := value != ""
 						for _, c := range value {
 							word = word && c != ' '
 						}
@@ -2184,6 +2216,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			cursors = append(cursors, param.TenantID)
 		}
 		value, ok := param.TenantID.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of TenantID: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.TenantID.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -2252,6 +2288,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			cursors = append(cursors, param.CreatedAt)
 		}
 		value, ok := param.CreatedAt.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedAt: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.CreatedAt.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -2320,6 +2360,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			cursors = append(cursors, param.CreatedBy)
 		}
 		value, ok := param.CreatedBy.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedBy: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.CreatedBy.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -2388,6 +2432,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			cursors = append(cursors, param.UpdatedAt)
 		}
 		value, ok := param.UpdatedAt.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedAt: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.UpdatedAt.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -2456,6 +2504,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			cursors = append(cursors, param.UpdatedBy)
 		}
 		value, ok := param.UpdatedBy.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedBy: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.UpdatedBy.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -2524,6 +2576,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			cursors = append(cursors, param.DeletedAt)
 		}
 		value, ok := param.DeletedAt.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedAt: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.DeletedAt.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -2592,6 +2648,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			cursors = append(cursors, param.DeletedBy)
 		}
 		value, ok := param.DeletedBy.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedBy: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.DeletedBy.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
@@ -2660,6 +2720,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 			cursors = append(cursors, param.Version)
 		}
 		value, ok := param.Version.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Version: %q is not valid UTF-8", value)
+		}
 		for _, filter := range param.Version.Filter.FilterTypes {
 			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
 			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
