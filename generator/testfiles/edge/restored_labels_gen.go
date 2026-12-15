@@ -4,6 +4,8 @@ package edge
 
 import (
 	"context"
+	"fmt"
+	"reflect"
 
 	"cloud.google.com/go/firestore"
 	"github.com/go-utils/xim"
@@ -1305,6 +1307,30 @@ func (repo *restoredLabelsRepository) cursorError(qc *QueryChainer, ordered bool
 	return nil
 }
 
+// somethingStrings are the strings that AddSomething of xim makes of v, the value of an index filter that
+// is not a string: one for each element of a slice or an array, or one for v.
+func (repo *restoredLabelsRepository) somethingStrings(v interface{}) []string {
+	rv := reflect.Indirect(reflect.ValueOf(v))
+	switch rv.Kind() {
+	case reflect.Invalid:
+		return nil
+	case reflect.Array, reflect.Slice:
+		res := make([]string, 0, rv.Len())
+		for i := 0; i < rv.Len(); i++ {
+			if rv.Index(i).CanInterface() {
+				res = append(res, fmt.Sprintf("%v", rv.Index(i).Interface()))
+			}
+		}
+
+		return res
+	}
+	if !rv.CanInterface() {
+		return nil
+	}
+
+	return []string{fmt.Sprintf("%v", rv.Interface())}
+}
+
 // buildSearchQuery builds the query of param: its filters, its orders and the cursors of its QueryChainers.
 // lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
 // needs. idOrdered is whether one of them is by the document ID. bounded is whether a QueryChainer gives
@@ -1429,6 +1455,14 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.A.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of A: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(RestoredLabelsIndexLabelAEqual, param.A.Filter.Value)
 						continue
 					}
@@ -1501,6 +1535,14 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.A1.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of A1: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(RestoredLabelsIndexLabelA1Equal, param.A1.Filter.Value)
 						continue
 					}
@@ -1573,6 +1615,14 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Aad.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Aad: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(RestoredLabelsIndexLabelAadEqual, param.Aad.Filter.Value)
 						continue
 					}
@@ -1643,6 +1693,14 @@ func (repo *restoredLabelsRepository) buildSearchQuery(param *RestoredLabelsSear
 					fallthrough
 				default:
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.A12B.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of A12B: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(RestoredLabelsIndexLabelA12BEqual, param.A12B.Filter.Value)
 						continue
 					}

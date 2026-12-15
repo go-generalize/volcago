@@ -4,6 +4,8 @@ package examples
 
 import (
 	"context"
+	"fmt"
+	"reflect"
 
 	"cloud.google.com/go/firestore"
 	"github.com/go-utils/xim"
@@ -1351,6 +1353,30 @@ func (repo *taskRepository) cursorError(qc *QueryChainer, ordered bool) error {
 	return nil
 }
 
+// somethingStrings are the strings that AddSomething of xim makes of v, the value of an index filter that
+// is not a string: one for each element of a slice or an array, or one for v.
+func (repo *taskRepository) somethingStrings(v interface{}) []string {
+	rv := reflect.Indirect(reflect.ValueOf(v))
+	switch rv.Kind() {
+	case reflect.Invalid:
+		return nil
+	case reflect.Array, reflect.Slice:
+		res := make([]string, 0, rv.Len())
+		for i := 0; i < rv.Len(); i++ {
+			if rv.Index(i).CanInterface() {
+				res = append(res, fmt.Sprintf("%v", rv.Index(i).Interface()))
+			}
+		}
+
+		return res
+	}
+	if !rv.CanInterface() {
+		return nil
+	}
+
+	return []string{fmt.Sprintf("%v", rv.Interface())}
+}
+
 // buildSearchQuery builds the query of param: its filters, its orders and the cursors of its QueryChainers.
 // lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
 // needs. idOrdered is whether one of them is by the document ID. bounded is whether a QueryChainer gives
@@ -1522,6 +1548,14 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 					fallthrough
 				default:
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Desc.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Desc: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(TaskIndexLabelDescEqual, param.Desc.Filter.Value)
 						continue
 					}
@@ -1591,6 +1625,14 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Created.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Created: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(TaskIndexLabelCreatedEqual, param.Created.Filter.Value)
 						continue
 					}
@@ -1663,6 +1705,14 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.ReservedDate.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of ReservedDate: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(TaskIndexLabelReservedDateEqual, param.ReservedDate.Filter.Value)
 						continue
 					}
@@ -1735,6 +1785,14 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Done.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Done: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(TaskIndexLabelDoneEqual, param.Done.Filter.Value)
 						continue
 					}
@@ -1807,6 +1865,14 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Done2.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Done2: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(TaskIndexLabelDone2Equal, param.Done2.Filter.Value)
 						continue
 					}
@@ -1879,6 +1945,14 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Count.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(TaskIndexLabelCountEqual, param.Count.Filter.Value)
 						continue
 					}
@@ -1951,6 +2025,14 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Count64.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count64: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(TaskIndexLabelCount64Equal, param.Count64.Filter.Value)
 						continue
 					}
@@ -2023,6 +2105,14 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.NameList.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of NameList: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(TaskIndexLabelNameListEqual, param.NameList.Filter.Value)
 						continue
 					}
@@ -2093,6 +2183,14 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 					fallthrough
 				default:
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Proportion.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Proportion: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(TaskIndexLabelProportionEqual, param.Proportion.Filter.Value)
 						continue
 					}
@@ -2160,6 +2258,14 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 					fallthrough
 				default:
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.TaskKind.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of TaskKind: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(TaskIndexLabelTaskKindEqual, param.TaskKind.Filter.Value)
 						continue
 					}
@@ -2272,6 +2378,14 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 					fallthrough
 				default:
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Inner.A.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Inner.A: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(TaskIndexLabelInner_AEqual, param.Inner.A.Filter.Value)
 						continue
 					}
@@ -2339,6 +2453,14 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 					fallthrough
 				default:
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Inner.Code.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Inner.Code: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(TaskIndexLabelInner_CodeEqual, param.Inner.Code.Filter.Value)
 						continue
 					}
@@ -2406,6 +2528,14 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 					fallthrough
 				default:
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Inner.Email.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Inner.Email: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(TaskIndexLabelInner_EmailEqual, param.Inner.Email.Filter.Value)
 						continue
 					}
@@ -2473,6 +2603,14 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 					fallthrough
 				default:
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.InnerRef.A.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of InnerRef.A: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(TaskIndexLabelInnerRef_AEqual, param.InnerRef.A.Filter.Value)
 						continue
 					}
@@ -2540,6 +2678,14 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 					fallthrough
 				default:
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.InnerRef.Code.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of InnerRef.Code: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(TaskIndexLabelInnerRef_CodeEqual, param.InnerRef.Code.Filter.Value)
 						continue
 					}
@@ -2607,6 +2753,14 @@ func (repo *taskRepository) buildSearchQuery(param *TaskSearchParam, strict bool
 					fallthrough
 				default:
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.InnerRef.Email.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of InnerRef.Email: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(TaskIndexLabelInnerRef_EmailEqual, param.InnerRef.Email.Filter.Value)
 						continue
 					}

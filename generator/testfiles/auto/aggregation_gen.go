@@ -4,6 +4,8 @@ package model
 
 import (
 	"context"
+	"fmt"
+	"reflect"
 	"time"
 
 	"cloud.google.com/go/firestore"
@@ -1458,6 +1460,30 @@ func (repo *aggregatedRepository) cursorError(qc *QueryChainer, ordered bool) er
 	return nil
 }
 
+// somethingStrings are the strings that AddSomething of xim makes of v, the value of an index filter that
+// is not a string: one for each element of a slice or an array, or one for v.
+func (repo *aggregatedRepository) somethingStrings(v interface{}) []string {
+	rv := reflect.Indirect(reflect.ValueOf(v))
+	switch rv.Kind() {
+	case reflect.Invalid:
+		return nil
+	case reflect.Array, reflect.Slice:
+		res := make([]string, 0, rv.Len())
+		for i := 0; i < rv.Len(); i++ {
+			if rv.Index(i).CanInterface() {
+				res = append(res, fmt.Sprintf("%v", rv.Index(i).Interface()))
+			}
+		}
+
+		return res
+	}
+	if !rv.CanInterface() {
+		return nil
+	}
+
+	return []string{fmt.Sprintf("%v", rv.Interface())}
+}
+
 // buildSearchQuery builds the query of param: its filters, its orders and the cursors of its QueryChainers.
 // lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
 // needs. idOrdered is whether one of them is by the document ID. bounded is whether a QueryChainer gives
@@ -1582,6 +1608,14 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Name.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Name: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(AggregatedIndexLabelNameEqual, param.Name.Filter.Value)
 						continue
 					}
@@ -1654,6 +1688,14 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Group.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Group: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(AggregatedIndexLabelGroupEqual, param.Group.Filter.Value)
 						continue
 					}
@@ -1726,6 +1768,14 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Count.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(AggregatedIndexLabelCountEqual, param.Count.Filter.Value)
 						continue
 					}
@@ -1798,6 +1848,14 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Price.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Price: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(AggregatedIndexLabelPriceEqual, param.Price.Filter.Value)
 						continue
 					}
@@ -1870,6 +1928,14 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Discount.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Discount: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(AggregatedIndexLabelDiscountEqual, param.Discount.Filter.Value)
 						continue
 					}
@@ -1942,6 +2008,14 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Elapsed.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Elapsed: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(AggregatedIndexLabelElapsedEqual, param.Elapsed.Filter.Value)
 						continue
 					}
@@ -2014,6 +2088,14 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Net.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Net: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(AggregatedIndexLabelNetEqual, param.Net.Filter.Value)
 						continue
 					}
@@ -2162,6 +2244,14 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Code.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(AggregatedIndexLabelCodeEqual, param.Code.Filter.Value)
 						continue
 					}
@@ -2237,6 +2327,14 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.TenantID.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of TenantID: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(AggregatedIndexLabelTenantIDEqual, param.TenantID.Filter.Value)
 						continue
 					}
@@ -2309,6 +2407,14 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.CreatedAt.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedAt: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(AggregatedIndexLabelCreatedAtEqual, param.CreatedAt.Filter.Value)
 						continue
 					}
@@ -2381,6 +2487,14 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.CreatedBy.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedBy: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(AggregatedIndexLabelCreatedByEqual, param.CreatedBy.Filter.Value)
 						continue
 					}
@@ -2453,6 +2567,14 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.UpdatedAt.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedAt: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(AggregatedIndexLabelUpdatedAtEqual, param.UpdatedAt.Filter.Value)
 						continue
 					}
@@ -2525,6 +2647,14 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.UpdatedBy.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedBy: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(AggregatedIndexLabelUpdatedByEqual, param.UpdatedBy.Filter.Value)
 						continue
 					}
@@ -2597,6 +2727,14 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.DeletedAt.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedAt: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(AggregatedIndexLabelDeletedAtEqual, param.DeletedAt.Filter.Value)
 						continue
 					}
@@ -2669,6 +2807,14 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.DeletedBy.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedBy: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(AggregatedIndexLabelDeletedByEqual, param.DeletedBy.Filter.Value)
 						continue
 					}
@@ -2741,6 +2887,14 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				default:
 					equality = true
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Version.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Version: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(AggregatedIndexLabelVersionEqual, param.Version.Filter.Value)
 						continue
 					}

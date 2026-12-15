@@ -1271,9 +1271,7 @@ func (repo *taskRepository) cursorError(qc *QueryChainer, ordered bool) error {
 	}
 
 	return nil
-}
-
-// buildSearchQuery builds the query of param: its filters, its orders and the cursors of its QueryChainers.
+} // buildSearchQuery builds the query of param: its filters, its orders and the cursors of its QueryChainers.
 // lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
 // needs. idOrdered is whether one of them is by the document ID. bounded is whether a QueryChainer gives
 // the query a cursor of field values, which has to have a value for each order, so that the cursor

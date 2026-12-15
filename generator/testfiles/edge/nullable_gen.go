@@ -4,6 +4,8 @@ package edge
 
 import (
 	"context"
+	"fmt"
+	"reflect"
 
 	"cloud.google.com/go/firestore"
 	"github.com/go-utils/xim"
@@ -1345,6 +1347,30 @@ func (repo *nullableRepository) cursorError(qc *QueryChainer, ordered bool) erro
 	return nil
 }
 
+// somethingStrings are the strings that AddSomething of xim makes of v, the value of an index filter that
+// is not a string: one for each element of a slice or an array, or one for v.
+func (repo *nullableRepository) somethingStrings(v interface{}) []string {
+	rv := reflect.Indirect(reflect.ValueOf(v))
+	switch rv.Kind() {
+	case reflect.Invalid:
+		return nil
+	case reflect.Array, reflect.Slice:
+		res := make([]string, 0, rv.Len())
+		for i := 0; i < rv.Len(); i++ {
+			if rv.Index(i).CanInterface() {
+				res = append(res, fmt.Sprintf("%v", rv.Index(i).Interface()))
+			}
+		}
+
+		return res
+	}
+	if !rv.CanInterface() {
+		return nil
+	}
+
+	return []string{fmt.Sprintf("%v", rv.Interface())}
+}
+
 // buildSearchQuery builds the query of param: its filters, its orders and the cursors of its QueryChainers.
 // lastDirection is the direction of the last order of the param, zero without one, which CursorBefore
 // needs. idOrdered is whether one of them is by the document ID. bounded is whether a QueryChainer gives
@@ -1467,6 +1493,14 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 					fallthrough
 				default:
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.First.Name.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of First.Name: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(NullableIndexLabelFirst_NameEqual, param.First.Name.Filter.Value)
 						continue
 					}
@@ -1534,6 +1568,14 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 					fallthrough
 				default:
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Second.Name.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Second.Name: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(NullableIndexLabelSecond_NameEqual, param.Second.Name.Filter.Value)
 						continue
 					}
@@ -1601,6 +1643,14 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 					fallthrough
 				default:
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Third.Left.Name.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Left.Name: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(NullableIndexLabelThird_Left_NameEqual, param.Third.Left.Name.Filter.Value)
 						continue
 					}
@@ -1668,6 +1718,14 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 					fallthrough
 				default:
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Third.Right.Name.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Right.Name: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(NullableIndexLabelThird_Right_NameEqual, param.Third.Right.Name.Filter.Value)
 						continue
 					}
@@ -1735,6 +1793,14 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 					fallthrough
 				default:
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Third.Note.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Third.Note: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(NullableIndexLabelThird_NoteEqual, param.Third.Note.Filter.Value)
 						continue
 					}
@@ -1802,6 +1868,14 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 					fallthrough
 				default:
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Plain.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Plain: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(NullableIndexLabelPlainEqual, param.Plain.Filter.Value)
 						continue
 					}
@@ -1869,6 +1943,14 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 					fallthrough
 				default:
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Value.Name.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Value.Name: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(NullableIndexLabelValue_NameEqual, param.Value.Name.Filter.Value)
 						continue
 					}
@@ -1936,6 +2018,14 @@ func (repo *nullableRepository) buildSearchQuery(param *NullableSearchParam, str
 					fallthrough
 				default:
 					if !ok {
+						if strict {
+							// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+							for _, text := range repo.somethingStrings(param.Last.Filter.Value) {
+								if string([]rune(text)) != text {
+									return query, 0, false, false, "", xerrors.Errorf("invalid filter of Last: %q is not valid UTF-8", text)
+								}
+							}
+						}
 						target.AddSomething(NullableIndexLabelLastEqual, param.Last.Filter.Value)
 						continue
 					}
