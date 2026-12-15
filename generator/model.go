@@ -13,7 +13,6 @@ import (
 
 	"github.com/fatih/structtag"
 	"github.com/go-generalize/volcago/pkg/fsutil"
-	"github.com/go-generalize/volcago/pkg/sliceutil"
 	"github.com/go-utils/gopackages"
 	"github.com/iancoleman/strcase"
 	"golang.org/x/xerrors"
@@ -82,8 +81,7 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 	g.param.IsSubCollection = g.opt.Subcollection
 	g.param.Aggregation = g.opt.Aggregation
 	if g.opt.Aggregation && g.parsed.goStruct != nil {
-		g.param.storedPaths = map[string]bool{}
-		firestorePaths(g.parsed.goStruct, "", g.param.storedPaths, map[*gotypes.Struct]bool{})
+		g.param.storedPath = newStoredFields(g.parsed.goStruct).lookup
 		g.param.selectedPath = g.selectedPath
 		g.param.deletedAtWithoutNull = g.selectedWithoutNull(metaDeletedAt)
 		if name := taggedEmbedding(g.parsed.goStruct, map[*gotypes.Struct]bool{}); name != "" {
@@ -736,21 +734,56 @@ func fieldTag(s *gotypes.Struct, field *gotypes.Var, seen map[*gotypes.Struct]bo
 	return ""
 }
 
-// firestorePaths adds to paths the Firestore paths of the fields of s, and of the structs in it, under
-// prefix, as the Firestore SDK stores them: without the fields tagged "-" and what is under them, with
-// the fields of an embedded struct without a name in its tag among those of s. A name that two fields
-// share is left out with what is under it, as the generator does not follow the rules of the SDK for it,
-// and so is a name with a dot. onPath holds the structs around s, so that a struct that holds itself ends the walk.
-func firestorePaths(s *gotypes.Struct, prefix string, paths map[string]bool, onPath map[*gotypes.Struct]bool) {
-	if onPath[s] {
-		return
-	}
-	onPath[s] = true
-	defer delete(onPath, s)
+// storedFields looks up the Firestore paths that the SDK stores for a struct, with the fields of each
+// struct, keyed by their Firestore names, kept for the next lookup. It walks only the structs on the
+// paths looked up, so that a type reused under many fields is not walked once for each of them.
+type storedFields struct {
+	model   *gotypes.Struct
+	layouts map[*gotypes.Struct]map[string][]*gotypes.Var
+}
 
+func newStoredFields(model *gotypes.Struct) *storedFields {
+	return &storedFields{model: model, layouts: map[*gotypes.Struct]map[string][]*gotypes.Var{}}
+}
+
+// lookup gives whether the SDK stores a field at path, the names of nested fields joined by dots, as it
+// stores them: without the fields tagged "-" and what is under them, with the fields of an embedded
+// struct without a name in its tag among those around it, and without a name that two fields share,
+// as the generator does not follow the rules of the SDK for it, or a name with a dot, which a search
+// reads as a separator. number is whether the SDK stores the value of the Go type there, and not a type
+// of its own, such as BSONInt32, which it stores as a map.
+func (l *storedFields) lookup(path string) (stored, number bool) {
+	s := l.model
+	segments := strings.Split(path, ".")
+	for i, segment := range segments {
+		fs := l.fields(s)[segment]
+		if len(fs) != 1 {
+			return false, false
+		}
+		t := fs[0].Type()
+		inner := goStructOf(t)
+		leaf := inner == nil || storedAsValue(t)
+		if i == len(segments)-1 {
+			return leaf, leaf && !firestoreType(t)
+		}
+		if leaf {
+			return false, false
+		}
+		s = inner
+	}
+
+	return false, false
+}
+
+// fields are the fields of s by their Firestore names, with those of the embedded structs that the SDK
+// flattens. A struct embedded through two others gives its fields twice, so that they are left out, as
+// the SDK does.
+func (l *storedFields) fields(s *gotypes.Struct) map[string][]*gotypes.Var {
+	if fields, ok := l.layouts[s]; ok {
+		return fields
+	}
 	fields := map[string][]*gotypes.Var{}
-	// embedding holds the structs that the walk is in, to stop at a cycle. A struct embedded through two
-	// others is walked twice, so that its fields have two entries and are left out, as the SDK does.
+	// embedding holds the structs that the walk is in, to stop at a cycle.
 	var collect func(s *gotypes.Struct, embedding map[*gotypes.Struct]bool)
 	collect = func(s *gotypes.Struct, embedding map[*gotypes.Struct]bool) {
 		if embedding[s] {
@@ -780,20 +813,9 @@ func firestorePaths(s *gotypes.Struct, prefix string, paths map[string]bool, onP
 		}
 	}
 	collect(s, map[*gotypes.Struct]bool{})
+	l.layouts[s] = fields
 
-	for name, fs := range fields {
-		// The SDK stores a name with a dot as it is, but a search reads the dot as a separator: the
-		// name would give the path of a nested field that may not be stored.
-		if len(fs) != 1 || strings.Contains(name, ".") {
-			continue
-		}
-		path := strings.Join(sliceutil.RemoveEmpty([]string{prefix, name}), ".")
-		if inner := goStructOf(fs[0].Type()); inner != nil && !storedAsValue(fs[0].Type()) {
-			firestorePaths(inner, path, paths, onPath)
-			continue
-		}
-		paths[path] = !firestoreType(fs[0].Type())
-	}
+	return fields
 }
 
 // firestoreType is whether t, or what it points to, is a type of the Firestore SDK, such as BSONInt32,

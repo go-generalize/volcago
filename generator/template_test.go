@@ -340,6 +340,46 @@ func TestAggregationOtherIndexes(t *testing.T) {
 	}
 }
 
+// storedOf looks up paths in model, and gives those that the SDK stores, with whether it stores a number
+// there.
+func storedOf(model *gotypes.Struct, paths ...string) map[string]bool {
+	l := newStoredFields(model)
+	res := map[string]bool{}
+	for _, path := range paths {
+		if stored, number := l.lookup(path); stored {
+			res[path] = number
+		}
+	}
+
+	return res
+}
+
+// TestAggregationReusedTypes checks that a model with a type reused under many fields renders without
+// walking every path through them: 12 levels of 4 fields would give 4^12 paths.
+func TestAggregationReusedTypes(t *testing.T) {
+	const levels = 12
+	var src strings.Builder
+	src.WriteString("package model\n\n")
+	for i := 0; i < levels; i++ {
+		fmt.Fprintf(&src, "type L%d struct {\n", i)
+		for _, name := range []string{"A", "B", "C", "D"} {
+			fmt.Fprintf(&src, "\t%s *L%d `firestore:\"%s\" json:\"x\"`\n", name, i+1, strings.ToLower(name))
+		}
+		src.WriteString("}\n\n")
+	}
+	fmt.Fprintf(&src, "type L%d struct {\n\tN int `firestore:\"n\"`\n}\n\n", levels)
+	src.WriteString("type Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n\tRoot L0 `firestore:\"root\"`\n}\n")
+	gen, err := NewGenerator(writeModule(t, src.String()))
+	if err != nil {
+		t.Fatalf("NewGenerator failed: %+v", err)
+	}
+	opt := NewDefaultGenerateOption()
+	opt.Aggregation = true
+	if _, err := gen.Render("Model", opt); err != nil {
+		t.Fatalf("Render failed: %+v", err)
+	}
+}
+
 // TestFirestorePathsOfSDKTypes checks that a field of a type of the Firestore SDK, such as BSONInt32,
 // which it stores as a map, is stored but not taken as a number.
 func TestFirestorePathsOfSDKTypes(t *testing.T) {
@@ -350,13 +390,11 @@ func TestFirestorePathsOfSDKTypes(t *testing.T) {
 		gotypes.NewField(token.NoPos, nil, small, bson, false),
 		gotypes.NewField(token.NoPos, nil, count, gotypes.Typ[gotypes.Int32], false),
 	}, nil)
-	paths := map[string]bool{}
-	firestorePaths(model, "", paths, map[*gotypes.Struct]bool{})
-	if want := map[string]bool{small: false, count: true}; !reflect.DeepEqual(paths, want) {
-		t.Fatalf("firestorePaths() = %v, want %v", paths, want)
+	if got, want := storedOf(model, small, count), map[string]bool{small: false, count: true}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("stored paths = %v, want %v", got, want)
 	}
 
-	p := templateParameter{storedPaths: paths, FieldInfos: []*FieldInfo{
+	p := templateParameter{storedPath: newStoredFields(model).lookup, FieldInfos: []*FieldInfo{
 		{Field: small, FsTag: small, FieldType: int32Type},
 		{Field: count, FsTag: count, FieldType: int32Type},
 	}}
@@ -413,11 +451,10 @@ func TestFirestorePathsOfValues(t *testing.T) {
 		field("Span", named("example.com/model", "Span", numbers)),
 	}, []string{`firestore:"when"`, `firestore:"span"`})
 
-	paths := map[string]bool{}
-	firestorePaths(model, "", paths, map[*gotypes.Struct]bool{})
+	got := storedOf(model, "when", "when.Seconds", "span", "span.Seconds", "span.Nanos")
 	want := map[string]bool{"when": true, "span.Seconds": true, "span.Nanos": true}
-	if !reflect.DeepEqual(paths, want) {
-		t.Errorf("firestorePaths() = %v, want %v", paths, want)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("stored paths = %v, want %v", got, want)
 	}
 }
 
@@ -439,10 +476,8 @@ func TestFirestorePathsOfEmbeddedLeaves(t *testing.T) {
 		{typ: gotypes.NewPointer(timestamp), want: map[string]bool{"Timestamp": true}},
 	} {
 		model := gotypes.NewStruct([]*gotypes.Var{gotypes.NewField(token.NoPos, nil, "Timestamp", tc.typ, true)}, nil)
-		paths := map[string]bool{}
-		firestorePaths(model, "", paths, map[*gotypes.Struct]bool{})
-		if !reflect.DeepEqual(paths, tc.want) {
-			t.Errorf("firestorePaths() of an embedded %s = %v, want %v", tc.typ, paths, tc.want)
+		if got := storedOf(model, "Timestamp", "Seconds", "Nanos"); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("stored paths of an embedded %s = %v, want %v", tc.typ, got, tc.want)
 		}
 	}
 }

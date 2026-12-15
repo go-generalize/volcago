@@ -73,10 +73,10 @@ type templateParameter struct {
 
 	// Aggregation generates CountByParam, SumByParam and AvgByParam.
 	Aggregation bool
-	// storedPaths are the paths of the fields that the Firestore SDK stores, nil when they are not known.
-	// A path is false when the SDK stores a type of its own there, such as BSONInt32, which it stores as
-	// a map, and not the value of the Go type.
-	storedPaths map[string]bool
+	// storedPath gives whether the Firestore SDK stores a field at a path, and whether it stores the
+	// value of the Go type there and not one of its own, such as BSONInt32, which it stores as a map. It
+	// is nil when they are not known.
+	storedPath func(path string) (stored, number bool)
 	// selectedPath gives the Firestore path of the field of a name, such as A.B, that the generated code
 	// reads and sets, and false when it is not known.
 	selectedPath func(field string) (string, bool)
@@ -117,8 +117,10 @@ func (p templateParameter) NumericFields() []*FieldInfo {
 		}
 		// go-easyparser also gives the fields under a struct field tagged "-" or under a name that two
 		// struct fields share, which the SDK does not store.
-		if p.storedPaths != nil && !p.storedPaths[fi.FsTag] {
-			continue
+		if p.storedPath != nil {
+			if _, number := p.storedPath(fi.FsTag); !number {
+				continue
+			}
 		}
 		name, ok := types.Universe.Lookup(strings.TrimPrefix(fi.FieldType, "*")).(*types.TypeName)
 		if !ok {
@@ -145,7 +147,7 @@ func (p templateParameter) NumericFields() []*FieldInfo {
 // a backslash or a double quote counts too, as the generated code writes it in a string literal without
 // escaping it, and would query another name.
 func (p templateParameter) UnstoredField(fi *FieldInfo) bool {
-	if p.storedPaths == nil || fi.IsDocumentID {
+	if p.storedPath == nil || fi.IsDocumentID {
 		return false
 	}
 	if strings.ContainsAny(fi.FsTag, `\"`) {
@@ -158,7 +160,7 @@ func (p templateParameter) UnstoredField(fi *FieldInfo) bool {
 		}
 	}
 
-	_, stored := p.storedPaths[fi.FsTag]
+	stored, _ := p.storedPath(fi.FsTag)
 
 	return shared > 1 || !stored || p.OtherSelected(fi)
 }
