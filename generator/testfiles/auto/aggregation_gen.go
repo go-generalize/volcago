@@ -2414,7 +2414,11 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 		if err := param.TenantID.Error(); strict && err != nil {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of TenantID: %w", err)
 		}
-		if strict {
+		// An empty QueryChainer adds nothing to the query, as a nil one.
+		chainer := param.TenantID
+		if strict && (len(chainer.QueryGroup) != 0 || chainer.OrderByDirection != 0 || chainer.Filter.Value != nil ||
+			len(chainer.Filter.FilterTypes) != 0 || chainer.cursor.isStartAt || chainer.cursor.isStartAfter ||
+			chainer.cursor.isEndAt || chainer.cursor.isEndBefore || len(chainer.cursor.values) != 0) {
 			return query, 0, false, false, "", xerrors.New("invalid filter of TenantID: the search would read another path than the one of the field")
 		}
 		if err := repo.cursorError(param.TenantID, true); strict && err != nil {
