@@ -827,17 +827,26 @@ func (l *storedFields) fields(s *gotypes.Struct) map[string][]*gotypes.Var {
 // firestoreType is whether t, or what it points to, is a type of the Firestore SDK, such as BSONInt32,
 // which the SDK stores as a map or a value of its own, not as the value of the type under it.
 func firestoreType(t gotypes.Type) bool {
-	t = gotypes.Unalias(t)
 	for {
-		p, ok := t.(*gotypes.Pointer)
-		if !ok {
-			break
+		t = gotypes.Unalias(t)
+		if p, ok := t.(*gotypes.Pointer); ok {
+			t = p.Elem()
+			continue
 		}
-		t = gotypes.Unalias(p.Elem())
+		named, ok := t.(*gotypes.Named)
+		if !ok {
+			return false
+		}
+		if named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == firestorePackage {
+			return true
+		}
+		// A defined pointer type, as type Ref *firestore.BSONInt32, points to what its pointer does.
+		p, ok := named.Underlying().(*gotypes.Pointer)
+		if !ok {
+			return false
+		}
+		t = p.Elem()
 	}
-	named, ok := t.(*gotypes.Named)
-
-	return ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == firestorePackage
 }
 
 // embeddedLeaves are the types that the Firestore SDK does not flatten when they are embedded, as

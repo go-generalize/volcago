@@ -235,8 +235,14 @@ func TestAggregationUnstoredIndexes(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Render failed: %+v", err)
 		}
-		if got := strings.Contains(string(contentOf(t, files, "model_gen.go")), refused); got != aggregation {
+		generated := string(contentOf(t, files, "model_gen.go"))
+		if got := strings.Contains(generated, refused); got != aggregation {
 			t.Errorf("with -aggregation %v: refused = %v, want %v", aggregation, got, aggregation)
+		}
+		// Without -aggregation, the repository imports no other package than before, whose name could
+		// be declared in the package of the model.
+		if got := strings.Contains(generated, `"reflect"`); got != aggregation {
+			t.Errorf("with -aggregation %v: imports reflect = %v, want %v", aggregation, got, aggregation)
 		}
 	}
 }
@@ -440,11 +446,16 @@ func TestFirestorePathsOfSDKTypes(t *testing.T) {
 	const small, count, int32Type = "Small", "Count", "int32"
 	pkg := gotypes.NewPackage("cloud.google.com/go/firestore", "firestore")
 	bson := gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, pkg, "BSONInt32", nil), gotypes.Typ[gotypes.Int32], nil)
+	// A defined pointer type to it, as type Ref *firestore.BSONInt32.
+	local := gotypes.NewPackage("example.com/model", "model")
+	ref := gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, local, "Ref", nil), gotypes.NewPointer(bson), nil)
 	model := gotypes.NewStruct([]*gotypes.Var{
 		gotypes.NewField(token.NoPos, nil, small, bson, false),
 		gotypes.NewField(token.NoPos, nil, count, gotypes.Typ[gotypes.Int32], false),
+		gotypes.NewField(token.NoPos, nil, "Referred", ref, false),
 	}, nil)
-	if got, want := storedOf(model, small, count), map[string]bool{small: false, count: true}; !reflect.DeepEqual(got, want) {
+	got, want := storedOf(model, small, count, "Referred"), map[string]bool{small: false, count: true, "Referred": false}
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("stored paths = %v, want %v", got, want)
 	}
 
