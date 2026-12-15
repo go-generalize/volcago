@@ -21,8 +21,13 @@ import (
 // indexesField is the name of the field that holds the indexes of the struct.
 const indexesField = "Indexes"
 
-// timePackage is the path of the package of time.Time.
-const timePackage = "time"
+// The packages and the names of the types that the Firestore SDK stores as one value.
+const (
+	timePackage      = "time"
+	timeName         = "Time"
+	timestampPackage = "google.golang.org/protobuf/types/known/timestamppb"
+	latLngPackage    = "google.golang.org/genproto/googleapis/type/latlng"
+)
 
 // keyValueName is the name of the parameter and of the variables that hold the key in the generated code.
 const keyValueName = "id"
@@ -383,7 +388,7 @@ func metaTimeAssignable(want string, field, timeType gotypes.Type) bool {
 
 	n, ok := t.(*gotypes.Named)
 
-	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == timePackage && n.Obj().Name() == "Time"
+	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == timePackage && n.Obj().Name() == timeName
 }
 
 // findPackage returns the package with the path, among pkg and the packages that it imports, directly
@@ -680,9 +685,9 @@ func firestorePaths(s *gotypes.Struct, prefix string, paths map[string]bool, onP
 			if name == "-" {
 				continue
 			}
-			// The SDK stores an embedded struct that it stores as one value, such as time.Time, as a field
-			// named by its type, and does not flatten it.
-			if inner := goStructOf(f.Type()); f.Embedded() && name == "" && inner != nil && !storedAsValue(f.Type()) {
+			// The SDK does not flatten an embedded leaf type, such as time.Time, but stores it as a field
+			// named by its type.
+			if inner := goStructOf(f.Type()); f.Embedded() && name == "" && inner != nil && !embeddedLeaf(f.Type()) {
 				collect(inner, embedding)
 				continue
 			}
@@ -712,13 +717,45 @@ func firestorePaths(s *gotypes.Struct, prefix string, paths map[string]bool, onP
 	}
 }
 
+// embeddedLeaves are the types that the Firestore SDK does not flatten when they are embedded, as
+// isLeafType of the SDK has them: time.Time, and pointers to the protobuf timestamp and to LatLng. Its
+// cache of fields flattens the others, such as a protobuf timestamp by value.
+var embeddedLeaves = []struct {
+	pointer   bool
+	pkg, name string
+}{
+	{pointer: false, pkg: timePackage, name: timeName},
+	{pointer: true, pkg: timestampPackage, name: "Timestamp"},
+	{pointer: true, pkg: latLngPackage, name: "LatLng"},
+}
+
+// embeddedLeaf is whether t is one of embeddedLeaves.
+func embeddedLeaf(t gotypes.Type) bool {
+	t = gotypes.Unalias(t)
+	pointer := false
+	if p, ok := t.(*gotypes.Pointer); ok {
+		pointer, t = true, gotypes.Unalias(p.Elem())
+	}
+	named, ok := t.(*gotypes.Named)
+	if !ok || named.Obj().Pkg() == nil {
+		return false
+	}
+	for _, leaf := range embeddedLeaves {
+		if leaf.pointer == pointer && leaf.pkg == named.Obj().Pkg().Path() && leaf.name == named.Obj().Name() {
+			return true
+		}
+	}
+
+	return false
+}
+
 // valuePackages are the packages whose structs the Firestore SDK stores as one value, such as a
 // timestamp or a reference, and not as a map of their fields.
 var valuePackages = map[string]bool{
-	timePackage: true,
-	"google.golang.org/protobuf/types/known/timestamppb": true,
-	"google.golang.org/genproto/googleapis/type/latlng":  true,
-	"cloud.google.com/go/firestore":                      true,
+	timePackage:                     true,
+	timestampPackage:                true,
+	latLngPackage:                   true,
+	"cloud.google.com/go/firestore": true,
 }
 
 // storedAsValue is whether t, or what it points to, is a struct of valuePackages.

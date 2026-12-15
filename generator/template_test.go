@@ -344,6 +344,32 @@ func TestFirestorePathsOfValues(t *testing.T) {
 	}
 }
 
+// TestFirestorePathsOfEmbeddedLeaves checks that an embedded protobuf timestamp is flattened by value,
+// as the SDK does, and kept as a field named Timestamp through a pointer.
+func TestFirestorePathsOfEmbeddedLeaves(t *testing.T) {
+	numbers := gotypes.NewStruct([]*gotypes.Var{
+		gotypes.NewField(token.NoPos, nil, "Seconds", gotypes.Typ[gotypes.Int64], false),
+		gotypes.NewField(token.NoPos, nil, "Nanos", gotypes.Typ[gotypes.Int32], false),
+	}, nil)
+	pkg := gotypes.NewPackage("google.golang.org/protobuf/types/known/timestamppb", "timestamppb")
+	timestamp := gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, pkg, "Timestamp", nil), numbers, nil)
+
+	for _, tc := range []struct {
+		typ  gotypes.Type
+		want map[string]bool
+	}{
+		{typ: timestamp, want: map[string]bool{"Seconds": true, "Nanos": true}},
+		{typ: gotypes.NewPointer(timestamp), want: map[string]bool{"Timestamp": true}},
+	} {
+		model := gotypes.NewStruct([]*gotypes.Var{gotypes.NewField(token.NoPos, nil, "Timestamp", tc.typ, true)}, nil)
+		paths := map[string]bool{}
+		firestorePaths(model, "", paths, map[*gotypes.Struct]bool{})
+		if !reflect.DeepEqual(paths, tc.want) {
+			t.Errorf("firestorePaths() of an embedded %s = %v, want %v", tc.typ, paths, tc.want)
+		}
+	}
+}
+
 // TestAggregationRefusedFilters checks that the aggregations refuse a filter on a field that the SDK
 // stores elsewhere, and a filter by document ID in a collection group.
 func TestAggregationRefusedFilters(t *testing.T) {
