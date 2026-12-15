@@ -885,26 +885,30 @@ func embeddedLeaf(t gotypes.Type) bool {
 // fields, as toProtoValue of the SDK does after following the pointers: time.Time, a pointer to the
 // protobuf timestamp or to LatLng, which it stores as a map by value, and the types of the SDK.
 func storedAsValue(t gotypes.Type) bool {
-	t = gotypes.Unalias(t)
 	pointer := false
 	for {
-		p, ok := t.(*gotypes.Pointer)
-		if !ok {
-			break
+		t = gotypes.Unalias(t)
+		if p, ok := t.(*gotypes.Pointer); ok {
+			pointer, t = true, p.Elem()
+			continue
 		}
-		pointer, t = true, gotypes.Unalias(p.Elem())
+		named, ok := t.(*gotypes.Named)
+		if !ok {
+			return false
+		}
+		if named.Obj().Pkg() != nil {
+			switch path, name := named.Obj().Pkg().Path(), named.Obj().Name(); {
+			case path == timePackage && name == timeName, path == firestorePackage:
+				return true
+			case path == timestampPackage && name == timestampName, path == latLngPackage && name == latLngName:
+				return pointer
+			}
+		}
+		// A defined pointer type, as type TimeRef *time.Time, points to what its pointer does.
+		p, ok := named.Underlying().(*gotypes.Pointer)
+		if !ok {
+			return false
+		}
+		pointer, t = true, p.Elem()
 	}
-	named, ok := t.(*gotypes.Named)
-	if !ok || named.Obj().Pkg() == nil {
-		return false
-	}
-
-	switch path, name := named.Obj().Pkg().Path(), named.Obj().Name(); {
-	case path == timePackage && name == timeName, path == firestorePackage:
-		return true
-	case path == timestampPackage && name == timestampName, path == latLngPackage && name == latLngName:
-		return pointer
-	}
-
-	return false
 }
