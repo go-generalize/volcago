@@ -904,11 +904,13 @@ func storedAsValue(t gotypes.Type) bool {
 				return pointer
 			}
 		}
-		// A defined pointer type, as type TimeRef *time.Time, points to what its pointer does.
+		// A defined pointer type, as type TimeRef *time.Time, points to what its pointer does. The SDK
+		// stores a protobuf timestamp and a LatLng as values only through the exact pointer types, so it
+		// stores those behind a defined pointer type as maps of their fields.
 		p, ok := named.Underlying().(*gotypes.Pointer)
 		if !ok {
 			return false
 		}
-		pointer, t = true, p.Elem()
+		pointer, t = false, p.Elem()
 	}
 }

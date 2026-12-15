@@ -519,11 +519,20 @@ func TestFirestorePathsOfValues(t *testing.T) {
 		// A defined pointer type, as type TimeRef *time.Time, is stored as what it points to.
 		field("At", gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, gotypes.NewPackage("example.com/model", "model"), "TimeRef", nil),
 			gotypes.NewPointer(named("time", "Time", numbers)), nil)),
-	}, []string{`firestore:"when"`, `firestore:"span"`, `firestore:"stamp"`, `firestore:"at"`})
+		// The SDK stores a protobuf timestamp as a value only through *timestamppb.Timestamp itself, so one
+		// behind a defined pointer type is a map of its fields, and one behind two pointers is a value.
+		field("Ref", gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, gotypes.NewPackage("example.com/model", "model"), "StampRef", nil),
+			gotypes.NewPointer(named("google.golang.org/protobuf/types/known/timestamppb", "Timestamp", numbers)), nil)),
+		field("Twice", gotypes.NewPointer(gotypes.NewPointer(named("google.golang.org/protobuf/types/known/timestamppb", "Timestamp", numbers)))),
+	}, []string{`firestore:"when"`, `firestore:"span"`, `firestore:"stamp"`, `firestore:"at"`, `firestore:"ref"`, `firestore:"twice"`})
 
-	got := storedOf(model, "when", "when.Seconds", "span", "span.Seconds", "span.Nanos", "stamp", "stamp.Seconds", "at", "at.Seconds")
+	got := storedOf(model, "when", "when.Seconds", "span", "span.Seconds", "span.Nanos", "stamp", "stamp.Seconds", "at", "at.Seconds",
+		"ref", "ref.Seconds", "twice", "twice.Seconds")
 	// The SDK stores a protobuf timestamp by value as a map of its fields.
-	want := map[string]bool{"when": true, "span.Seconds": true, "span.Nanos": true, "stamp.Seconds": true, "at": true}
+	want := map[string]bool{
+		"when": true, "span.Seconds": true, "span.Nanos": true, "stamp.Seconds": true, "at": true,
+		"ref.Seconds": true, "twice": true,
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("stored paths = %v, want %v", got, want)
 	}
