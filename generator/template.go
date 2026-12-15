@@ -74,10 +74,12 @@ type templateParameter struct {
 	// Aggregation generates CountByParam, SumByParam and AvgByParam.
 	Aggregation bool
 	// storedPaths are the paths of the fields that the Firestore SDK stores, nil when they are not known.
+	// A path is false when the SDK stores a type of its own there, such as BSONInt32, which it stores as
+	// a map, and not the value of the Go type.
 	storedPaths map[string]bool
-	// deletedAtPath is the Firestore path of the DeletedAt that the generated code sets, "" when it is
-	// not known.
-	deletedAtPath string
+	// selectedPaths are the Firestore paths of the DeletedAt and the Indexes that the generated code
+	// sets, by their names, without one that is not known.
+	selectedPaths map[string]string
 }
 
 // CursorDirection is whether SearchParam declares CursorBefore and CursorExclusive. A model with a
@@ -152,7 +154,9 @@ func (p templateParameter) UnstoredField(fi *FieldInfo) bool {
 		}
 	}
 
-	return shared > 1 || !p.storedPaths[fi.FsTag]
+	_, stored := p.storedPaths[fi.FsTag]
+
+	return shared > 1 || !stored
 }
 
 // SharedIndexLabel is whether another field has an index in use with the label of an index in use of
@@ -179,10 +183,15 @@ func (p templateParameter) SharedIndexLabel(fi *FieldInfo) bool {
 	return false
 }
 
-// OtherDeletedAt is whether fi, the DeletedAt that the parser gives, is at another path than the
-// DeletedAt that the generated code sets, as when an embedded struct has a field of that name too.
-func (p templateParameter) OtherDeletedAt(fi *FieldInfo) bool {
-	return p.deletedAtPath != "" && fi != nil && p.deletedAtPath != fi.FsTag
+// OtherSelected is whether fi, the DeletedAt or the Indexes that the parser gives, is at another path
+// than the field that the generated code sets, as when an embedded struct has a field of that name too.
+func (p templateParameter) OtherSelected(fi *FieldInfo) bool {
+	if fi == nil {
+		return false
+	}
+	path, ok := p.selectedPaths[fi.Field]
+
+	return ok && path != fi.FsTag
 }
 
 // aggregationPath is a field that SumByParam and AvgByParam take: Name is its Firestore name, which

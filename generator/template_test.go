@@ -318,6 +318,56 @@ func TestAggregationEmbeddedTime(t *testing.T) {
 	}
 }
 
+// TestAggregationOtherIndexes checks that the aggregations of a model whose parser gives the Indexes of
+// an embedded struct, while the generated code writes those of the model, return an error.
+func TestAggregationOtherIndexes(t *testing.T) {
+	const src = "package model\n\n" +
+		"type Legacy struct {\n\tIndexes map[string]bool `firestore:\"legacy_indexes\"`\n}\n\n" +
+		"type Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n\tName string `indexer:\"e\"`\n" +
+		"\tIndexes map[string]bool `firestore:\"indexes\"`\n\tLegacy\n}\n"
+	gen, err := NewGenerator(writeModule(t, src))
+	if err != nil {
+		t.Fatalf("NewGenerator failed: %+v", err)
+	}
+	opt := NewDefaultGenerateOption()
+	opt.Aggregation = true
+	files, err := gen.Render("Model", opt)
+	if err != nil {
+		t.Fatalf("Render failed: %+v", err)
+	}
+	if got := string(contentOf(t, files, "model_gen.go")); !strings.Contains(got, "the SDK does not store Indexes at") {
+		t.Error("the aggregations read the Indexes of Legacy, which the repository does not write")
+	}
+}
+
+// TestFirestorePathsOfSDKTypes checks that a field of a type of the Firestore SDK, such as BSONInt32,
+// which it stores as a map, is stored but not taken as a number.
+func TestFirestorePathsOfSDKTypes(t *testing.T) {
+	const small, count, int32Type = "Small", "Count", "int32"
+	pkg := gotypes.NewPackage("cloud.google.com/go/firestore", "firestore")
+	bson := gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, pkg, "BSONInt32", nil), gotypes.Typ[gotypes.Int32], nil)
+	model := gotypes.NewStruct([]*gotypes.Var{
+		gotypes.NewField(token.NoPos, nil, small, bson, false),
+		gotypes.NewField(token.NoPos, nil, count, gotypes.Typ[gotypes.Int32], false),
+	}, nil)
+	paths := map[string]bool{}
+	firestorePaths(model, "", paths, map[*gotypes.Struct]bool{})
+	if want := map[string]bool{small: false, count: true}; !reflect.DeepEqual(paths, want) {
+		t.Fatalf("firestorePaths() = %v, want %v", paths, want)
+	}
+
+	p := templateParameter{storedPaths: paths, FieldInfos: []*FieldInfo{
+		{Field: small, FsTag: small, FieldType: int32Type},
+		{Field: count, FsTag: count, FieldType: int32Type},
+	}}
+	if got := p.NumericFields(); len(got) != 1 || got[0].Field != count {
+		t.Errorf("NumericFields() = %v, want Count only", got)
+	}
+	if p.UnstoredField(p.FieldInfos[0]) {
+		t.Error("UnstoredField() of Small is true, but the SDK stores it")
+	}
+}
+
 // TestFirestorePathsOfValues checks that the paths end at a struct that the Firestore SDK stores as one
 // value, such as a protobuf timestamp, and go on through another struct.
 func TestFirestorePathsOfValues(t *testing.T) {

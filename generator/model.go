@@ -27,6 +27,7 @@ const (
 	timeName         = "Time"
 	timestampPackage = "google.golang.org/protobuf/types/known/timestamppb"
 	latLngPackage    = "google.golang.org/genproto/googleapis/type/latlng"
+	firestorePackage = "cloud.google.com/go/firestore"
 )
 
 // keyValueName is the name of the parameter and of the variables that hold the key in the generated code.
@@ -82,7 +83,12 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 	if g.opt.Aggregation && g.parsed.goStruct != nil {
 		g.param.storedPaths = map[string]bool{}
 		firestorePaths(g.parsed.goStruct, "", g.param.storedPaths, map[*gotypes.Struct]bool{})
-		g.param.deletedAtPath = g.selectedPath(metaDeletedAt)
+		g.param.selectedPaths = map[string]string{}
+		for _, name := range []string{metaDeletedAt, indexesField} {
+			if path := g.selectedPath(name); path != "" {
+				g.param.selectedPaths[name] = path
+			}
+		}
 		if name := taggedEmbedding(g.parsed.goStruct, map[*gotypes.Struct]bool{}); name != "" {
 			return nil, xerrors.Errorf(
 				"-aggregation does not support the embedded field %s with a name or - in its firestore tag: "+
@@ -748,8 +754,24 @@ func firestorePaths(s *gotypes.Struct, prefix string, paths map[string]bool, onP
 			firestorePaths(inner, path, paths, onPath)
 			continue
 		}
-		paths[path] = true
+		paths[path] = !firestoreType(fs[0].Type())
 	}
+}
+
+// firestoreType is whether t, or what it points to, is a type of the Firestore SDK, such as BSONInt32,
+// which the SDK stores as a map or a value of its own, not as the value of the type under it.
+func firestoreType(t gotypes.Type) bool {
+	t = gotypes.Unalias(t)
+	for {
+		p, ok := t.(*gotypes.Pointer)
+		if !ok {
+			break
+		}
+		t = gotypes.Unalias(p.Elem())
+	}
+	named, ok := t.(*gotypes.Named)
+
+	return ok && named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == firestorePackage
 }
 
 // embeddedLeaves are the types that the Firestore SDK does not flatten when they are embedded, as
@@ -787,10 +809,10 @@ func embeddedLeaf(t gotypes.Type) bool {
 // valuePackages are the packages whose structs the Firestore SDK stores as one value, such as a
 // timestamp or a reference, and not as a map of their fields.
 var valuePackages = map[string]bool{
-	timePackage:                     true,
-	timestampPackage:                true,
-	latLngPackage:                   true,
-	"cloud.google.com/go/firestore": true,
+	timePackage:      true,
+	timestampPackage: true,
+	latLngPackage:    true,
+	firestorePackage: true,
 }
 
 // storedAsValue is whether t, or what it points to, is a struct of valuePackages.
