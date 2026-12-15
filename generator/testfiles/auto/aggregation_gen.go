@@ -2105,6 +2105,17 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 					if !ok && strict {
 						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %#v is not a string", param.Code.Filter.Value)
 					}
+					if ok && strict {
+						// The repository stores the tokens of each word, so a value that is not one word,
+						// empty or with a space, finds nothing.
+						word := false
+						for _, token := range xim.Prefixes(value) {
+							word = word || token == value
+						}
+						if !word {
+							return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %q is not one word, which the indexes have", value)
+						}
+					}
 					if ok {
 						target.AddPrefix(AggregatedIndexLabelCodePrefix, value)
 					}
