@@ -30,6 +30,7 @@ const (
 	latLngPackage    = "google.golang.org/genproto/googleapis/type/latlng"
 	latLngName       = "LatLng"
 	firestorePackage = "cloud.google.com/go/firestore"
+	bsonInt32Name    = "BSONInt32"
 )
 
 // keyValueName is the name of the parameter and of the variables that hold the key in the generated code.
@@ -826,8 +827,9 @@ func (l *storedFields) fields(s *gotypes.Struct) map[string][]*gotypes.Var {
 	return fields
 }
 
-// firestoreType is whether t, or what it points to, is a type of the Firestore SDK, such as BSONInt32,
-// which the SDK stores as a map or a value of its own, not as the value of the type under it.
+// firestoreType is whether t, or what it points to, is BSONInt32, the type of a number that the Firestore
+// SDK stores as a map of its own, not as the value of the type under it. The SDK stores its other types
+// of numbers, such as DocumentChangeKind, as those of any other package.
 func firestoreType(t gotypes.Type) bool {
 	for {
 		t = gotypes.Unalias(t)
@@ -839,7 +841,7 @@ func firestoreType(t gotypes.Type) bool {
 		if !ok {
 			return false
 		}
-		if named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == firestorePackage {
+		if named.Obj().Pkg() != nil && named.Obj().Pkg().Path() == firestorePackage && named.Obj().Name() == bsonInt32Name {
 			return true
 		}
 		// A defined pointer type, as type Ref *firestore.BSONInt32, points to what its pointer does.

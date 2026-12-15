@@ -449,12 +449,17 @@ func TestFirestorePathsOfSDKTypes(t *testing.T) {
 	// A defined pointer type to it, as type Ref *firestore.BSONInt32.
 	local := gotypes.NewPackage("example.com/model", "model")
 	ref := gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, local, "Ref", nil), gotypes.NewPointer(bson), nil)
+	// The SDK stores its other types of numbers as numbers.
+	kind := gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, pkg, "DocumentChangeKind", nil), gotypes.Typ[gotypes.Int], nil)
 	model := gotypes.NewStruct([]*gotypes.Var{
 		gotypes.NewField(token.NoPos, nil, small, bson, false),
 		gotypes.NewField(token.NoPos, nil, count, gotypes.Typ[gotypes.Int32], false),
 		gotypes.NewField(token.NoPos, nil, "Referred", ref, false),
+		gotypes.NewField(token.NoPos, nil, "Kind", kind, false),
+		gotypes.NewField(token.NoPos, nil, "KindRef", gotypes.NewPointer(kind), false),
 	}, nil)
-	got, want := storedOf(model, small, count, "Referred"), map[string]bool{small: false, count: true, "Referred": false}
+	got := storedOf(model, small, count, "Referred", "Kind", "KindRef")
+	want := map[string]bool{small: false, count: true, "Referred": false, "Kind": true, "KindRef": true}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("stored paths = %v, want %v", got, want)
 	}
