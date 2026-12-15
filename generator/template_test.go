@@ -23,7 +23,7 @@ func TestNumericFields(t *testing.T) {
 	}{
 		{"int", true}, {"*int", true}, {"int8", true}, {"int16", true}, {"int32", true}, {"int64", true},
 		{"byte", true}, {"rune", true}, {"uint8", true}, {"uint16", true}, {"*uint32", true},
-		{"float32", true}, {"*float64", true},
+		{"float32", true}, {"*float64", true}, {"**int64", true},
 		{"uint", false}, {"uint64", false}, {"*uint64", false}, {"uintptr", false}, {"complex128", false},
 		{"*string", false}, {"time.Time", false}, {"Money", false}, {"[]int", false}, {"map[string]int", false},
 	} {

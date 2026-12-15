@@ -122,7 +122,7 @@ func (p templateParameter) NumericFields() []*FieldInfo {
 				continue
 			}
 		}
-		name, ok := types.Universe.Lookup(strings.TrimPrefix(fi.FieldType, "*")).(*types.TypeName)
+		name, ok := types.Universe.Lookup(strings.TrimLeft(fi.FieldType, "*")).(*types.TypeName)
 		if !ok {
 			continue
 		}
