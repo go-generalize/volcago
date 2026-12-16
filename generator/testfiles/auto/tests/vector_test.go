@@ -283,14 +283,18 @@ func TestFindNearestByParam(t *testing.T) {
 			"float32 slice": {Embed: []float32{9, 9}},
 			"float64 slice": {Wide: []float64{9, 9}},
 			"own type":      {Ref: model.Embedding{9, 9}},
-			"nested":        {Detail: struct{ Embed interface{} }{Embed: []float32{9, 9}}},
-			"string":        {Embed: "9,9"},
-			"dotted name":   {Dotted: []float32{9, 9}},
-			"shared name":   {LegacyShared: "9,9"},
-			"nil pointer":   {Wide: (*firestore.Vector64)(nil)},
-			"nil vector":    {Embed: firestore.Vector32(nil)},
-			"empty vector":  {Embed: firestore.Vector32{}},
-			"in a tx":       nil,
+			"nested": func() *model.VectoredUpdateParam {
+				p := &model.VectoredUpdateParam{}
+				p.Detail.Embed = []float32{9, 9}
+				return p
+			}(),
+			"string":       {Embed: "9,9"},
+			"dotted name":  {Dotted: []float32{9, 9}},
+			"shared name":  {LegacyShared: "9,9"},
+			"nil pointer":  {Wide: (*firestore.Vector64)(nil)},
+			"nil vector":   {Embed: firestore.Vector32(nil)},
+			"empty vector": {Embed: firestore.Vector32{}},
+			"in a tx":      nil,
 		} {
 			var err error
 			if param == nil {
@@ -306,6 +310,12 @@ func TestFindNearestByParam(t *testing.T) {
 		}
 		if got, err := repo.Get(ctx, b); err != nil || !reflect.DeepEqual(got.Embed, firestore.Vector32{0, 1}) || got.Wide == nil {
 			t.Errorf("Get() after the refused updates = %+v, %v, want b as it was", got, err)
+		}
+		// The string at detail and title is not the vector at detail.title.
+		title := &model.VectoredUpdateParam{}
+		title.Detail.Title = "updated"
+		if err := repo.StrictUpdate(ctx, b, title); err != nil {
+			t.Errorf("StrictUpdate() of Detail.Title = %v, want no error", err)
 		}
 		// A pointer to a vector and a defined pointer type are stored as vectors.
 		if err := repo.StrictUpdate(ctx, b, &model.VectoredUpdateParam{Wide: v64(1, 0), Ref: v32(1, 1)}); err != nil {

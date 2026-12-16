@@ -13,7 +13,7 @@ type VectorRef *firestore.Vector32
 
 // Vectored has vectors to search by: one of float32, a pointer to one of float64 and one through a defined
 // pointer type, besides one in a nested struct, which is not searched, an array and a vector type of its
-// own, which the SDK stores as arrays, one with a dot in its Firestore name, which is not searched but
+// own, which the SDK stores as arrays, two with a dot in their Firestore names, which are not searched but
 // checked in StrictUpdate, and Meta to delete softly.
 type Vectored struct {
 	ID     string              `firestore:"-"      firestore_key:"auto"`
@@ -27,6 +27,7 @@ type Vectored struct {
 	Own    Embedding           `firestore:"own"`
 	Dotted firestore.Vector32  `firestore:"embed.v2"`
 	Shared firestore.Vector32  `firestore:"shared"`
+	Titled firestore.Vector32  `firestore:"detail.title"`
 	VectoredLegacy
 	Meta
 }
@@ -40,4 +41,6 @@ type VectoredLegacy struct {
 // VectoredDetail is a nested struct with a vector.
 type VectoredDetail struct {
 	Embed firestore.Vector32 `firestore:"embed"`
+	// Title is at detail and title, another path than detail.title of Titled.
+	Title string `firestore:"title"`
 }
