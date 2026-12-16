@@ -285,6 +285,9 @@ func TestFindNearestByParam(t *testing.T) {
 			"own type":      {Ref: model.Embedding{9, 9}},
 			"nested":        {Detail: struct{ Embed interface{} }{Embed: []float32{9, 9}}},
 			"string":        {Embed: "9,9"},
+			"nil pointer":   {Wide: (*firestore.Vector64)(nil)},
+			"nil vector":    {Embed: firestore.Vector32(nil)},
+			"empty vector":  {Embed: firestore.Vector32{}},
 			"in a tx":       nil,
 		} {
 			var err error
@@ -299,7 +302,7 @@ func TestFindNearestByParam(t *testing.T) {
 				t.Errorf("%s: StrictUpdate() = %v, want an error", name, err)
 			}
 		}
-		if got, err := repo.Get(ctx, b); err != nil || !reflect.DeepEqual(got.Embed, firestore.Vector32{0, 1}) {
+		if got, err := repo.Get(ctx, b); err != nil || !reflect.DeepEqual(got.Embed, firestore.Vector32{0, 1}) || got.Wide == nil {
 			t.Errorf("Get() after the refused updates = %+v, %v, want b as it was", got, err)
 		}
 		// A pointer to a vector and a defined pointer type are stored as vectors.
