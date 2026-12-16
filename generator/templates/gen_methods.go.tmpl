@@ -14,7 +14,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "SearchByParamFunc" . }} {
 // Get - get `{{ .StructName }}` by `{{ .StructName }}.{{ .KeyFieldName }}`
 func (repo *{{ .RepositoryStructName }}) {{ template "GetFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 {{- end }}
@@ -25,7 +25,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "GetFunc" . }} {
 // GetWithDoc - get `{{ .StructName }}` by *firestore.DocumentRef
 func (repo *{{ .RepositoryStructName }}) {{ template "GetWithDocFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 {{- end }}
@@ -36,7 +36,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "GetWithDocFunc" . }} {
 // When an after middleware returns an error, the error is returned with the id, and the data stays inserted.
 func (repo *{{ .RepositoryStructName }}) {{ template "InsertFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return "", ErrNotAvailableCG
 	}
 {{- end }}
@@ -65,7 +65,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "InsertFunc" . }} {
 // When an after middleware returns an error, the error is returned, and the data stays updated.
 func (repo *{{ .RepositoryStructName }}) {{ template "UpdateFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 {{- end }}
@@ -112,7 +112,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateFunc" . }} {
 // StrictUpdate - strict update of `{{ .StructName }}`
 func (repo *{{ .RepositoryStructName }}) {{ template "StrictUpdateFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 {{- end }}
@@ -123,7 +123,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "StrictUpdateFunc" . }} {
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *{{ .RepositoryStructName }}) {{ template "DeleteFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 {{- end }}
@@ -203,7 +203,7 @@ func (repo *{{ .RepositoryStructName }}) deleteSubject(ctx context.Context, subj
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *{{ .RepositoryStructName }}) {{ template "DeleteByFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 {{- end }}
@@ -243,7 +243,7 @@ func (repo *{{ .RepositoryStructName }}) deleteWithAfters(ctx context.Context, a
 // GetMulti - get `{{ .StructName }}` in bulk by array of `{{ .StructName }}.{{ .KeyFieldName }}`
 func (repo *{{ .RepositoryStructName }}) {{ template "GetMultiFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 {{- end }}
@@ -255,7 +255,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "GetMultiFunc" . }} {
 // When one of them returns an error, the error is returned with the ids, and the data stays inserted.
 func (repo *{{ .RepositoryStructName }}) {{ template "InsertMultiFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 {{- end }}
@@ -350,7 +350,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "InsertMultiFunc" . }} {
 // When one of them returns an error, the error is returned, and the data stays updated.
 func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 {{- end }}
@@ -436,7 +436,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiFunc" . }} {
 // When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 {{- end }}
@@ -525,7 +525,7 @@ func (repo *{{ .RepositoryStructName }}) deleteMulti(ctx context.Context, afters
 // When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiByFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 {{- end }}

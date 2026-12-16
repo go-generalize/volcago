@@ -12,7 +12,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "SearchByParamWithTxFunc" .
 // GetWithTx - get `{{ .StructName }}` by `{{ .StructName }}.{{ .KeyFieldName }}` in transaction
 func (repo *{{ .RepositoryStructName }}) {{ template "GetWithTxFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 {{- end }}
@@ -23,7 +23,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "GetWithTxFunc" . }} {
 // GetWithDocWithTx - get `{{ .StructName }}` by *firestore.DocumentRef in transaction
 func (repo *{{ .RepositoryStructName }}) {{ template "GetWithDocWithTxFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 {{- end }}
@@ -33,7 +33,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "GetWithDocWithTxFunc" . }}
 // InsertWithTx - insert of `{{ .StructName }}` in transaction
 func (repo *{{ .RepositoryStructName }}) {{ template "InsertWithTxFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return "", ErrNotAvailableCG
 	}
 {{- end }}
@@ -51,7 +51,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "InsertWithTxFunc" . }} {
 // UpdateWithTx - update of `{{ .StructName }}` in transaction
 func (repo *{{ .RepositoryStructName }}) {{ template "UpdateWithTxFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 {{- end }}
@@ -69,7 +69,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateWithTxFunc" . }} {
 // StrictUpdateWithTx - strict update of `{{ .StructName }}` in transaction
 func (repo *{{ .RepositoryStructName }}) {{ template "StrictUpdateWithTxFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 {{- end }}
@@ -79,7 +79,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "StrictUpdateWithTxFunc" . 
 // DeleteWithTx - delete of `{{ .StructName }}` in transaction
 func (repo *{{ .RepositoryStructName }}) {{ template "DeleteWithTxFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 {{- end }}
@@ -104,7 +104,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteWithTxFunc" . }} {
 // DeleteBy{{ .KeyFieldName }}WithTx - delete `{{ .StructName }}` by `{{ .StructName }}.{{ .KeyFieldName }}` in transaction
 func (repo *{{ .RepositoryStructName }}) {{ template "DeleteByWithTxFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 {{- end }}
@@ -132,7 +132,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteByWithTxFunc" . }} {
 // GetMultiWithTx - get `{{ .StructName }}` in bulk by array of `{{ .StructName }}.{{ .KeyFieldName }}` in transaction
 func (repo *{{ .RepositoryStructName }}) {{ template "GetMultiWithTxFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 {{- end }}
@@ -148,7 +148,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "GetMultiWithTxFunc" . }} {
 // InsertWithTx, the unique records written in tx are not seen by the methods called after it in tx (DeleteWithTx).
 func (repo *{{ .RepositoryStructName }}) {{ template "InsertMultiWithTxFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 {{- end }}
@@ -189,7 +189,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "InsertMultiWithTxFunc" . }
 // UpdateMultiWithTx - bulk update of `{{ .StructName }}` in transaction
 func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiWithTxFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 {{- end }}
@@ -218,7 +218,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiWithTxFunc" . }
 // DeleteMultiWithTx - bulk delete of `{{ .StructName }}` in transaction
 func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiWithTxFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 {{- end }}
@@ -271,7 +271,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiWithTxFunc" . }
 // DeleteMultiBy{{ .KeyFieldName }}WithTx - delete `{{ .StructName }}` in bulk by array of `{{ .StructName }}.{{ .KeyFieldName }}` in transaction
 func (repo *{{ .RepositoryStructName }}) {{ template "DeleteMultiByWithTxFunc" . }} {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 {{- end }}
