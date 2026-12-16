@@ -55,6 +55,14 @@ const (
 	VectoredIndexLabelNoteLike           = "n7"  // like-match of Note
 	VectoredIndexLabelNotePrefix         = "n5"  // prefix-match of Note
 	VectoredIndexLabelNoteSuffix         = "n6"  // suffix-match of Note
+	VectoredIndexLabelNamedPrefix        = "n9"  // prefix-match of Named
+	VectoredIndexLabelNamedSuffix        = "na1" // suffix-match of Named
+	VectoredIndexLabelNamedLike          = "na2" // like-match of Named
+	VectoredIndexLabelNamedEqual         = "na3" // perfect-match of Named
+	VectoredIndexLabelPlainEqual         = "p4"  // perfect-match of Plain
+	VectoredIndexLabelPlainLike          = "p3"  // like-match of Plain
+	VectoredIndexLabelPlainPrefix        = "p1"  // prefix-match of Plain
+	VectoredIndexLabelPlainSuffix        = "p2"  // suffix-match of Plain
 	VectoredIndexLabelLegacySharedEqual  = "l4"  // perfect-match of LegacyShared
 	VectoredIndexLabelLegacySharedLike   = "l3"  // like-match of LegacyShared
 	VectoredIndexLabelLegacySharedPrefix = "l1"  // prefix-match of LegacyShared

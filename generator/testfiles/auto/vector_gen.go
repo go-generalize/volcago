@@ -353,6 +353,8 @@ type VectoredSearchParam struct {
 	Shared       *QueryChainer
 	Titled       *QueryChainer
 	Note         *QueryChainer
+	Named        *QueryChainer
+	Plain        *QueryChainer
 	LegacyShared *QueryChainer
 	LegacyNote   *QueryChainer
 	CreatedAt    *QueryChainer
@@ -395,6 +397,8 @@ type VectoredUpdateParam struct {
 	Shared       interface{}
 	Titled       interface{}
 	Note         interface{}
+	Named        interface{}
+	Plain        interface{}
 	LegacyShared interface{}
 	LegacyNote   interface{}
 	CreatedAt    interface{}
@@ -2065,6 +2069,104 @@ func (repo *vectoredRepository) buildSearchQuery(param *VectoredSearchParam, str
 			cursors = append(cursors, param.Note)
 		}
 	}
+	if param.Named != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Named.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Named: %w", err)
+		}
+		// An empty QueryChainer adds nothing to the query, as a nil one.
+		chainer := param.Named
+		if strict && (len(chainer.QueryGroup) != 0 || chainer.OrderByDirection != 0 || chainer.Filter.Value != nil ||
+			len(chainer.Filter.FilterTypes) != 0 || chainer.cursor.isStartAt || chainer.cursor.isStartAfter ||
+			chainer.cursor.isEndAt || chainer.cursor.isEndBefore || len(chainer.cursor.values) != 0) {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Named: the search would read another path than the one of the field")
+		}
+		if err := repo.cursorError(param.Named, true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Named: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Named.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Named: %d is not Asc or Desc", direction)
+		}
+		if strict {
+			for _, chain := range param.Named.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Named: a nil query")
+				}
+			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Named.Filter.Value != nil && len(param.Named.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Named: %#v has no filter type", param.Named.Filter.Value)
+		}
+		if strict && len(param.Named.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Named: the field has no index to filter by")
+		}
+		for _, chain := range param.Named.QueryGroup {
+			query = query.Where("Plain", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Named.OrderByDirection == 0 {
+					unordered = "Plain"
+				}
+			}
+		}
+		if direction := param.Named.OrderByDirection; direction > 0 {
+			query = query.OrderBy("Plain", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.Named.cursor.values) != 0
+			cursors = append(cursors, param.Named)
+		}
+	}
+	if param.Plain != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Plain.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Plain: %w", err)
+		}
+		// An empty QueryChainer adds nothing to the query, as a nil one.
+		chainer := param.Plain
+		if strict && (len(chainer.QueryGroup) != 0 || chainer.OrderByDirection != 0 || chainer.Filter.Value != nil ||
+			len(chainer.Filter.FilterTypes) != 0 || chainer.cursor.isStartAt || chainer.cursor.isStartAfter ||
+			chainer.cursor.isEndAt || chainer.cursor.isEndBefore || len(chainer.cursor.values) != 0) {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Plain: the search would read another path than the one of the field")
+		}
+		if err := repo.cursorError(param.Plain, true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Plain: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Plain.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Plain: %d is not Asc or Desc", direction)
+		}
+		if strict {
+			for _, chain := range param.Plain.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Plain: a nil query")
+				}
+			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Plain.Filter.Value != nil && len(param.Plain.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Plain: %#v has no filter type", param.Plain.Filter.Value)
+		}
+		if strict && len(param.Plain.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Plain: the field has no index to filter by")
+		}
+		for _, chain := range param.Plain.QueryGroup {
+			query = query.Where("Plain", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Plain.OrderByDirection == 0 {
+					unordered = "Plain"
+				}
+			}
+		}
+		if direction := param.Plain.OrderByDirection; direction > 0 {
+			query = query.OrderBy("Plain", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.Plain.cursor.values) != 0
+			cursors = append(cursors, param.Plain)
+		}
+	}
 	if param.LegacyShared != nil {
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.LegacyShared.Error(); strict && err != nil {
@@ -2872,6 +2974,12 @@ func (repo *vectoredRepository) checkVectorUpdates(param *VectoredUpdateParam) e
 	}
 	if !repo.storedAsVector(param.Titled) {
 		return xerrors.Errorf("invalid update of Titled: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.Titled)
+	}
+	if !repo.storedAsVector(param.Named) {
+		return xerrors.Errorf("invalid update of Named: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.Named)
+	}
+	if !repo.storedAsVector(param.Plain) {
+		return xerrors.Errorf("invalid update of Plain: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.Plain)
 	}
 	if !repo.storedAsVector(param.LegacyShared) {
 		return xerrors.Errorf("invalid update of LegacyShared: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.LegacyShared)
