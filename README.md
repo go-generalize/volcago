@@ -237,6 +237,8 @@ composite index; a search without an index filter filters by one fixed token. Ru
 relying on it.
 In a transaction, call it before its writes. A repository of a collection group keeps no client, so take the
 transaction from the `RunTransaction` of the client.
+In a collection group, as with `SearchByParam`, a document is returned with its ID only, which documents under different
+parents can share: keep what tells the parent in a field of the model, or search under the parent.
 The generated code needs `cloud.google.com/go/firestore` v1.23.0 or later, which runs a vector search in a transaction.
 The methods are added to the interface of the repository, so mocks and other implementations need them too.
 
