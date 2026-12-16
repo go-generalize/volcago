@@ -71,6 +71,10 @@ const (
 	VectoredIndexLabelLegacyNoteSuffix   = "l6"  // suffix-match of LegacyNote
 	VectoredIndexLabelLegacyNoteLike     = "l7"  // like-match of LegacyNote
 	VectoredIndexLabelLegacyNoteEqual    = "l8"  // perfect-match of LegacyNote
+	VectoredIndexLabelLegacyWidePrefix   = "l9"  // prefix-match of LegacyWide
+	VectoredIndexLabelLegacyWideSuffix   = "le1" // suffix-match of LegacyWide
+	VectoredIndexLabelLegacyWideLike     = "le2" // like-match of LegacyWide
+	VectoredIndexLabelLegacyWideEqual    = "le3" // perfect-match of LegacyWide
 	VectoredIndexLabelCreatedAtPrefix    = "c1"  // prefix-match of CreatedAt
 	VectoredIndexLabelCreatedAtSuffix    = "c2"  // suffix-match of CreatedAt
 	VectoredIndexLabelCreatedAtLike      = "c3"  // like-match of CreatedAt
