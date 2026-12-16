@@ -83,6 +83,9 @@ type templateParameter struct {
 	// selectedSegments gives the segments of the Firestore path that the field of a name, such as A.B, is
 	// written to. It is set with vectorField.
 	selectedSegments func(field string) ([]string, bool)
+	// selectedDepth gives the depth of the field of a name, such as A.B, in the model. It is set with
+	// vectorField.
+	selectedDepth func(field string) (int, bool)
 	// storedPath gives whether the Firestore SDK stores a field at a path, and whether it stores the
 	// value of the Go type there and not one of its own, such as BSONInt32, which it stores as a map. It
 	// is nil when they are not known.
@@ -287,9 +290,11 @@ func newAggregationPath(fi *FieldInfo) aggregationPath {
 	return aggregationPath{Name: fi.FsTag, Segments: strings.Split(fi.FsTag, "."), Field: fi.Field}
 }
 
-// VectorUpdates are the fields of the update param that StrictUpdate checks: those that are vectors in Go,
-// whatever their Firestore names, also those that FindNearestByParam does not take, and those that write
-// to the Firestore name of one, such as a field of an embedded struct with the same name.
+// VectorUpdates are the fields of the update param that StrictUpdate checks: those that write to a path at
+// which the SDK stores a vector, whatever its Firestore name, also one that FindNearestByParam does not
+// take. That is the path of a vector unless a shallower field shares it, which the SDK stores instead, as
+// it drops fields of the same depth; another field that writes there, such as one of an embedded struct,
+// is checked too.
 func (p templateParameter) VectorUpdates() []*FieldInfo {
 	if p.vectorField == nil {
 		return nil
@@ -305,16 +310,35 @@ func (p templateParameter) VectorUpdates() []*FieldInfo {
 
 		return fi.FsTag
 	}
-	paths := map[string]bool{}
+	depth := func(fi *FieldInfo) int {
+		if p.selectedDepth != nil {
+			if d, ok := p.selectedDepth(fi.Field); ok {
+				return d
+			}
+		}
+
+		return 0
+	}
+	// stored is the field that the SDK stores at each path, nil when two of the shallowest share it.
+	stored := map[string]*FieldInfo{}
+	shallowest := map[string]int{}
 	for _, fi := range p.FieldInfos {
-		if p.vectorField(fi.Field) {
-			paths[path(fi)] = true
+		key, d := path(fi), depth(fi)
+		min, seen := shallowest[key]
+		switch {
+		case !seen || d < min:
+			shallowest[key], stored[key] = d, fi
+		case d == min:
+			stored[key] = nil
 		}
 	}
 	var res []*FieldInfo
 	for _, fi := range p.FieldInfos {
 		// The update param has no unique field and no key, as GenerateUpdateParam leaves them out.
-		if !fi.IsUnique && !fi.IsDocumentID && (p.vectorField(fi.Field) || paths[path(fi)]) {
+		if fi.IsUnique || fi.IsDocumentID {
+			continue
+		}
+		if s := stored[path(fi)]; s != nil && p.vectorField(s.Field) {
 			res = append(res, fi)
 		}
 	}

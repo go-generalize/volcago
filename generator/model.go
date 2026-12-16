@@ -98,6 +98,7 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 			if g.opt.VectorSearch {
 				g.param.vectorField = g.selectedVector
 				g.param.selectedSegments = g.selectedSegments
+				g.param.selectedDepth = g.selectedDepth
 			}
 		}
 		g.param.deletedAtWithoutNull = g.selectedWithoutNull(metaDeletedAt)
@@ -731,6 +732,25 @@ func (g *modelBuilder) selectedSegments(name string) ([]string, bool) {
 	}
 
 	return segments, true
+}
+
+// selectedDepth is the depth of the field that name, such as A or A.B, selects on a pointer to the model:
+// the number of the fields on its way, the embedded structs included, by which the SDK, as encoding/json,
+// stores the shallower of two fields with the same name.
+func (g *modelBuilder) selectedDepth(name string) (int, bool) {
+	depth := 0
+	var t gotypes.Type = gotypes.NewPointer(g.parsed.goNamed)
+	for _, part := range strings.Split(name, ".") {
+		obj, index, _ := gotypes.LookupFieldOrMethod(t, true, g.parsed.goPkg, part)
+		v, ok := obj.(*gotypes.Var)
+		if !ok {
+			return 0, false
+		}
+		depth += len(index)
+		t = v.Type()
+	}
+
+	return depth, true
 }
 
 // selectedVector is whether the field that name, such as A or A.B, selects on a pointer to the model is a

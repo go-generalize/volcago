@@ -146,18 +146,34 @@ func TestVectorSearchWithoutVector(t *testing.T) {
 // also those with a dot in their Firestore name, which the search does not take, but not a unique field,
 // which the update param does not have.
 func TestVectorUpdates(t *testing.T) {
-	const emb = "emb"
+	const (
+		emb   = "emb"
+		title = "title"
+		pair  = "pair"
+	)
 	// The fields of vectors in Go end with Vec.
 	p := templateParameter{
 		FieldInfos: []*FieldInfo{
 			{Field: "EmbVec", FsTag: emb},
 			{Field: "DotVec", FsTag: "emb.v2"},
 			{Field: "UniqueVec", FsTag: "uniqueVec", IsUnique: true},
-			{Field: "Title", FsTag: "title"},
-			// A field of another type that writes to the name of a vector is checked too.
-			{Field: "Legacy", FsTag: emb},
+			{Field: "Title", FsTag: title},
+			// A deeper field of another type that writes to the path of a vector is checked too.
+			{Field: "DeepLegacy", FsTag: emb},
+			// A deeper vector at the path of a field of another type is not stored there by the SDK.
+			{Field: "DeepShadowVec", FsTag: title},
+			// Two vectors of the same depth at one path are dropped by the SDK.
+			{Field: "PairVec", FsTag: pair},
+			{Field: "Pair2Vec", FsTag: pair},
 		},
 		vectorField: func(field string) bool { return strings.HasSuffix(field, "Vec") },
+		// The fields from embedded structs, which start with Deep, are deeper.
+		selectedDepth: func(field string) (int, bool) {
+			if strings.HasPrefix(field, "Deep") {
+				return 2, true
+			}
+			return 1, true
+		},
 	}
 	if got, want := p.VectorUpdates(), append(p.FieldInfos[:2:2], p.FieldInfos[4]); !reflect.DeepEqual(got, want) {
 		t.Errorf("VectorUpdates() = %v, want %v", got, want)
