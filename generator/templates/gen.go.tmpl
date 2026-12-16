@@ -199,11 +199,20 @@ func New{{ .RepositoryInterfaceName }}(firestoreClient *firestore.Client{{ if eq
 }{{ if eq .IsSubCollection true }}
 
 // New{{ .StructName }}CollectionGroupRepository - constructor
+//
+// The repository searches the documents of every parent. Once a parent document is set with SetParentDoc or
+// NewRepositoryByParent, it works on the collection of that parent only, as the repository of New{{ .RepositoryInterfaceName }} does,
+// and Free makes it search every parent again.
 func New{{ .StructName }}CollectionGroupRepository(firestoreClient *firestore.Client) {{ .RepositoryInterfaceName }} {
-	return &{{ .RepositoryStructName }}{
-		collectionName:  "{{ .CollectionName }}",
-		collectionGroup: firestoreClient.CollectionGroup("{{ .CollectionName }}"),
-	}
+	repo := New{{ .RepositoryInterfaceName }}(firestoreClient, nil).(*{{ .RepositoryStructName }})
+	repo.collectionGroup = firestoreClient.CollectionGroup("{{ .CollectionName }}")
+
+	return repo
+}
+
+// isCollectionGroup is whether the repository works on the collection group, which it does until a parent document is set.
+func (repo *{{ .RepositoryStructName }}) isCollectionGroup() bool {
+	return repo.collectionGroup != nil && repo.parentDocument == nil
 }{{ end }}
 {{ if .MetaFieldsEnabled }}
 func (repo *{{ .RepositoryStructName }}) setMeta(subject *{{ .StructNameRef }}, isInsert bool) {
@@ -391,7 +400,7 @@ func (repo *{{ .RepositoryStructName }}) afterDeleteBy{{ .KeyFieldName }}(ctx co
 // GetCollection - *firestore.CollectionRef getter
 func (repo *{{ .RepositoryStructName }}) GetCollection() *firestore.CollectionRef {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil
 	}
 {{- end }}
@@ -406,7 +415,7 @@ func (repo *{{ .RepositoryStructName }}) GetCollectionName() string {
 // GetDocRef - *firestore.DocumentRef getter
 func (repo *{{ .RepositoryStructName }}) GetDocRef({{ .KeyValueName }} string) *firestore.DocumentRef {
 {{- if eq .IsSubCollection true }}
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil
 	}
 {{- end }}
@@ -419,7 +428,7 @@ func (repo *{{ .RepositoryStructName }}) RunInTransaction() func(ctx context.Con
 }
 {{- if eq .IsSubCollection true }}
 
-// SetParentDoc - parent document setter
+// SetParentDoc - parent document setter. A repository of the collection group works on the collection of the parent only afterwards.
 func (repo *{{ .RepositoryStructName }}) SetParentDoc(doc *firestore.DocumentRef) {
 	if doc == nil {
 		return
@@ -427,7 +436,8 @@ func (repo *{{ .RepositoryStructName }}) SetParentDoc(doc *firestore.DocumentRef
 	repo.parentDocument = doc
 }
 
-// NewRepositoryByParent - Returns new instance with setting parent document
+// NewRepositoryByParent - Returns new instance with setting parent document. It leaves repo as it is: one of the collection group
+// still searches every parent, and the new one works on the collection of the parent only.
 func (repo {{ .RepositoryStructName }}) NewRepositoryByParent(doc *firestore.DocumentRef) {{ .RepositoryInterfaceName }} {
 	if doc == nil {
 		return &repo
@@ -436,7 +446,7 @@ func (repo {{ .RepositoryStructName }}) NewRepositoryByParent(doc *firestore.Doc
 	return &repo
 }
 
-// Free - parent document releaser
+// Free - parent document releaser. A repository of the collection group searches every parent again.
 func (repo *{{ .RepositoryStructName }}) Free() {
 	repo.parentDocument = nil
 }

@@ -137,11 +137,20 @@ func NewSubCollectionRepository(firestoreClient *firestore.Client, parentDocumen
 }
 
 // NewSubCollectionCollectionGroupRepository - constructor
+//
+// The repository searches the documents of every parent. Once a parent document is set with SetParentDoc or
+// NewRepositoryByParent, it works on the collection of that parent only, as the repository of NewSubCollectionRepository does,
+// and Free makes it search every parent again.
 func NewSubCollectionCollectionGroupRepository(firestoreClient *firestore.Client) SubCollectionRepository {
-	return &subCollectionRepository{
-		collectionName:  "SubCollection",
-		collectionGroup: firestoreClient.CollectionGroup("SubCollection"),
-	}
+	repo := NewSubCollectionRepository(firestoreClient, nil).(*subCollectionRepository)
+	repo.collectionGroup = firestoreClient.CollectionGroup("SubCollection")
+
+	return repo
+}
+
+// isCollectionGroup is whether the repository works on the collection group, which it does until a parent document is set.
+func (repo *subCollectionRepository) isCollectionGroup() bool {
+	return repo.collectionGroup != nil && repo.parentDocument == nil
 }
 
 func (repo *subCollectionRepository) beforeInsert(ctx context.Context, subject *SubCollection) error {
@@ -289,7 +298,7 @@ func (repo *subCollectionRepository) afterDeleteByID(ctx context.Context, afters
 
 // GetCollection - *firestore.CollectionRef getter
 func (repo *subCollectionRepository) GetCollection() *firestore.CollectionRef {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil
 	}
 	return repo.parentDocument.Collection(repo.collectionName)
@@ -302,7 +311,7 @@ func (repo *subCollectionRepository) GetCollectionName() string {
 
 // GetDocRef - *firestore.DocumentRef getter
 func (repo *subCollectionRepository) GetDocRef(id string) *firestore.DocumentRef {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil
 	}
 	return repo.GetCollection().Doc(id)
@@ -313,7 +322,7 @@ func (repo *subCollectionRepository) RunInTransaction() func(ctx context.Context
 	return repo.firestoreClient.RunTransaction
 }
 
-// SetParentDoc - parent document setter
+// SetParentDoc - parent document setter. A repository of the collection group works on the collection of the parent only afterwards.
 func (repo *subCollectionRepository) SetParentDoc(doc *firestore.DocumentRef) {
 	if doc == nil {
 		return
@@ -321,7 +330,8 @@ func (repo *subCollectionRepository) SetParentDoc(doc *firestore.DocumentRef) {
 	repo.parentDocument = doc
 }
 
-// NewRepositoryByParent - Returns new instance with setting parent document
+// NewRepositoryByParent - Returns new instance with setting parent document. It leaves repo as it is: one of the collection group
+// still searches every parent, and the new one works on the collection of the parent only.
 func (repo subCollectionRepository) NewRepositoryByParent(doc *firestore.DocumentRef) SubCollectionRepository {
 	if doc == nil {
 		return &repo
@@ -330,7 +340,7 @@ func (repo subCollectionRepository) NewRepositoryByParent(doc *firestore.Documen
 	return &repo
 }
 
-// Free - parent document releaser
+// Free - parent document releaser. A repository of the collection group searches every parent again.
 func (repo *subCollectionRepository) Free() {
 	repo.parentDocument = nil
 }
@@ -373,7 +383,7 @@ func (repo *subCollectionRepository) SearchByParam(ctx context.Context, param *S
 
 // Get - get `SubCollection` by `SubCollection.ID`
 func (repo *subCollectionRepository) Get(ctx context.Context, id string, opts ...GetOption) (*SubCollection, error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 	doc := repo.GetDocRef(id)
@@ -382,7 +392,7 @@ func (repo *subCollectionRepository) Get(ctx context.Context, id string, opts ..
 
 // GetWithDoc - get `SubCollection` by *firestore.DocumentRef
 func (repo *subCollectionRepository) GetWithDoc(ctx context.Context, doc *firestore.DocumentRef, opts ...GetOption) (*SubCollection, error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 	return repo.get(ctx, doc, opts...)
@@ -391,7 +401,7 @@ func (repo *subCollectionRepository) GetWithDoc(ctx context.Context, doc *firest
 // Insert - insert of `SubCollection`
 // When an after middleware returns an error, the error is returned with the id, and the data stays inserted.
 func (repo *subCollectionRepository) Insert(ctx context.Context, subject *SubCollection) (_ string, err error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return "", ErrNotAvailableCG
 	}
 	afters := repo.afterMiddlewares()
@@ -414,7 +424,7 @@ func (repo *subCollectionRepository) Insert(ctx context.Context, subject *SubCol
 // Update - update of `SubCollection`
 // When an after middleware returns an error, the error is returned, and the data stays updated.
 func (repo *subCollectionRepository) Update(ctx context.Context, subject *SubCollection) (err error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 	afters := repo.afterMiddlewares()
@@ -455,7 +465,7 @@ func (repo *subCollectionRepository) Update(ctx context.Context, subject *SubCol
 
 // StrictUpdate - strict update of `SubCollection`
 func (repo *subCollectionRepository) StrictUpdate(ctx context.Context, id string, param *SubCollectionUpdateParam, opts ...firestore.Precondition) error {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 	return repo.strictUpdate(ctx, id, param, opts...)
@@ -464,7 +474,7 @@ func (repo *subCollectionRepository) StrictUpdate(ctx context.Context, id string
 // Delete - delete of `SubCollection`
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *subCollectionRepository) Delete(ctx context.Context, subject *SubCollection, opts ...DeleteOption) (err error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 	afters := repo.afterMiddlewares()
@@ -524,7 +534,7 @@ func (repo *subCollectionRepository) deleteSubject(ctx context.Context, subject 
 // DeleteByID - delete `SubCollection` by `SubCollection.ID`
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *subCollectionRepository) DeleteByID(ctx context.Context, id string, opts ...DeleteOption) (err error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 	// The after middleware are taken before anything is read.
@@ -551,7 +561,7 @@ func (repo *subCollectionRepository) deleteWithAfters(ctx context.Context, after
 
 // GetMulti - get `SubCollection` in bulk by array of `SubCollection.ID`
 func (repo *subCollectionRepository) GetMulti(ctx context.Context, ids []string, opts ...GetOption) ([]*SubCollection, error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 	return repo.getMulti(ctx, ids, opts...)
@@ -561,7 +571,7 @@ func (repo *subCollectionRepository) GetMulti(ctx context.Context, ids []string,
 // The after middleware are called for each subject once all the batches are committed.
 // When one of them returns an error, the error is returned with the ids, and the data stays inserted.
 func (repo *subCollectionRepository) InsertMulti(ctx context.Context, subjects []*SubCollection) (_ []string, er error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 
@@ -650,7 +660,7 @@ func (repo *subCollectionRepository) InsertMulti(ctx context.Context, subjects [
 // The after middleware are called for each subject once all the batches are committed.
 // When one of them returns an error, the error is returned, and the data stays updated.
 func (repo *subCollectionRepository) UpdateMulti(ctx context.Context, subjects []*SubCollection) (er error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 
@@ -730,7 +740,7 @@ func (repo *subCollectionRepository) UpdateMulti(ctx context.Context, subjects [
 // The after middleware are called for each subject once all the batches are committed.
 // When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *subCollectionRepository) DeleteMulti(ctx context.Context, subjects []*SubCollection, opts ...DeleteOption) (er error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 	return repo.deleteMulti(ctx, repo.afterMiddlewares(), subjects, opts...)
@@ -802,7 +812,7 @@ func (repo *subCollectionRepository) deleteMulti(ctx context.Context, afters []S
 // The after middleware are called once all the batches are committed.
 // When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *subCollectionRepository) DeleteMultiByIDs(ctx context.Context, ids []string, opts ...DeleteOption) (er error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 	// The after middleware are taken before anything is read.
@@ -858,7 +868,7 @@ func (repo *subCollectionRepository) SearchByParamWithTx(tx *firestore.Transacti
 
 // GetWithTx - get `SubCollection` by `SubCollection.ID` in transaction
 func (repo *subCollectionRepository) GetWithTx(tx *firestore.Transaction, id string, opts ...GetOption) (*SubCollection, error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 	doc := repo.GetDocRef(id)
@@ -867,7 +877,7 @@ func (repo *subCollectionRepository) GetWithTx(tx *firestore.Transaction, id str
 
 // GetWithDocWithTx - get `SubCollection` by *firestore.DocumentRef in transaction
 func (repo *subCollectionRepository) GetWithDocWithTx(tx *firestore.Transaction, doc *firestore.DocumentRef, opts ...GetOption) (*SubCollection, error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 	return repo.get(tx, doc, opts...)
@@ -875,7 +885,7 @@ func (repo *subCollectionRepository) GetWithDocWithTx(tx *firestore.Transaction,
 
 // InsertWithTx - insert of `SubCollection` in transaction
 func (repo *subCollectionRepository) InsertWithTx(ctx context.Context, tx *firestore.Transaction, subject *SubCollection) (_ string, err error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return "", ErrNotAvailableCG
 	}
 	if err := repo.beforeInsert(context.WithValue(ctx, transactionInProgressKey{}, tx), subject); err != nil {
@@ -887,7 +897,7 @@ func (repo *subCollectionRepository) InsertWithTx(ctx context.Context, tx *fires
 
 // UpdateWithTx - update of `SubCollection` in transaction
 func (repo *subCollectionRepository) UpdateWithTx(ctx context.Context, tx *firestore.Transaction, subject *SubCollection) (err error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 	if err := repo.beforeUpdate(context.WithValue(ctx, transactionInProgressKey{}, tx), nil, subject); err != nil {
@@ -899,7 +909,7 @@ func (repo *subCollectionRepository) UpdateWithTx(ctx context.Context, tx *fires
 
 // StrictUpdateWithTx - strict update of `SubCollection` in transaction
 func (repo *subCollectionRepository) StrictUpdateWithTx(tx *firestore.Transaction, id string, param *SubCollectionUpdateParam, opts ...firestore.Precondition) error {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 	return repo.strictUpdate(tx, id, param, opts...)
@@ -907,7 +917,7 @@ func (repo *subCollectionRepository) StrictUpdateWithTx(tx *firestore.Transactio
 
 // DeleteWithTx - delete of `SubCollection` in transaction
 func (repo *subCollectionRepository) DeleteWithTx(ctx context.Context, tx *firestore.Transaction, subject *SubCollection, opts ...DeleteOption) (err error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 	if err := repo.beforeDelete(context.WithValue(ctx, transactionInProgressKey{}, tx), subject, opts...); err != nil {
@@ -919,7 +929,7 @@ func (repo *subCollectionRepository) DeleteWithTx(ctx context.Context, tx *fires
 
 // DeleteByIDWithTx - delete `SubCollection` by `SubCollection.ID` in transaction
 func (repo *subCollectionRepository) DeleteByIDWithTx(ctx context.Context, tx *firestore.Transaction, id string, opts ...DeleteOption) (err error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 	subject, err := repo.Get(context.Background(), id)
@@ -936,7 +946,7 @@ func (repo *subCollectionRepository) DeleteByIDWithTx(ctx context.Context, tx *f
 
 // GetMultiWithTx - get `SubCollection` in bulk by array of `SubCollection.ID` in transaction
 func (repo *subCollectionRepository) GetMultiWithTx(tx *firestore.Transaction, ids []string, opts ...GetOption) ([]*SubCollection, error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 	return repo.getMulti(tx, ids, opts...)
@@ -950,7 +960,7 @@ func (repo *subCollectionRepository) GetMultiWithTx(tx *firestore.Transaction, i
 // written in tx before the call or taken by another writer meanwhile, make the commit of tx fail. As with
 // InsertWithTx, the unique records written in tx are not seen by the methods called after it in tx (DeleteWithTx).
 func (repo *subCollectionRepository) InsertMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*SubCollection) (_ []string, er error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 	ctx = context.WithValue(ctx, transactionInProgressKey{}, tx)
@@ -985,7 +995,7 @@ func (repo *subCollectionRepository) InsertMultiWithTx(ctx context.Context, tx *
 
 // UpdateMultiWithTx - bulk update of `SubCollection` in transaction
 func (repo *subCollectionRepository) UpdateMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*SubCollection) (er error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 	ctx = context.WithValue(ctx, transactionInProgressKey{}, tx)
@@ -1007,7 +1017,7 @@ func (repo *subCollectionRepository) UpdateMultiWithTx(ctx context.Context, tx *
 
 // DeleteMultiWithTx - bulk delete of `SubCollection` in transaction
 func (repo *subCollectionRepository) DeleteMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*SubCollection, opts ...DeleteOption) (er error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 
@@ -1043,7 +1053,7 @@ func (repo *subCollectionRepository) DeleteMultiWithTx(ctx context.Context, tx *
 
 // DeleteMultiByIDWithTx - delete `SubCollection` in bulk by array of `SubCollection.ID` in transaction
 func (repo *subCollectionRepository) DeleteMultiByIDsWithTx(ctx context.Context, tx *firestore.Transaction, ids []string, opts ...DeleteOption) (er error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 
@@ -1366,7 +1376,7 @@ func (repo *subCollectionRepository) cursorError(qc *QueryChainer, ordered bool)
 // CursorKey replaces the cursors of the QueryChainers.
 func (repo *subCollectionRepository) buildSearchQuery(param *SubCollectionSearchParam, strict bool) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
 	query = func() firestore.Query {
-		if repo.collectionGroup != nil {
+		if repo.isCollectionGroup() {
 			return repo.collectionGroup.Query
 		}
 		return repo.GetCollection().Query
@@ -1400,7 +1410,7 @@ func (repo *subCollectionRepository) buildSearchQuery(param *SubCollectionSearch
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
 		// A repository of a collection group has no references to filter its documents by.
-		if strict && repo.collectionGroup != nil && len(param.ID.QueryGroup) != 0 {
+		if strict && repo.isCollectionGroup() && len(param.ID.QueryGroup) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: a collection group has no document references to filter by")
 		}
 		for _, chain := range param.ID.QueryGroup {
@@ -1635,7 +1645,7 @@ func (repo *subCollectionRepository) search(v interface{}, param *SubCollectionS
 		if q != nil {
 			return *q
 		}
-		if repo.collectionGroup != nil {
+		if repo.isCollectionGroup() {
 			return repo.collectionGroup.Query
 		}
 		return repo.GetCollection().Query
