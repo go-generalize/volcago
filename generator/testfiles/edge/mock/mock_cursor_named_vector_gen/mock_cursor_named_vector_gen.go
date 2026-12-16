@@ -210,18 +210,18 @@ func (mr *MockCursorNamedVectorRepositoryMockRecorder) FindNearestByParam(ctx, p
 }
 
 // FindNearestByParamWithTx mocks base method.
-func (m *MockCursorNamedVectorRepository) FindNearestByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *edge.CursorNamedVectorSearchParam, nearest *edge.CursorNamedVectorNearestParam) ([]*edge.CursorNamedVector, error) {
+func (m *MockCursorNamedVectorRepository) FindNearestByParamWithTx(tx *firestore.Transaction, param *edge.CursorNamedVectorSearchParam, nearest *edge.CursorNamedVectorNearestParam) ([]*edge.CursorNamedVector, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "FindNearestByParamWithTx", ctx, tx, param, nearest)
+	ret := m.ctrl.Call(m, "FindNearestByParamWithTx", tx, param, nearest)
 	ret0, _ := ret[0].([]*edge.CursorNamedVector)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // FindNearestByParamWithTx indicates an expected call of FindNearestByParamWithTx.
-func (mr *MockCursorNamedVectorRepositoryMockRecorder) FindNearestByParamWithTx(ctx, tx, param, nearest any) *gomock.Call {
+func (mr *MockCursorNamedVectorRepositoryMockRecorder) FindNearestByParamWithTx(tx, param, nearest any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindNearestByParamWithTx", reflect.TypeOf((*MockCursorNamedVectorRepository)(nil).FindNearestByParamWithTx), ctx, tx, param, nearest)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindNearestByParamWithTx", reflect.TypeOf((*MockCursorNamedVectorRepository)(nil).FindNearestByParamWithTx), tx, param, nearest)
 }
 
 // Get mocks base method.

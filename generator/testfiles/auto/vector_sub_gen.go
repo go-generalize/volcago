@@ -52,7 +52,7 @@ type VectoredSubRepository interface {
 	SearchByParamWithTx(tx *firestore.Transaction, param *VectoredSubSearchParam) ([]*VectoredSub, *PagingResult, error)
 	// VectorSearch
 	FindNearestByParam(ctx context.Context, param *VectoredSubSearchParam, nearest *VectoredSubNearestParam) ([]*VectoredSub, error)
-	FindNearestByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *VectoredSubSearchParam, nearest *VectoredSubNearestParam) ([]*VectoredSub, error)
+	FindNearestByParamWithTx(tx *firestore.Transaction, param *VectoredSubSearchParam, nearest *VectoredSubNearestParam) ([]*VectoredSub, error)
 	// misc
 	GetCollection() *firestore.CollectionRef
 	GetCollectionName() string
@@ -1734,30 +1734,43 @@ type VectoredSubNearestParam struct {
 // document does not tell its parent, and documents under different parents can share it: keep what tells
 // the parent in a field of the model, or search under the parent.
 func (repo *vectoredSubRepository) FindNearestByParam(ctx context.Context, param *VectoredSubSearchParam, nearest *VectoredSubNearestParam) ([]*VectoredSub, error) {
-	return repo.findNearestByParam(ctx, nil, param, nearest)
+	vq, err := repo.nearestQuery(param, nearest)
+	if err != nil {
+		return nil, err
+	}
+
+	return repo.readNearest(vq.Documents(ctx))
 }
 
-// FindNearestByParamWithTx - FindNearestByParam in a transaction, before its writes. A repository of a
-// collection group keeps no client, so that its RunInTransaction cannot run: take the transaction from
-// the RunTransaction of the client.
-func (repo *vectoredSubRepository) FindNearestByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *VectoredSubSearchParam, nearest *VectoredSubNearestParam) ([]*VectoredSub, error) {
+// FindNearestByParamWithTx - FindNearestByParam in a transaction, before its writes, which runs with the
+// context of the transaction, as SearchByParamWithTx does. A repository of a collection group keeps no
+// client, so that its RunInTransaction cannot run: take the transaction from the RunTransaction of the
+// client.
+func (repo *vectoredSubRepository) FindNearestByParamWithTx(tx *firestore.Transaction, param *VectoredSubSearchParam, nearest *VectoredSubNearestParam) ([]*VectoredSub, error) {
 	if tx == nil {
 		return nil, xerrors.New("FindNearestByParamWithTx needs a transaction")
 	}
 
-	return repo.findNearestByParam(ctx, tx, param, nearest)
+	vq, err := repo.nearestQuery(param, nearest)
+	if err != nil {
+		return nil, err
+	}
+
+	return repo.readNearest(tx.Documents(vq))
 }
 
-func (repo *vectoredSubRepository) findNearestByParam(ctx context.Context, tx *firestore.Transaction, param *VectoredSubSearchParam, nearest *VectoredSubNearestParam) ([]*VectoredSub, error) {
+// nearestQuery checks the params of a vector search and builds its query.
+func (repo *vectoredSubRepository) nearestQuery(param *VectoredSubSearchParam, nearest *VectoredSubNearestParam) (firestore.VectorQuery, error) {
+	var vq firestore.VectorQuery
 	if param == nil {
-		return nil, xerrors.New("the vector search needs a search parameter")
+		return vq, xerrors.New("the vector search needs a search parameter")
 	}
 	if nearest == nil {
-		return nil, xerrors.New("the vector search needs a nearest parameter")
+		return vq, xerrors.New("the vector search needs a nearest parameter")
 	}
 	// GetCollection needs the parent document, which a repository made without one or freed has not.
 	if repo.parentDocument == nil && repo.collectionGroup == nil {
-		return nil, xerrors.New("the vector search needs a parent document or a collection group")
+		return vq, xerrors.New("the vector search needs a parent document or a collection group")
 	}
 
 	var path firestore.FieldPath
@@ -1765,60 +1778,58 @@ func (repo *vectoredSubRepository) findNearestByParam(ctx context.Context, tx *f
 	case "embed":
 		path = firestore.FieldPath{"embed"}
 	default:
-		return nil, xerrors.Errorf("%q is not a vector field of VectoredSub", nearest.Field)
+		return vq, xerrors.Errorf("%q is not a vector field of VectoredSub", nearest.Field)
 	}
 	if nearest.Limit < 1 || nearest.Limit > 1000 {
-		return nil, xerrors.Errorf("invalid limit %d of the vector search: it is 1 to 1000", nearest.Limit)
+		return vq, xerrors.Errorf("invalid limit %d of the vector search: it is 1 to 1000", nearest.Limit)
 	}
 	switch nearest.Measure {
 	case firestore.DistanceMeasureEuclidean, firestore.DistanceMeasureCosine, firestore.DistanceMeasureDotProduct:
 	default:
-		return nil, xerrors.Errorf("invalid distance measure %d of the vector search", nearest.Measure)
+		return vq, xerrors.Errorf("invalid distance measure %d of the vector search", nearest.Measure)
 	}
 	if t := nearest.DistanceThreshold; t != nil && (math.IsNaN(*t) || math.IsInf(*t, 0)) {
-		return nil, xerrors.Errorf("invalid distance threshold %v of the vector search", *t)
+		return vq, xerrors.Errorf("invalid distance threshold %v of the vector search", *t)
 	}
 	if err := repo.checkNearestVector(nearest.Vector, nearest.Measure == firestore.DistanceMeasureCosine); err != nil {
-		return nil, err
+		return vq, err
 	}
 
 	// Firestore refuses a limit and a cursor with FindNearest.
 	if param.CursorKey != "" {
-		return nil, xerrors.New("the vector search takes no CursorKey")
+		return vq, xerrors.New("the vector search takes no CursorKey")
 	}
 	if param.CursorLimit != 0 {
-		return nil, xerrors.New("the vector search takes no CursorLimit: nearest.Limit limits it")
+		return vq, xerrors.New("the vector search takes no CursorLimit: nearest.Limit limits it")
 	}
 	if param.CursorBefore {
-		return nil, xerrors.New("the vector search takes no CursorBefore")
+		return vq, xerrors.New("the vector search takes no CursorBefore")
 	}
 	if param.CursorExclusive {
-		return nil, xerrors.New("the vector search takes no CursorExclusive")
+		return vq, xerrors.New("the vector search takes no CursorExclusive")
 	}
 	// A filter of a vector field with a slice compares it with an array, which no vector equals.
 	if qc := param.Embed; qc != nil && (len(qc.QueryGroup) != 0 || qc.Filter.Value != nil || len(qc.Filter.FilterTypes) != 0) {
-		return nil, xerrors.New("invalid filter of Embed: the vector search takes no filter of a vector field")
+		return vq, xerrors.New("invalid filter of Embed: the vector search takes no filter of a vector field")
 	}
 
 	query, lastDirection, _, bounded, _, err := repo.buildSearchQuery(param, true)
 	if err != nil {
-		return nil, err
+		return vq, err
 	}
 	// FindNearest orders the documents by the distance. A cursor without an order is refused by
 	// buildSearchQuery.
 	if lastDirection != 0 || bounded {
-		return nil, xerrors.New("the vector search takes no order and no cursor in the search param: it orders by the distance")
+		return vq, xerrors.New("the vector search takes no order and no cursor in the search param: it orders by the distance")
 	}
 
-	vq := query.FindNearestPath(path, nearest.Vector, nearest.Limit, nearest.Measure, &firestore.FindNearestOptions{
+	return query.FindNearestPath(path, nearest.Vector, nearest.Limit, nearest.Measure, &firestore.FindNearestOptions{
 		DistanceThreshold: nearest.DistanceThreshold,
-	})
-	var iter *firestore.DocumentIterator
-	if tx != nil {
-		iter = tx.Documents(vq)
-	} else {
-		iter = vq.Documents(ctx)
-	}
+	}), nil
+}
+
+// readNearest reads the documents of a vector search, in the order of the iterator.
+func (repo *vectoredSubRepository) readNearest(iter *firestore.DocumentIterator) ([]*VectoredSub, error) {
 	defer iter.Stop()
 
 	subjects := make([]*VectoredSub, 0)
@@ -1846,28 +1857,29 @@ func (repo *vectoredSubRepository) findNearestByParam(ctx context.Context, tx *f
 // checkNearestVector checks the vector of a vector search: one of the types that the Firestore SDK takes,
 // with 1 to 2048 finite numbers, not all zero for the cosine, which has no direction to compare.
 func (repo *vectoredSubRepository) checkNearestVector(vector interface{}, cosine bool) error {
-	var values []float64
+	// The numbers are read in place, after the length is checked, so that a long vector is refused at once.
+	var (
+		n  int
+		at func(i int) float64
+	)
 	switch v := vector.(type) {
 	case []float32:
-		for _, f := range v {
-			values = append(values, float64(f))
-		}
+		n, at = len(v), func(i int) float64 { return float64(v[i]) }
 	case firestore.Vector32:
-		for _, f := range v {
-			values = append(values, float64(f))
-		}
+		n, at = len(v), func(i int) float64 { return float64(v[i]) }
 	case []float64:
-		values = v
+		n, at = len(v), func(i int) float64 { return v[i] }
 	case firestore.Vector64:
-		values = v
+		n, at = len(v), func(i int) float64 { return v[i] }
 	default:
 		return xerrors.Errorf("invalid vector of the vector search: %T is not a []float32, []float64, firestore.Vector32 or firestore.Vector64", vector)
 	}
-	if len(values) == 0 || len(values) > 2048 {
-		return xerrors.Errorf("invalid vector of the vector search: it has %d numbers, not 1 to 2048", len(values))
+	if n == 0 || n > 2048 {
+		return xerrors.Errorf("invalid vector of the vector search: it has %d numbers, not 1 to 2048", n)
 	}
 	zero := true
-	for _, f := range values {
+	for i := 0; i < n; i++ {
+		f := at(i)
 		if math.IsNaN(f) || math.IsInf(f, 0) {
 			return xerrors.Errorf("invalid vector of the vector search: %v is not finite", f)
 		}
