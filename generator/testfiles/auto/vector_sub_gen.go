@@ -1916,7 +1916,8 @@ func (repo *vectoredSubRepository) checkVectorUpdates(param *VectoredSubUpdatePa
 }
 
 // storedAsVector is whether the update of a vector field with v keeps it a vector: no update, a deletion,
-// or a firestore.Vector32 or firestore.Vector64, also through pointers.
+// or a firestore.Vector32 or firestore.Vector64 with numbers, also through pointers. A nil pointer or an
+// empty vector would store null or an empty value, which firestore.Delete removes on purpose.
 func (repo *vectoredSubRepository) storedAsVector(v interface{}) bool {
 	if v == nil || v == firestore.Delete {
 		return true
@@ -1924,14 +1925,13 @@ func (repo *vectoredSubRepository) storedAsVector(v interface{}) bool {
 	rv := reflect.ValueOf(v)
 	for rv.Kind() == reflect.Ptr {
 		if rv.IsNil() {
-			// The update leaves a nil pointer out.
-			return true
+			return false
 		}
 		rv = rv.Elem()
 	}
 	switch rv.Interface().(type) {
 	case firestore.Vector32, firestore.Vector64:
-		return true
+		return rv.Len() != 0
 	}
 
 	return false
