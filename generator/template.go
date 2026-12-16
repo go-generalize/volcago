@@ -80,6 +80,8 @@ type templateParameter struct {
 	// vectorField gives whether the field of a name, such as A.B, is a vector in Go. It is nil without
 	// VectorSearch or when the struct is not known.
 	vectorField func(field string) bool
+	// float32Field gives whether the field of a name is a firestore.Vector32. It is set with vectorField.
+	float32Field func(field string) bool
 	// selectedSegments gives the segments of the Firestore path that the field of a name, such as A.B, is
 	// written to. It is set with vectorField.
 	selectedSegments func(field string) ([]string, bool)
@@ -301,6 +303,40 @@ func (p templateParameter) VectorUpdates() []*FieldInfo {
 		return nil
 	}
 
+	path, stored := p.storedVectorPaths()
+	var res []*FieldInfo
+	for _, fi := range p.FieldInfos {
+		// The update param has no unique field and no key, as GenerateUpdateParam leaves them out.
+		if fi.IsUnique || fi.IsDocumentID {
+			continue
+		}
+		// A field that is a vector in Go takes nothing else, wherever the SDK stores it.
+		if s := stored[path(fi)]; p.vectorField(fi.Field) || s != nil && p.vectorField(s.Field) {
+			res = append(res, fi)
+		}
+	}
+
+	return res
+}
+
+// Float32Update is whether StrictUpdate writes fi to a firestore.Vector32, which reads the numbers as
+// float32: fi itself, or the field that the SDK stores at its path when fi is no vector.
+func (p templateParameter) Float32Update(fi *FieldInfo) bool {
+	if p.vectorField == nil || p.float32Field == nil {
+		return false
+	}
+	if p.vectorField(fi.Field) {
+		return p.float32Field(fi.Field)
+	}
+	path, stored := p.storedVectorPaths()
+	s := stored[path(fi)]
+
+	return s != nil && p.float32Field(s.Field)
+}
+
+// storedVectorPaths gives the path of a field, by its segments, and the field that the SDK stores at each
+// path, as VectorUpdates finds them.
+func (p templateParameter) storedVectorPaths() (func(fi *FieldInfo) string, map[string]*FieldInfo) {
 	// The paths are compared by their segments: a name with a dot is not the path of nested fields.
 	path := func(fi *FieldInfo) string {
 		if p.selectedSegments != nil {
@@ -354,19 +390,8 @@ func (p templateParameter) VectorUpdates() []*FieldInfo {
 			stored[key] = named[0]
 		}
 	}
-	var res []*FieldInfo
-	for _, fi := range p.FieldInfos {
-		// The update param has no unique field and no key, as GenerateUpdateParam leaves them out.
-		if fi.IsUnique || fi.IsDocumentID {
-			continue
-		}
-		// A field that is a vector in Go takes nothing else, wherever the SDK stores it.
-		if s := stored[path(fi)]; p.vectorField(fi.Field) || s != nil && p.vectorField(s.Field) {
-			res = append(res, fi)
-		}
-	}
 
-	return res
+	return path, stored
 }
 
 // AggregationPaths are the NumericFields with their paths. A Firestore name of them has no dot but

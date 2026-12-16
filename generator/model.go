@@ -97,6 +97,7 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 			g.param.selectedPath = g.selectedPath
 			if g.opt.VectorSearch {
 				g.param.vectorField = g.selectedVector
+				g.param.float32Field = g.selectedFloat32
 				g.param.selectedSegments = g.selectedSegments
 				g.param.selectedRank = g.selectedRank
 			}
@@ -767,17 +768,28 @@ func (g *modelBuilder) selectedRank(name string) (depth int, tagged, ok bool) {
 // selectedVector is whether the field that name, such as A or A.B, selects on a pointer to the model is a
 // vector of the Firestore SDK, or a pointer to one, whatever its Firestore name.
 func (g *modelBuilder) selectedVector(name string) bool {
+	return g.selectedVectorName(name) != ""
+}
+
+// selectedFloat32 is whether the field that name selects is a firestore.Vector32, or a pointer to one, which
+// reads the numbers as float32.
+func (g *modelBuilder) selectedFloat32(name string) bool {
+	return g.selectedVectorName(name) == vector32Name
+}
+
+// selectedVectorName is the vectorName of the field that name selects on a pointer to the model.
+func (g *modelBuilder) selectedVectorName(name string) string {
 	var t gotypes.Type = gotypes.NewPointer(g.parsed.goNamed)
 	for _, part := range strings.Split(name, ".") {
 		obj, _, _ := gotypes.LookupFieldOrMethod(t, true, g.parsed.goPkg, part)
 		v, ok := obj.(*gotypes.Var)
 		if !ok {
-			return false
+			return ""
 		}
 		t = v.Type()
 	}
 
-	return vectorType(t)
+	return vectorName(t)
 }
 
 // selectedWithoutNull is whether the field that name selects on a pointer to the model has an option in
@@ -951,6 +963,12 @@ func firestoreType(t gotypes.Type) bool {
 // Firestore SDK stores as a vector. It stores a type defined on one of them, such as type E
 // firestore.Vector32, as an array, but follows the pointers, also of a defined pointer type.
 func vectorType(t gotypes.Type) bool {
+	return vectorName(t) != ""
+}
+
+// vectorName is the name of the vector type of the SDK that t is or points to, as vectorType finds it, and
+// empty when t is no vector.
+func vectorName(t gotypes.Type) string {
 	for {
 		t = gotypes.Unalias(t)
 		if p, ok := t.(*gotypes.Pointer); ok {
@@ -959,17 +977,17 @@ func vectorType(t gotypes.Type) bool {
 		}
 		named, ok := t.(*gotypes.Named)
 		if !ok {
-			return false
+			return ""
 		}
 		if obj := named.Obj(); obj.Pkg() != nil && obj.Pkg().Path() == firestorePackage {
 			switch obj.Name() {
 			case vector32Name, vector64Name:
-				return true
+				return obj.Name()
 			}
 		}
 		p, ok := named.Underlying().(*gotypes.Pointer)
 		if !ok {
-			return false
+			return ""
 		}
 		t = p.Elem()
 	}

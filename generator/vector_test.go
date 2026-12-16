@@ -231,3 +231,33 @@ func TestVectorUpdates(t *testing.T) {
 		t.Errorf("VectorUpdates() without vectorField = %v, want none", got)
 	}
 }
+
+// TestFloat32Update checks that StrictUpdate checks the range of float32 for a firestore.Vector32 field and
+// for a field that writes to the path of one, but not for a firestore.Vector64 field.
+func TestFloat32Update(t *testing.T) {
+	const (
+		emb  = "emb"
+		wide = "wide"
+	)
+	p := templateParameter{
+		FieldInfos: []*FieldInfo{
+			{Field: "Emb32", FsTag: emb},
+			{Field: "Wide64", FsTag: wide},
+			{Field: "DeepEmb", FsTag: emb},
+			{Field: "DeepWide", FsTag: wide},
+		},
+		vectorField:  func(field string) bool { return strings.HasSuffix(field, "32") || strings.HasSuffix(field, "64") },
+		float32Field: func(field string) bool { return strings.HasSuffix(field, "32") },
+		selectedRank: func(field string) (int, bool, bool) {
+			if strings.HasPrefix(field, "Deep") {
+				return 2, true, true
+			}
+			return 1, true, true
+		},
+	}
+	for i, want := range []bool{true, false, true, false} {
+		if got := p.Float32Update(p.FieldInfos[i]); got != want {
+			t.Errorf("Float32Update(%s) = %v, want %v", p.FieldInfos[i].Field, got, want)
+		}
+	}
+}

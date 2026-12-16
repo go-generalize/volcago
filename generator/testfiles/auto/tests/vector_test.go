@@ -292,6 +292,8 @@ func TestFindNearestByParam(t *testing.T) {
 			"dotted name":   {Dotted: []float32{9, 9}},
 			"shared name":   {LegacyShared: "9,9"},
 			"untagged name": {Plain: "9,9"},
+			"float32 range": {Embed: firestore.Vector64{1e39, 0}},
+			"NaN":           {Wide: firestore.Vector64{math.NaN(), 0}},
 			"nil pointer":   {Wide: (*firestore.Vector64)(nil)},
 			"nil vector":    {Embed: firestore.Vector32(nil)},
 			"empty vector":  {Embed: firestore.Vector32{}},
@@ -321,6 +323,10 @@ func TestFindNearestByParam(t *testing.T) {
 		title.Detail.Title = "updated"
 		if err := repo.StrictUpdate(ctx, b, title); err != nil {
 			t.Errorf("StrictUpdate() of Detail.Title = %v, want no error", err)
+		}
+		// A Vector64 field takes a number out of the range of float32.
+		if err := repo.StrictUpdate(ctx, b, &model.VectoredUpdateParam{Wide: firestore.Vector64{1e39, 0}}); err != nil {
+			t.Errorf("StrictUpdate() of Wide with 1e39 = %v, want no error", err)
 		}
 		// A pointer to a vector and a defined pointer type are stored as vectors.
 		if err := repo.StrictUpdate(ctx, b, &model.VectoredUpdateParam{Wide: v64(1, 0), Ref: v32(1, 1)}); err != nil {
