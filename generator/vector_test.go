@@ -275,39 +275,27 @@ func TestStoredTypeAt(t *testing.T) {
 		}
 	}
 
-	// The updater writes the vectors at the paths of the fields that the SDK stores, which vectorPathsOf
-	// lists for StrictUpdate to check, not at those that the names of the fields select in Go.
-	want := []vectorPath{
-		{Segments: []string{parent, value}, Float32: true},
-		{Segments: []string{plain}, Float32: true},
-		{Segments: []string{dotted}, Float32: true},
-		{Segments: []string{shared}, Float32: true},
-		{Segments: []string{wide}, Float32: false},
-	}
-	// The update param has every field of root, by the Go selectors that the parser gives them.
-	var fields []string
-	var collect func(s *gotypes.Struct, prefix string)
-	collect = func(s *gotypes.Struct, prefix string) {
-		for i := 0; i < s.NumFields(); i++ {
-			f := s.Field(i)
-			inner, ok := f.Type().Underlying().(*gotypes.Struct)
-			switch {
-			case f.Embedded():
-				collect(inner, prefix)
-			case ok:
-				collect(inner, prefix+f.Name()+".")
-			default:
-				fields = append(fields, prefix+f.Name())
-			}
+	// StrictUpdate looks the paths up in the layout, which has the vectors that the SDK stores, not the
+	// fields that the names select in Go.
+	layout := vectorLayoutOf(root)
+	for _, tc := range []struct {
+		path []string
+		want string
+	}{
+		{[]string{note}, ""},
+		{[]string{shared}, vector32Name},
+		{[]string{plain}, vector32Name},
+		{[]string{twin}, ""},
+		{[]string{parent, value}, vector32Name},
+		{[]string{parent}, ""},
+		{[]string{dotted}, vector32Name},
+		{[]string{info, title}, ""},
+		{[]string{hidden}, ""},
+		{[]string{wide}, vector64Name},
+	} {
+		if got := layoutVector(layout, tc.path); got != tc.want {
+			t.Errorf("layoutVector(%q) = %q, want %q", tc.path, got, tc.want)
 		}
-	}
-	collect(root, "")
-	if got := vectorPathsOf(root, fields); !reflect.DeepEqual(got, want) {
-		t.Errorf("vectorPathsOf() = %+v, want %+v", got, want)
-	}
-	// The paths of fields that the update param does not have are not written.
-	if got := vectorPathsOf(root, []string{broad}); !reflect.DeepEqual(got, want[len(want)-1:]) {
-		t.Errorf("vectorPathsOf() of Broad = %+v, want %+v", got, want[len(want)-1:])
 	}
 }
 
@@ -361,23 +349,22 @@ func TestDiamondEmbedding(t *testing.T) {
 	}, nil)
 
 	// More than one route of the same depth reaches Leaf and Other, so the SDK drops them.
-	want := []vectorPath{{Segments: []string{top}, Float32: true}}
-	if got := vectorPathsOf(root, []string{top, "Leaf", "Other"}); !reflect.DeepEqual(got, want) {
-		t.Errorf("vectorPathsOf() = %+v, want %+v", got, want)
+	want := [][]vectorEntry{{{Name: top, Next: -1, Float32: true}}}
+	if got := vectorLayoutOf(root); !reflect.DeepEqual(got, want) {
+		t.Errorf("vectorLayoutOf() = %+v, want %+v", got, want)
 	}
 }
 
-// TestSharedNestedTypes checks that the vector paths are those that the update param writes, not every
-// path of the model, which doubles at each level when a struct holds two fields of the same type.
+// TestSharedNestedTypes checks that the layout of the vectors lists each type once, and not every path of
+// the model, which doubles at each level when a struct holds two fields of the same type.
 func TestSharedNestedTypes(t *testing.T) {
 	pkg := gotypes.NewPackage("example.com/model", "model")
 	firestore := gotypes.NewPackage(firestorePackage, "firestore")
 	vector := gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, firestore, vector32Name, nil), gotypes.NewSlice(gotypes.Typ[gotypes.Float32]), nil)
 
-	// Each level holds the next one as First at "a" and Second at "b"; the update param has First only.
+	// Each level holds the next one as First at "a" and Second at "b".
 	const levels = 40
 	inner := gotypes.NewStruct([]*gotypes.Var{gotypes.NewField(token.NoPos, pkg, "Deep", vector, false)}, []string{`firestore:"deep"`})
-	field := "Deep"
 	segments := []string{"deep"}
 	for i := 0; i < levels; i++ {
 		typ := gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, pkg, fmt.Sprintf("Level%d", i), nil), inner, nil)
@@ -385,20 +372,27 @@ func TestSharedNestedTypes(t *testing.T) {
 			gotypes.NewField(token.NoPos, pkg, "First", typ, false),
 			gotypes.NewField(token.NoPos, pkg, "Second", typ, false),
 		}, []string{`firestore:"a"`, `firestore:"b"`})
-		field = "First." + field
 		segments = append([]string{"a"}, segments...)
 	}
 
-	want := []vectorPath{{Segments: segments, Float32: true}}
-	if got := vectorPathsOf(inner, []string{field}); !reflect.DeepEqual(got, want) {
-		t.Errorf("vectorPathsOf() = %+v, want %+v", got, want)
+	// Each type is listed once, though 2^levels paths reach the vector.
+	layout := vectorLayoutOf(inner)
+	if len(layout) != levels+1 {
+		t.Errorf("len(vectorLayoutOf()) = %d, want %d", len(layout), levels+1)
+	}
+	if got := layoutVector(layout, segments); got != vector32Name {
+		t.Errorf("layoutVector(%q) = %q, want %q", segments, got, vector32Name)
+	}
+	segments[0] = "b"
+	if got := layoutVector(layout, segments); got != vector32Name {
+		t.Errorf("layoutVector(%q) = %q, want %q", segments, got, vector32Name)
 	}
 }
 
-// TestUpdateNodesOfOnePath checks that two fields of the update param that the updater writes under the
-// same path of the same struct are both followed: Early through the shallower embedding and Late through
-// the deeper one, whose V the SDK stores as the vector of the shallower one.
-func TestUpdateNodesOfOnePath(t *testing.T) {
+// TestShallowEmbeddingLayout checks that the layout has the vector at the path of the field that the SDK
+// stores: shared is Early of the shallower embedding, whose V is a vector, which an update of Late.V of
+// the deeper one, or of the update param, writes to.
+func TestShallowEmbeddingLayout(t *testing.T) {
 	pkg := gotypes.NewPackage("example.com/model", "model")
 	firestore := gotypes.NewPackage(firestorePackage, "firestore")
 	newNamed := func(p *gotypes.Package, name string, under gotypes.Type) *gotypes.Named {
@@ -426,21 +420,21 @@ func TestUpdateNodesOfOnePath(t *testing.T) {
 		newField(late, gotypes.NewStruct([]*gotypes.Var{newField(vec, gotypes.NewSlice(gotypes.Typ[gotypes.Float32]))}, nil)),
 	}, []string{"", "", `firestore:"early"`, `firestore:"late"`})
 
-	want := []vectorPath{{Segments: []string{sharedName, vec}, Float32: true}}
-	if got := vectorPathsOf(root, []string{early + "." + label, late + "." + vec}); !reflect.DeepEqual(got, want) {
-		t.Errorf("vectorPathsOf() = %+v, want %+v", got, want)
+	path := []string{sharedName, vec}
+	if got := layoutVector(vectorLayoutOf(root), path); got != vector32Name {
+		t.Errorf("layoutVector(%q) = %q, want %q", path, got, vector32Name)
 	}
 }
 
-// TestUpdateThroughDoublePointer checks that a field of two pointers to a struct is written as a whole, as
-// the updater follows one pointer only, so the vector that the SDK stores at its path is checked.
-func TestUpdateThroughDoublePointer(t *testing.T) {
+// TestWholeFieldLayout checks that the layout has the vector that the SDK stores at legacy, where the
+// updater writes a field of two pointers to a struct of another embedding as a whole, and nothing below.
+func TestWholeFieldLayout(t *testing.T) {
 	pkg := gotypes.NewPackage("example.com/model", "model")
 	firestore := gotypes.NewPackage(firestorePackage, "firestore")
-	const detail, legacyName = "Detail", "legacy"
+	const detail, legacyName, labelName = "Detail", "legacy", "Label"
 	vector := gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, firestore, vector32Name, nil), gotypes.NewSlice(gotypes.Typ[gotypes.Float32]), nil)
 	fields := gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, pkg, "DetailFields", nil), gotypes.NewStruct([]*gotypes.Var{
-		gotypes.NewField(token.NoPos, pkg, "Label", gotypes.Typ[gotypes.String], false),
+		gotypes.NewField(token.NoPos, pkg, labelName, gotypes.Typ[gotypes.String], false),
 	}, nil), nil)
 	old := gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, pkg, "Old", nil), gotypes.NewStruct([]*gotypes.Var{
 		gotypes.NewField(token.NoPos, pkg, detail, gotypes.NewPointer(gotypes.NewPointer(fields)), false),
@@ -451,8 +445,39 @@ func TestUpdateThroughDoublePointer(t *testing.T) {
 		gotypes.NewField(token.NoPos, pkg, "Embedding", vector, false),
 	}, []string{"", `firestore:"current"`, `firestore:"` + legacyName + `"`})
 
-	want := []vectorPath{{Segments: []string{legacyName}, Float32: true}}
-	if got := vectorPathsOf(root, []string{detail + ".Label"}); !reflect.DeepEqual(got, want) {
-		t.Errorf("vectorPathsOf() = %+v, want %+v", got, want)
+	layout := vectorLayoutOf(root)
+	if got := layoutVector(layout, []string{legacyName}); got != vector32Name {
+		t.Errorf("layoutVector(legacy) = %q, want %q", got, vector32Name)
 	}
+	if got := layoutVector(layout, []string{legacyName, labelName}); got != "" {
+		t.Errorf("layoutVector(legacy.Label) = %q, want none", got)
+	}
+}
+
+// layoutVector looks path up in layout as the generated checkVectorPaths does, and is the name of the
+// vector type that the SDK stores there, or empty.
+func layoutVector(layout [][]vectorEntry, path []string) string {
+	at := 0
+	for i, name := range path {
+		var entry *vectorEntry
+		for j := range layout[at] {
+			if layout[at][j].Name == name {
+				entry = &layout[at][j]
+			}
+		}
+		switch {
+		case entry == nil:
+			return ""
+		case entry.Next >= 0:
+			at = entry.Next
+		case i < len(path)-1:
+			return ""
+		case entry.Float32:
+			return vector32Name
+		default:
+			return vector64Name
+		}
+	}
+
+	return ""
 }
