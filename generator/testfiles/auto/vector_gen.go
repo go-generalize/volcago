@@ -5,6 +5,7 @@ package model
 import (
 	"context"
 	"math"
+	"reflect"
 	"time"
 
 	"cloud.google.com/go/firestore"
@@ -1259,6 +1260,9 @@ func (repo *vectoredRepository) strictUpdate(v interface{}, id string, param *Ve
 		dr  = repo.GetDocRef(id)
 		err error
 	)
+	if err := repo.checkVectorUpdates(param); err != nil {
+		return err
+	}
 
 	repo.setMetaWithStrictUpdate(param)
 
@@ -2482,6 +2486,51 @@ func (repo *vectoredRepository) checkNearestVector(vector interface{}, cosine bo
 	}
 
 	return nil
+}
+
+// checkVectorUpdates checks the values of the vector fields in the update param of StrictUpdate: the
+// Firestore SDK stores a slice or another value there as it is, which the field then cannot read, so
+// that the document is neither read nor found by the vector search.
+func (repo *vectoredRepository) checkVectorUpdates(param *VectoredUpdateParam) error {
+	if param == nil {
+		return nil
+	}
+	if !repo.storedAsVector(param.Embed) {
+		return xerrors.Errorf("invalid update of Embed: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.Embed)
+	}
+	if !repo.storedAsVector(param.Wide) {
+		return xerrors.Errorf("invalid update of Wide: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.Wide)
+	}
+	if !repo.storedAsVector(param.Ref) {
+		return xerrors.Errorf("invalid update of Ref: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.Ref)
+	}
+	if !repo.storedAsVector(param.Detail.Embed) {
+		return xerrors.Errorf("invalid update of Detail.Embed: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.Detail.Embed)
+	}
+
+	return nil
+}
+
+// storedAsVector is whether the update of a vector field with v keeps it a vector: no update, a deletion,
+// or a firestore.Vector32 or firestore.Vector64, also through pointers.
+func (repo *vectoredRepository) storedAsVector(v interface{}) bool {
+	if v == nil || v == firestore.Delete {
+		return true
+	}
+	rv := reflect.ValueOf(v)
+	for rv.Kind() == reflect.Ptr {
+		if rv.IsNil() {
+			// The update leaves a nil pointer out.
+			return true
+		}
+		rv = rv.Elem()
+	}
+	switch rv.Interface().(type) {
+	case firestore.Vector32, firestore.Vector64:
+		return true
+	}
+
+	return false
 }
 
 // GetByName - get by Name
