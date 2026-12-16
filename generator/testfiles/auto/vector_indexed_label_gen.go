@@ -11,6 +11,10 @@ const (
 	VectoredIndexedIndexLabelCodeLike    = "c3" // like-match of Code
 	VectoredIndexedIndexLabelCodePrefix  = "c1" // prefix-match of Code
 	VectoredIndexedIndexLabelCodeSuffix  = "c2" // suffix-match of Code
+	VectoredIndexedIndexLabelTagEqual    = "t4" // perfect-match of Tag
+	VectoredIndexedIndexLabelTagLike     = "t3" // like-match of Tag
+	VectoredIndexedIndexLabelTagPrefix   = "t1" // prefix-match of Tag
+	VectoredIndexedIndexLabelTagSuffix   = "t2" // suffix-match of Tag
 	VectoredIndexedIndexLabelEmbedPrefix = "e1" // prefix-match of Embed
 	VectoredIndexedIndexLabelEmbedSuffix = "e2" // suffix-match of Embed
 	VectoredIndexedIndexLabelEmbedLike   = "e3" // like-match of Embed

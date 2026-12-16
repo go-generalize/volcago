@@ -1625,6 +1625,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					// The filter types with an index have their cases above: equality would find another set.
+					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Name: Name has no index of the filter type %d", filter)
+					}
 					equality = true
 					if !ok {
 						if strict {
@@ -1718,6 +1722,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					// The filter types with an index have their cases above: equality would find another set.
+					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Group: Group has no index of the filter type %d", filter)
+					}
 					equality = true
 					if !ok {
 						if strict {
@@ -1811,6 +1819,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					// The filter types with an index have their cases above: equality would find another set.
+					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Count: Count has no index of the filter type %d", filter)
+					}
 					equality = true
 					if !ok {
 						if strict {
@@ -1904,6 +1916,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					// The filter types with an index have their cases above: equality would find another set.
+					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Price: Price has no index of the filter type %d", filter)
+					}
 					equality = true
 					if !ok {
 						if strict {
@@ -1997,6 +2013,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					// The filter types with an index have their cases above: equality would find another set.
+					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Discount: Discount has no index of the filter type %d", filter)
+					}
 					equality = true
 					if !ok {
 						if strict {
@@ -2090,6 +2110,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					// The filter types with an index have their cases above: equality would find another set.
+					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Elapsed: Elapsed has no index of the filter type %d", filter)
+					}
 					equality = true
 					if !ok {
 						if strict {
@@ -2183,6 +2207,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					// The filter types with an index have their cases above: equality would find another set.
+					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Net: Net has no index of the filter type %d", filter)
+					}
 					equality = true
 					if !ok {
 						if strict {
@@ -2375,6 +2403,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					// The filter types with an index have their cases above: equality would find another set.
+					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: Code has no index of the filter type %d", filter)
+					}
 					equality = true
 					if !ok {
 						if strict {
@@ -2478,6 +2510,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					// The filter types with an index have their cases above: equality would find another set.
+					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of TenantID: TenantID has no index of the filter type %d", filter)
+					}
 					equality = true
 					if !ok {
 						if strict {
@@ -2571,6 +2607,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					// The filter types with an index have their cases above: equality would find another set.
+					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedAt: CreatedAt has no index of the filter type %d", filter)
+					}
 					equality = true
 					if !ok {
 						if strict {
@@ -2664,6 +2704,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					// The filter types with an index have their cases above: equality would find another set.
+					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of CreatedBy: CreatedBy has no index of the filter type %d", filter)
+					}
 					equality = true
 					if !ok {
 						if strict {
@@ -2757,6 +2801,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					// The filter types with an index have their cases above: equality would find another set.
+					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedAt: UpdatedAt has no index of the filter type %d", filter)
+					}
 					equality = true
 					if !ok {
 						if strict {
@@ -2850,6 +2898,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					// The filter types with an index have their cases above: equality would find another set.
+					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of UpdatedBy: UpdatedBy has no index of the filter type %d", filter)
+					}
 					equality = true
 					if !ok {
 						if strict {
@@ -2943,6 +2995,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					// The filter types with an index have their cases above: equality would find another set.
+					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedAt: DeletedAt has no index of the filter type %d", filter)
+					}
 					equality = true
 					if !ok {
 						if strict {
@@ -3036,6 +3092,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					// The filter types with an index have their cases above: equality would find another set.
+					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of DeletedBy: DeletedBy has no index of the filter type %d", filter)
+					}
 					equality = true
 					if !ok {
 						if strict {
@@ -3129,6 +3189,10 @@ func (repo *aggregatedRepository) buildSearchQuery(param *AggregatedSearchParam,
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					// The filter types with an index have their cases above: equality would find another set.
+					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Version: Version has no index of the filter type %d", filter)
+					}
 					equality = true
 					if !ok {
 						if strict {

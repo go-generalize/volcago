@@ -308,6 +308,7 @@ func (repo *vectoredIndexedRepository) saveIndexes(subject *VectoredIndexed) err
 	{
 		idx.AddBiunigrams(VectoredIndexedIndexLabelCodeLike, string(subject.Code))
 		idx.AddPrefixes(VectoredIndexedIndexLabelCodePrefix, string(subject.Code))
+		idx.Add(VectoredIndexedIndexLabelTagEqual, string(subject.Tag))
 	}
 	indexes, err := idx.Build()
 	if err != nil {
@@ -326,6 +327,7 @@ type VectoredIndexedSearchParam struct {
 	ID    *QueryChainer
 	Group *QueryChainer
 	Code  *QueryChainer
+	Tag   *QueryChainer
 	Embed *QueryChainer
 
 	CursorKey   string
@@ -347,6 +349,7 @@ type VectoredIndexedSearchParam struct {
 type VectoredIndexedUpdateParam struct {
 	Group interface{}
 	Code  interface{}
+	Tag   interface{}
 	Embed interface{}
 }
 
@@ -1468,6 +1471,10 @@ func (repo *vectoredIndexedRepository) buildSearchQuery(param *VectoredIndexedSe
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					// The filter types with an index have their cases above: equality would find another set.
+					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Group: Group has no index of the filter type %d", filter)
+					}
 					equality = true
 					if !ok {
 						if strict {
@@ -1607,6 +1614,10 @@ func (repo *vectoredIndexedRepository) buildSearchQuery(param *VectoredIndexedSe
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					// The filter types with an index have their cases above: equality would find another set.
+					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: Code has no index of the filter type %d", filter)
+					}
 					equality = true
 					if !ok {
 						if strict {
@@ -1637,6 +1648,98 @@ func (repo *vectoredIndexedRepository) buildSearchQuery(param *VectoredIndexedSe
 				}
 				if equality {
 					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: %#v is filtered by equality, which Code has no index of", param.Code.Filter.Value)
+				}
+			}
+		}
+	}
+	if param.Tag != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Tag.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Tag: %w", err)
+		}
+		if err := repo.cursorError(param.Tag, true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Tag: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Tag.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Tag: %d is not Asc or Desc", direction)
+		}
+		if strict {
+			for _, chain := range param.Tag.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Tag: a nil query")
+				}
+			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Tag.Filter.Value != nil && len(param.Tag.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Tag: %#v has no filter type", param.Tag.Filter.Value)
+		}
+		for _, chain := range param.Tag.QueryGroup {
+			query = query.Where("tag", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Tag.OrderByDirection == 0 {
+					unordered = "tag"
+				}
+			}
+		}
+		if direction := param.Tag.OrderByDirection; direction > 0 {
+			query = query.OrderBy("tag", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.Tag.cursor.values) != 0
+			cursors = append(cursors, param.Tag)
+		}
+		value, ok := param.Tag.Filter.Value.(string)
+		// The indexes read malformed UTF-8 as U+FFFD, so a value of it would find the documents with that.
+		if ok && strict && string([]rune(value)) != value {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Tag: %q is not valid UTF-8", value)
+		}
+		// With strict, the strings of a value that is not a string, made once, so that the filter has the
+		// strings that are checked even when the value formats itself differently each time.
+		var texts []string
+		formatted := false
+		// The value of the "indexer" tag = "e"
+		for _, filter := range param.Tag.Filter.FilterTypes {
+			// With strict, own takes the tokens of this filter alone, without which the filter is left out.
+			own := xim.NewFilters(&xim.Config{IgnoreCase: true})
+			targets := []*xim.Filters{filters}
+			if strict {
+				targets = append(targets, own)
+			}
+			for _, target := range targets {
+				switch filter {
+				// Treat `Add` or otherwise as `Equal`.
+				case FilterTypeAdd:
+					fallthrough
+				default:
+					// The filter types with an index have their cases above: equality would find another set.
+					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Tag: Tag has no index of the filter type %d", filter)
+					}
+					if !ok {
+						if strict {
+							if !formatted {
+								texts, formatted = repo.somethingStrings(param.Tag.Filter.Value), true
+								// The indexes read malformed UTF-8 as U+FFFD, also in the strings of the value.
+								for _, text := range texts {
+									if string([]rune(text)) != text {
+										return query, 0, false, false, "", xerrors.Errorf("invalid filter of Tag: %q is not valid UTF-8", text)
+									}
+								}
+							}
+							target.Add(VectoredIndexedIndexLabelTagEqual, texts...)
+							continue
+						}
+						target.AddSomething(VectoredIndexedIndexLabelTagEqual, param.Tag.Filter.Value)
+						continue
+					}
+					target.Add(VectoredIndexedIndexLabelTagEqual, value)
+				}
+			}
+			if strict {
+				if built, err := own.Build(); err != nil || len(built) == 0 {
+					return query, 0, false, false, "", xerrors.Errorf("invalid filter of Tag: %#v gives no token to filter by", param.Tag.Filter.Value)
 				}
 			}
 		}
@@ -1703,6 +1806,10 @@ func (repo *vectoredIndexedRepository) buildSearchQuery(param *VectoredIndexedSe
 				case FilterTypeAdd:
 					fallthrough
 				default:
+					// The filter types with an index have their cases above: equality would find another set.
+					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Embed: Embed has no index of the filter type %d", filter)
+					}
 					equality = true
 					if !ok {
 						if strict {
