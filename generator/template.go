@@ -320,13 +320,13 @@ func (p templateParameter) VectorUpdates() []*FieldInfo {
 }
 
 // Float32Update is whether StrictUpdate writes fi to a firestore.Vector32, which reads the numbers as
-// float32: fi itself, or the field that the SDK stores at its path when fi is no vector.
+// float32: fi itself, or the field that the SDK stores at its path, which reads what fi writes.
 func (p templateParameter) Float32Update(fi *FieldInfo) bool {
 	if p.vectorField == nil || p.float32Field == nil {
 		return false
 	}
-	if p.vectorField(fi.Field) {
-		return p.float32Field(fi.Field)
+	if p.float32Field(fi.Field) {
+		return true
 	}
 	path, stored := p.storedVectorPaths()
 	s := stored[path(fi)]

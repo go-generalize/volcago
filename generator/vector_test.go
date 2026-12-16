@@ -245,6 +245,8 @@ func TestFloat32Update(t *testing.T) {
 			{Field: "Wide64", FsTag: wide},
 			{Field: "DeepEmb", FsTag: emb},
 			{Field: "DeepWide", FsTag: wide},
+			// A Vector64 at the path of a Vector32, which the SDK stores and reads its numbers as float32.
+			{Field: "DeepEmb64", FsTag: emb},
 		},
 		vectorField:  func(field string) bool { return strings.HasSuffix(field, "32") || strings.HasSuffix(field, "64") },
 		float32Field: func(field string) bool { return strings.HasSuffix(field, "32") },
@@ -255,7 +257,7 @@ func TestFloat32Update(t *testing.T) {
 			return 1, true, true
 		},
 	}
-	for i, want := range []bool{true, false, true, false} {
+	for i, want := range []bool{true, false, true, false, true} {
 		if got := p.Float32Update(p.FieldInfos[i]); got != want {
 			t.Errorf("Float32Update(%s) = %v, want %v", p.FieldInfos[i].Field, got, want)
 		}
