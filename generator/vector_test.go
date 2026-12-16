@@ -238,6 +238,7 @@ func TestFloat32Update(t *testing.T) {
 	const (
 		emb  = "emb"
 		wide = "wide"
+		even = "even"
 	)
 	p := templateParameter{
 		FieldInfos: []*FieldInfo{
@@ -247,6 +248,10 @@ func TestFloat32Update(t *testing.T) {
 			{Field: "DeepWide", FsTag: wide},
 			// A Vector64 at the path of a Vector32, which the SDK stores and reads its numbers as float32.
 			{Field: "DeepEmb64", FsTag: emb},
+			// Two vectors that the leaves do not tell apart, as the SDK resolves them at a parent: the
+			// Vector64 is checked as a Vector32 too.
+			{Field: "Even32", FsTag: even},
+			{Field: "Even64", FsTag: even},
 		},
 		vectorField:  func(field string) bool { return strings.HasSuffix(field, "32") || strings.HasSuffix(field, "64") },
 		float32Field: func(field string) bool { return strings.HasSuffix(field, "32") },
@@ -257,7 +262,7 @@ func TestFloat32Update(t *testing.T) {
 			return 1, true, true
 		},
 	}
-	for i, want := range []bool{true, false, true, false, true} {
+	for i, want := range []bool{true, false, true, false, true, true, true} {
 		if got := p.Float32Update(p.FieldInfos[i]); got != want {
 			t.Errorf("Float32Update(%s) = %v, want %v", p.FieldInfos[i].Field, got, want)
 		}

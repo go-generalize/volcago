@@ -319,19 +319,23 @@ func (p templateParameter) VectorUpdates() []*FieldInfo {
 	return res
 }
 
-// Float32Update is whether StrictUpdate writes fi to a firestore.Vector32, which reads the numbers as
-// float32: fi itself, or the field that the SDK stores at its path, which reads what fi writes.
+// Float32Update is whether StrictUpdate may write fi to a firestore.Vector32, which reads the numbers as
+// float32: fi itself, or any field at its path, which the SDK could store there. The SDK resolves fields
+// with the same name at each struct level, so that any of them is taken rather than the one that
+// VectorUpdates finds.
 func (p templateParameter) Float32Update(fi *FieldInfo) bool {
 	if p.vectorField == nil || p.float32Field == nil {
 		return false
 	}
-	if p.float32Field(fi.Field) {
-		return true
+	path, _ := p.storedVectorPaths()
+	key := path(fi)
+	for _, other := range p.FieldInfos {
+		if path(other) == key && p.float32Field(other.Field) {
+			return true
+		}
 	}
-	path, stored := p.storedVectorPaths()
-	s := stored[path(fi)]
 
-	return s != nil && p.float32Field(s.Field)
+	return false
 }
 
 // storedVectorPaths gives the path of a field, by its segments, and the field that the SDK stores at each
