@@ -2248,10 +2248,18 @@ func (repo *vectoredIndexedRepository) checkStoredVector(v interface{}, narrow b
 	if v == nil || v == firestore.Delete {
 		return nil
 	}
+	// The SDK follows the pointers and the interfaces to the value, as this does, up to a cycle.
 	rv := reflect.ValueOf(v)
-	for rv.Kind() == reflect.Ptr {
+	seen := map[uintptr]bool{}
+	for rv.Kind() == reflect.Ptr || rv.Kind() == reflect.Interface {
 		if rv.IsNil() {
 			return xerrors.New("a nil pointer would erase the vector: delete it with firestore.Delete")
+		}
+		if rv.Kind() == reflect.Ptr {
+			if seen[rv.Pointer()] {
+				return xerrors.New("the pointers make a cycle, which is no vector")
+			}
+			seen[rv.Pointer()] = true
 		}
 		rv = rv.Elem()
 	}
