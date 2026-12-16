@@ -98,7 +98,7 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 			if g.opt.VectorSearch {
 				g.param.vectorField = g.selectedVector
 				g.param.selectedSegments = g.selectedSegments
-				g.param.selectedDepth = g.selectedDepth
+				g.param.selectedRank = g.selectedRank
 			}
 		}
 		g.param.deletedAtWithoutNull = g.selectedWithoutNull(metaDeletedAt)
@@ -734,23 +734,34 @@ func (g *modelBuilder) selectedSegments(name string) ([]string, bool) {
 	return segments, true
 }
 
-// selectedDepth is the depth of the field that name, such as A or A.B, selects on a pointer to the model:
-// the number of the fields on its way, the embedded structs included, by which the SDK, as encoding/json,
-// stores the shallower of two fields with the same name.
-func (g *modelBuilder) selectedDepth(name string) (int, bool) {
-	depth := 0
+// selectedRank is the depth of the field that name, such as A or A.B, selects on a pointer to the model,
+// the number of the fields on its way, the embedded structs included, and whether its firestore tag names
+// it. Of two fields with the same name, the SDK, as encoding/json, stores the shallower, or of the same
+// depth the one that its tag names.
+func (g *modelBuilder) selectedRank(name string) (depth int, tagged, ok bool) {
 	var t gotypes.Type = gotypes.NewPointer(g.parsed.goNamed)
 	for _, part := range strings.Split(name, ".") {
 		obj, index, _ := gotypes.LookupFieldOrMethod(t, true, g.parsed.goPkg, part)
-		v, ok := obj.(*gotypes.Var)
-		if !ok {
-			return 0, false
+		v, isVar := obj.(*gotypes.Var)
+		if !isVar {
+			return 0, false, false
+		}
+		// The tag of the field itself, the last of the index, which is in the struct before it.
+		s := goStructOf(t)
+		for n, i := range index {
+			if s == nil {
+				return 0, false, false
+			}
+			if n == len(index)-1 {
+				tagged = strings.Split(reflect.StructTag(s.Tag(i)).Get("firestore"), ",")[0] != ""
+			}
+			s = goStructOf(s.Field(i).Type())
 		}
 		depth += len(index)
 		t = v.Type()
 	}
 
-	return depth, true
+	return depth, tagged, true
 }
 
 // selectedVector is whether the field that name, such as A or A.B, selects on a pointer to the model is a

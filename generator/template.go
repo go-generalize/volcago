@@ -83,9 +83,9 @@ type templateParameter struct {
 	// selectedSegments gives the segments of the Firestore path that the field of a name, such as A.B, is
 	// written to. It is set with vectorField.
 	selectedSegments func(field string) ([]string, bool)
-	// selectedDepth gives the depth of the field of a name, such as A.B, in the model. It is set with
-	// vectorField.
-	selectedDepth func(field string) (int, bool)
+	// selectedRank gives the depth of the field of a name, such as A.B, in the model and whether its
+	// firestore tag names it. It is set with vectorField.
+	selectedRank func(field string) (depth int, tagged, ok bool)
 	// storedPath gives whether the Firestore SDK stores a field at a path, and whether it stores the
 	// value of the Go type there and not one of its own, such as BSONInt32, which it stores as a map. It
 	// is nil when they are not known.
@@ -292,9 +292,10 @@ func newAggregationPath(fi *FieldInfo) aggregationPath {
 
 // VectorUpdates are the fields of the update param that StrictUpdate checks: those that write to a path at
 // which the SDK stores a vector, whatever its Firestore name, also one that FindNearestByParam does not
-// take. That is the path of a vector unless a shallower field shares it, which the SDK stores instead, as
-// it drops fields of the same depth; another field that writes there, such as one of an embedded struct,
-// is checked too.
+// take. That is the path of a vector unless another field shares it that the SDK stores instead: a
+// shallower one, or one of the same depth that its firestore tag names when the vector is not named so. The
+// SDK drops fields that neither rule tells apart. Another field that writes there, such as one of an
+// embedded struct, is checked too.
 func (p templateParameter) VectorUpdates() []*FieldInfo {
 	if p.vectorField == nil {
 		return nil
@@ -310,26 +311,47 @@ func (p templateParameter) VectorUpdates() []*FieldInfo {
 
 		return fi.FsTag
 	}
-	depth := func(fi *FieldInfo) int {
-		if p.selectedDepth != nil {
-			if d, ok := p.selectedDepth(fi.Field); ok {
-				return d
+	type rank struct {
+		depth  int
+		tagged bool
+	}
+	rankOf := func(fi *FieldInfo) rank {
+		if p.selectedRank != nil {
+			if d, tagged, ok := p.selectedRank(fi.Field); ok {
+				return rank{depth: d, tagged: tagged}
 			}
 		}
 
-		return 0
+		return rank{}
 	}
-	// stored is the field that the SDK stores at each path, nil when two of the shallowest share it.
-	stored := map[string]*FieldInfo{}
-	shallowest := map[string]int{}
+	// The fields of the shallowest depth at each path, of which the SDK stores the only one, or the only one
+	// that its tag names.
+	shallowest := map[string][]*FieldInfo{}
+	depths := map[string]int{}
 	for _, fi := range p.FieldInfos {
-		key, d := path(fi), depth(fi)
-		min, seen := shallowest[key]
+		key, r := path(fi), rankOf(fi)
+		d, seen := depths[key]
 		switch {
-		case !seen || d < min:
-			shallowest[key], stored[key] = d, fi
-		case d == min:
-			stored[key] = nil
+		case !seen || r.depth < d:
+			depths[key], shallowest[key] = r.depth, []*FieldInfo{fi}
+		case r.depth == d:
+			shallowest[key] = append(shallowest[key], fi)
+		}
+	}
+	stored := map[string]*FieldInfo{}
+	for key, fields := range shallowest {
+		if len(fields) == 1 {
+			stored[key] = fields[0]
+			continue
+		}
+		var named []*FieldInfo
+		for _, fi := range fields {
+			if rankOf(fi).tagged {
+				named = append(named, fi)
+			}
+		}
+		if len(named) == 1 {
+			stored[key] = named[0]
 		}
 	}
 	var res []*FieldInfo

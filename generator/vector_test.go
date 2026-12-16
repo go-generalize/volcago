@@ -167,12 +167,12 @@ func TestVectorUpdates(t *testing.T) {
 			{Field: "Pair2Vec", FsTag: pair},
 		},
 		vectorField: func(field string) bool { return strings.HasSuffix(field, "Vec") },
-		// The fields from embedded structs, which start with Deep, are deeper.
-		selectedDepth: func(field string) (int, bool) {
+		// The fields from embedded structs, which start with Deep, are deeper. All are named by their tags.
+		selectedRank: func(field string) (int, bool, bool) {
 			if strings.HasPrefix(field, "Deep") {
-				return 2, true
+				return 2, true, true
 			}
-			return 1, true
+			return 1, true, true
 		},
 	}
 	if got, want := p.VectorUpdates(), append(p.FieldInfos[:2:2], p.FieldInfos[4]); !reflect.DeepEqual(got, want) {
@@ -199,6 +199,28 @@ func TestVectorUpdates(t *testing.T) {
 	}
 	if got, want := nested.VectorUpdates(), nested.FieldInfos[:1]; !reflect.DeepEqual(got, want) {
 		t.Errorf("VectorUpdates() with a dotted name = %v, want %v", got, want)
+	}
+
+	// Of two fields of the same depth, the SDK stores the one that its tag names: a vector named by its tag
+	// over a field named after itself, which is checked too, but not one named after itself.
+	const (
+		legacy      = "Legacy"
+		other       = "Other"
+		untaggedVec = "UntaggedVec"
+	)
+	untagged := map[string]bool{legacy: true, untaggedVec: true}
+	named := templateParameter{
+		FieldInfos: []*FieldInfo{
+			{Field: "NamedVec", FsTag: legacy},
+			{Field: legacy, FsTag: legacy},
+			{Field: untaggedVec, FsTag: other},
+			{Field: other, FsTag: other},
+		},
+		vectorField:  p.vectorField,
+		selectedRank: func(field string) (int, bool, bool) { return 1, !untagged[field], true },
+	}
+	if got, want := named.VectorUpdates(), named.FieldInfos[:2]; !reflect.DeepEqual(got, want) {
+		t.Errorf("VectorUpdates() of the same depth = %v, want %v", got, want)
 	}
 
 	if got := (templateParameter{FieldInfos: p.FieldInfos}).VectorUpdates(); len(got) != 0 {
