@@ -171,7 +171,18 @@ func (repo *{{ .RepositoryStructName }}) strictUpdate(v interface{}, id string, 
 {{ if .MetaFieldsEnabled }}
 	repo.setMetaWithStrictUpdate(param)
 {{ end }}
+{{- if .VectorSearch }}
+	// After the meta fields, whose values could go to the path of a vector too.
+	if err := repo.checkVectorUpdates(param); err != nil {
+		return err
+	}
+{{- end }}
 	updates := updater({{ .StructNameRef }}{}, param)
+{{- if .VectorSearch }}
+	if err := repo.checkVectorPaths(updates); err != nil {
+		return err
+	}
+{{- end }}
 
 	switch x := v.(type) {
 	case *firestore.Transaction:

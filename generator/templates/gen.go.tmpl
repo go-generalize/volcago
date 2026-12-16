@@ -4,8 +4,13 @@ package {{ .PackageName }}
 
 import (
 	"context"
-{{- if and .EnableIndexes .Aggregation }}
+{{- if and .EnableIndexes .StrictSearch }}
 	"fmt"
+{{- end }}
+{{- if .VectorSearch }}
+	"math"
+{{- end }}
+{{- if or (and .EnableIndexes .StrictSearch) .VectorSearch }}
 	"reflect"
 {{- end }}
 {{- if .MetaFieldsEnabled }}
@@ -79,6 +84,11 @@ type {{ .RepositoryInterfaceName }} interface {
 	{{ template "SumByParamWithTxFunc" . }}
 	{{ template "AvgByParamFunc" . }}
 	{{ template "AvgByParamWithTxFunc" . }}
+{{- end }}
+{{- if .VectorSearch }}
+	// VectorSearch
+	{{ template "FindNearestByParamFunc" . }}
+	{{ template "FindNearestByParamWithTxFunc" . }}
 {{- end }}
 	// misc
 	GetCollection() *firestore.CollectionRef
@@ -519,4 +529,5 @@ type {{ .StructName }}UpdateParam struct {
 {{ template "gen_internal.go.tmpl" . -}}
 {{ template "gen_search.go.tmpl" . -}}
 {{ if .Aggregation }}{{ template "gen_aggregation.go.tmpl" . }}{{ end -}}
+{{ if .VectorSearch }}{{ template "gen_vector.go.tmpl" . }}{{ end -}}
 {{ template "gen_unique.go.tmpl" . -}}

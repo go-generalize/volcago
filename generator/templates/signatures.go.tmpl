@@ -33,3 +33,5 @@
 {{ define "SumByParamWithTxFunc" }}SumByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *{{ .StructName }}SearchParam, field string) (float64, error){{ end }}
 {{ define "AvgByParamFunc" }}AvgByParam(ctx context.Context, param *{{ .StructName }}SearchParam, field string) (*float64, error){{ end }}
 {{ define "AvgByParamWithTxFunc" }}AvgByParamWithTx(ctx context.Context, tx *firestore.Transaction, param *{{ .StructName }}SearchParam, field string) (*float64, error){{ end }}
+{{ define "FindNearestByParamFunc" }}FindNearestByParam(ctx context.Context, param *{{ .StructName }}SearchParam, nearest *{{ .StructName }}NearestParam) ([]*{{ .StructNameRef }}, error){{ end }}
+{{ define "FindNearestByParamWithTxFunc" }}FindNearestByParamWithTx(tx *firestore.Transaction, param *{{ .StructName }}SearchParam, nearest *{{ .StructName }}NearestParam) ([]*{{ .StructNameRef }}, error){{ end }}
