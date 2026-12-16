@@ -2232,31 +2232,42 @@ func (repo *vectoredIndexedRepository) checkVectorUpdates(param *VectoredIndexed
 	if param == nil {
 		return nil
 	}
-	if !repo.storedAsVector(param.Embed) {
-		return xerrors.Errorf("invalid update of Embed: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.Embed)
+	if err := repo.checkStoredVector(param.Embed, true); err != nil {
+		return xerrors.Errorf("invalid update of Embed: %w", err)
 	}
 
 	return nil
 }
 
-// storedAsVector is whether the update of a vector field with v keeps it a vector: no update, a deletion,
-// or a firestore.Vector32 or firestore.Vector64 with numbers, also through pointers. A nil pointer or an
-// empty vector would store null or an empty value, which firestore.Delete removes on purpose.
-func (repo *vectoredIndexedRepository) storedAsVector(v interface{}) bool {
+// checkStoredVector checks that the update of a vector field with v keeps it a vector that reads back as
+// written: no update, a deletion, or a firestore.Vector32 or firestore.Vector64 of finite numbers, also
+// through pointers, which a field of firestore.Vector32, when narrow is set, reads in the range of float32. A nil
+// pointer or an empty vector would store null or an empty value, which firestore.Delete removes on purpose.
+func (repo *vectoredIndexedRepository) checkStoredVector(v interface{}, narrow bool) error {
 	if v == nil || v == firestore.Delete {
-		return true
+		return nil
 	}
 	rv := reflect.ValueOf(v)
 	for rv.Kind() == reflect.Ptr {
 		if rv.IsNil() {
-			return false
+			return xerrors.New("a nil pointer would erase the vector: delete it with firestore.Delete")
 		}
 		rv = rv.Elem()
 	}
 	switch rv.Interface().(type) {
 	case firestore.Vector32, firestore.Vector64:
-		return rv.Len() != 0
+	default:
+		return xerrors.Errorf("%T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", v)
+	}
+	if rv.Len() == 0 {
+		return xerrors.New("an empty vector would erase the vector: delete it with firestore.Delete")
+	}
+	for i := 0; i < rv.Len(); i++ {
+		f := rv.Index(i).Float()
+		if math.IsNaN(f) || math.IsInf(f, 0) || narrow && math.Abs(f) > math.MaxFloat32 {
+			return xerrors.Errorf("%v is not a finite number of the vector field", f)
+		}
 	}
 
-	return false
+	return nil
 }

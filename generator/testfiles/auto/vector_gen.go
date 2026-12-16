@@ -2954,63 +2954,74 @@ func (repo *vectoredRepository) checkVectorUpdates(param *VectoredUpdateParam) e
 	if param == nil {
 		return nil
 	}
-	if !repo.storedAsVector(param.Embed) {
-		return xerrors.Errorf("invalid update of Embed: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.Embed)
+	if err := repo.checkStoredVector(param.Embed, true); err != nil {
+		return xerrors.Errorf("invalid update of Embed: %w", err)
 	}
-	if !repo.storedAsVector(param.Wide) {
-		return xerrors.Errorf("invalid update of Wide: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.Wide)
+	if err := repo.checkStoredVector(param.Wide, false); err != nil {
+		return xerrors.Errorf("invalid update of Wide: %w", err)
 	}
-	if !repo.storedAsVector(param.Ref) {
-		return xerrors.Errorf("invalid update of Ref: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.Ref)
+	if err := repo.checkStoredVector(param.Ref, true); err != nil {
+		return xerrors.Errorf("invalid update of Ref: %w", err)
 	}
-	if !repo.storedAsVector(param.Detail.Embed) {
-		return xerrors.Errorf("invalid update of Detail.Embed: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.Detail.Embed)
+	if err := repo.checkStoredVector(param.Detail.Embed, true); err != nil {
+		return xerrors.Errorf("invalid update of Detail.Embed: %w", err)
 	}
-	if !repo.storedAsVector(param.Dotted) {
-		return xerrors.Errorf("invalid update of Dotted: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.Dotted)
+	if err := repo.checkStoredVector(param.Dotted, true); err != nil {
+		return xerrors.Errorf("invalid update of Dotted: %w", err)
 	}
-	if !repo.storedAsVector(param.Shared) {
-		return xerrors.Errorf("invalid update of Shared: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.Shared)
+	if err := repo.checkStoredVector(param.Shared, true); err != nil {
+		return xerrors.Errorf("invalid update of Shared: %w", err)
 	}
-	if !repo.storedAsVector(param.Titled) {
-		return xerrors.Errorf("invalid update of Titled: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.Titled)
+	if err := repo.checkStoredVector(param.Titled, true); err != nil {
+		return xerrors.Errorf("invalid update of Titled: %w", err)
 	}
-	if !repo.storedAsVector(param.Named) {
-		return xerrors.Errorf("invalid update of Named: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.Named)
+	if err := repo.checkStoredVector(param.Named, true); err != nil {
+		return xerrors.Errorf("invalid update of Named: %w", err)
 	}
-	if !repo.storedAsVector(param.Plain) {
-		return xerrors.Errorf("invalid update of Plain: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.Plain)
+	if err := repo.checkStoredVector(param.Plain, true); err != nil {
+		return xerrors.Errorf("invalid update of Plain: %w", err)
 	}
-	if !repo.storedAsVector(param.LegacyShared) {
-		return xerrors.Errorf("invalid update of LegacyShared: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.LegacyShared)
+	if err := repo.checkStoredVector(param.LegacyShared, true); err != nil {
+		return xerrors.Errorf("invalid update of LegacyShared: %w", err)
 	}
-	if !repo.storedAsVector(param.LegacyNote) {
-		return xerrors.Errorf("invalid update of LegacyNote: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.LegacyNote)
+	if err := repo.checkStoredVector(param.LegacyNote, true); err != nil {
+		return xerrors.Errorf("invalid update of LegacyNote: %w", err)
 	}
 
 	return nil
 }
 
-// storedAsVector is whether the update of a vector field with v keeps it a vector: no update, a deletion,
-// or a firestore.Vector32 or firestore.Vector64 with numbers, also through pointers. A nil pointer or an
-// empty vector would store null or an empty value, which firestore.Delete removes on purpose.
-func (repo *vectoredRepository) storedAsVector(v interface{}) bool {
+// checkStoredVector checks that the update of a vector field with v keeps it a vector that reads back as
+// written: no update, a deletion, or a firestore.Vector32 or firestore.Vector64 of finite numbers, also
+// through pointers, which a field of firestore.Vector32, when narrow is set, reads in the range of float32. A nil
+// pointer or an empty vector would store null or an empty value, which firestore.Delete removes on purpose.
+func (repo *vectoredRepository) checkStoredVector(v interface{}, narrow bool) error {
 	if v == nil || v == firestore.Delete {
-		return true
+		return nil
 	}
 	rv := reflect.ValueOf(v)
 	for rv.Kind() == reflect.Ptr {
 		if rv.IsNil() {
-			return false
+			return xerrors.New("a nil pointer would erase the vector: delete it with firestore.Delete")
 		}
 		rv = rv.Elem()
 	}
 	switch rv.Interface().(type) {
 	case firestore.Vector32, firestore.Vector64:
-		return rv.Len() != 0
+	default:
+		return xerrors.Errorf("%T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", v)
+	}
+	if rv.Len() == 0 {
+		return xerrors.New("an empty vector would erase the vector: delete it with firestore.Delete")
+	}
+	for i := 0; i < rv.Len(); i++ {
+		f := rv.Index(i).Float()
+		if math.IsNaN(f) || math.IsInf(f, 0) || narrow && math.Abs(f) > math.MaxFloat32 {
+			return xerrors.Errorf("%v is not a finite number of the vector field", f)
+		}
 	}
 
-	return false
+	return nil
 }
 
 // GetByName - get by Name
