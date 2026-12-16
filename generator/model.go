@@ -887,16 +887,17 @@ func vectorPathsOf(model *gotypes.Struct, fields []string) []vectorPath {
 		}
 	}
 
-	// A struct is walked once with each node of the update param, which give the same paths by any route.
+	// A struct is walked once with each node of the update param, by its selector, under each path, which
+	// give the same paths by any route.
 	type visit struct {
-		s      *gotypes.Struct
-		prefix string
+		s                *gotypes.Struct
+		selector, prefix string
 	}
 	seen := map[visit]bool{}
 	written := map[string][]string{}
-	var walk func(s *gotypes.Struct, n node, prefix []string)
-	walk = func(s *gotypes.Struct, n node, prefix []string) {
-		key := visit{s, strings.Join(prefix, "\x00")}
+	var walk func(s *gotypes.Struct, n node, selector string, prefix []string)
+	walk = func(s *gotypes.Struct, n node, selector string, prefix []string) {
+		key := visit{s, selector, strings.Join(prefix, "\x00")}
 		if seen[key] {
 			return
 		}
@@ -905,7 +906,7 @@ func vectorPathsOf(model *gotypes.Struct, fields []string) []vectorPath {
 			f := s.Field(i)
 			if f.Embedded() {
 				if inner := goStructOf(f.Type()); inner != nil {
-					walk(inner, n, prefix)
+					walk(inner, n, selector, prefix)
 				}
 				continue
 			}
@@ -919,13 +920,13 @@ func vectorPathsOf(model *gotypes.Struct, fields []string) []vectorPath {
 			}
 			path := append(append([]string{}, prefix...), name)
 			if inner := goStructOf(f.Type()); len(child) > 0 && inner != nil && !updaterLeaf(f.Type()) {
-				walk(inner, child, path)
+				walk(inner, child, selector+"."+f.Name(), path)
 				continue
 			}
 			written[strings.Join(path, "\x00")] = path
 		}
 	}
-	walk(model, root, nil)
+	walk(model, root, "", nil)
 
 	keys := make([]string, 0, len(written))
 	for key := range written {
