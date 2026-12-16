@@ -1921,9 +1921,9 @@ func (repo *vectoredSubRepository) checkVectorUpdates(param *VectoredSubUpdatePa
 }
 
 // checkStoredVector checks that the update of a vector field with v keeps it a vector that reads back as
-// written: no update, a deletion, or a firestore.Vector32 or firestore.Vector64 of finite numbers, also
-// through pointers, which a field of firestore.Vector32, when narrow is set, reads as they are: numbers of
-// float32, which the caller rounds to before the write if it wants to. A nil
+// written: no update, a deletion, or a firestore.Vector32 or firestore.Vector64 of 1 to 2048 finite
+// numbers, also through pointers and interfaces, which a field of firestore.Vector32, when narrow is set,
+// reads as they are: numbers of float32, which the caller rounds to before the write if it wants to. A nil
 // pointer or an empty vector would store null or an empty value, which firestore.Delete removes on purpose.
 func (repo *vectoredSubRepository) checkStoredVector(v interface{}, narrow bool) error {
 	if v == nil || v == firestore.Delete {
@@ -1951,6 +1951,9 @@ func (repo *vectoredSubRepository) checkStoredVector(v interface{}, narrow bool)
 	}
 	if rv.Len() == 0 {
 		return xerrors.New("an empty vector would erase the vector: delete it with firestore.Delete")
+	}
+	if rv.Len() > 2048 {
+		return xerrors.Errorf("a vector of %d numbers is more than the 2048 that Firestore stores", rv.Len())
 	}
 	for i := 0; i < rv.Len(); i++ {
 		f := rv.Index(i).Float()
