@@ -233,6 +233,7 @@ The search param filters the documents before the nearest are taken, with the so
 `IncludeSoftDeleted` is set, but it takes no order, no cursor and no filter of a vector field, nor `CursorKey`,
 `CursorLimit`, `CursorBefore` and `CursorExclusive`: Firestore orders the documents by the distance. The methods
 return an error for the other filters that the aggregations refuse, and for a nil param.
+As with `-aggregation`, a model with an embedded struct that has a name or `-` in its `firestore` tag is refused.
 Firestore needs a vector index of the field, which the emulator does not check, and a composite one with the fields
 that the search param filters by, including `DeletedAt` unless `IncludeSoftDeleted` is set. With indexes, the search
 param takes no index filter: an index filter queries a field of `Indexes` for each token, which would need a composite
