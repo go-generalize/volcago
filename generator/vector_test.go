@@ -1,6 +1,7 @@
 package generator
 
 import (
+	"fmt"
 	"go/token"
 	gotypes "go/types"
 	"reflect"
@@ -307,5 +308,38 @@ func TestPointerCycle(t *testing.T) {
 				t.Errorf("%s(%v) = true, want false", tc.name, typ)
 			}
 		}
+	}
+}
+
+// TestDiamondEmbedding checks that the fields of a struct that embeddings reach by many routes are found
+// once per depth, as the SDK finds them, and not once per route, which grows twice over at each level.
+func TestDiamondEmbedding(t *testing.T) {
+	pkg := gotypes.NewPackage("example.com/model", "model")
+	firestore := gotypes.NewPackage(firestorePackage, "firestore")
+	vector := gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, firestore, vector32Name, nil), gotypes.NewSlice(gotypes.Typ[gotypes.Float32]), nil)
+	embed := func(name string, under *gotypes.Struct) *gotypes.Var {
+		return gotypes.NewField(token.NoPos, pkg, name, gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, pkg, name, nil), under, nil), true)
+	}
+
+	// Both structs of a level embed the two of the level below, so 2^levels routes reach the leaf.
+	const levels = 40
+	pair := []*gotypes.Struct{
+		gotypes.NewStruct([]*gotypes.Var{gotypes.NewField(token.NoPos, pkg, "Leaf", vector, false)}, nil),
+		gotypes.NewStruct([]*gotypes.Var{gotypes.NewField(token.NoPos, pkg, "Other", vector, false)}, nil),
+	}
+	for i := 0; i < levels; i++ {
+		fields := []*gotypes.Var{embed(fmt.Sprintf("A%d", i), pair[0]), embed(fmt.Sprintf("B%d", i), pair[1])}
+		pair = []*gotypes.Struct{gotypes.NewStruct(fields, nil), gotypes.NewStruct(fields, nil)}
+	}
+	root := gotypes.NewStruct([]*gotypes.Var{
+		gotypes.NewField(token.NoPos, pkg, "Top", vector, false),
+		embed("Left", pair[0]),
+		embed("Right", pair[1]),
+	}, nil)
+
+	// More than one route of the same depth reaches Leaf and Other, so the SDK drops them.
+	want := []vectorPath{{Segments: []string{"Top"}, Float32: true}}
+	if got := vectorPathsOf(root); !reflect.DeepEqual(got, want) {
+		t.Errorf("vectorPathsOf() = %+v, want %+v", got, want)
 	}
 }
