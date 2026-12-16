@@ -245,11 +245,11 @@ func TestFindNearestByParam(t *testing.T) {
 	})
 
 	t.Run("Transaction", func(t *testing.T) {
-		if _, err := repo.FindNearestByParamWithTx(ctx, nil, inGroup(group), nearest("embed", 10)); err == nil || !strings.Contains(err.Error(), "needs a transaction") {
+		if _, err := repo.FindNearestByParamWithTx(nil, inGroup(group), nearest("embed", 10)); err == nil || !strings.Contains(err.Error(), "needs a transaction") {
 			t.Errorf("FindNearestByParamWithTx() without a transaction = %v, want an error", err)
 		}
 		err := client.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
-			got, err := repo.FindNearestByParamWithTx(ctx, tx, inGroup(group), nearest("embed", 10))
+			got, err := repo.FindNearestByParamWithTx(tx, inGroup(group), nearest("embed", 10))
 			if err != nil {
 				return err
 			}
@@ -267,7 +267,7 @@ func TestFindNearestByParam(t *testing.T) {
 			if err := tx.Update(repo.GetDocRef(a), []firestore.Update{{Path: "group", Value: group}}); err != nil {
 				return err
 			}
-			_, err := repo.FindNearestByParamWithTx(ctx, tx, inGroup(group), nearest("embed", 10))
+			_, err := repo.FindNearestByParamWithTx(tx, inGroup(group), nearest("embed", 10))
 
 			return err
 		})
@@ -414,7 +414,7 @@ func TestFindNearestByParamSubCollection(t *testing.T) {
 	// A collection group searches under every parent, with a transaction of the client.
 	groupRepo := model.NewVectoredSubCollectionGroupRepository(client)
 	err = client.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
-		got, err := groupRepo.FindNearestByParamWithTx(ctx, tx, param, nearest)
+		got, err := groupRepo.FindNearestByParamWithTx(tx, param, nearest)
 		if err != nil {
 			return err
 		}
