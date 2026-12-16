@@ -476,7 +476,7 @@ func TestFindNearestByParamSubCollection(t *testing.T) {
 		t.Fatalf("%+v", err)
 	}
 
-	// A collection group with a parent would search every parent: it is refused.
+	// A collection group with a parent searches under the parent only.
 	for name, scoped := range map[string]model.VectoredSubRepository{
 		"NewRepositoryByParent": groupRepo.NewRepositoryByParent(parents[0]),
 		"SetParentDoc": func() model.VectoredSubRepository {
@@ -485,8 +485,12 @@ func TestFindNearestByParamSubCollection(t *testing.T) {
 			return r
 		}(),
 	} {
-		if got, err := scoped.FindNearestByParam(ctx, param, nearest); err == nil || !strings.Contains(err.Error(), "takes no parent document") {
-			t.Errorf("%s: FindNearestByParam() of a group with a parent = %d documents, %v, want an error", name, len(got), err)
+		got, err := scoped.FindNearestByParam(ctx, param, nearest)
+		if err != nil {
+			t.Fatalf("%s: %+v", name, err)
+		}
+		if len(got) != 2 || got[0].ID != all[0] || got[1].ID != all[1] {
+			t.Errorf("%s: FindNearestByParam() of a group with a parent = %+v, want the two documents of the first parent", name, got)
 		}
 	}
 
