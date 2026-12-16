@@ -3049,35 +3049,33 @@ func (repo *vectoredRepository) checkVectorUpdates(param *VectoredUpdateParam) e
 	return nil
 }
 
-// checkVectorPaths checks the updates that StrictUpdate writes to the paths at which the SDK stores a
-// vector, as checkVectorUpdates checks the fields: the updater could write a field of the update param to
-// another path than the one of the field that its name selects in Go.
+// checkVectorPaths checks the updates that StrictUpdate writes to a path at which the SDK stores a vector,
+// as checkVectorUpdates checks the fields, whatever field of the update param the updater writes there.
 func (repo *vectoredRepository) checkVectorPaths(updates []firestore.Update) error {
-	paths := []struct {
-		path   firestore.FieldPath
-		narrow bool
-	}{
-		{firestore.FieldPath{"Plain"}, true},
-		{firestore.FieldPath{"detail", "embed"}, true},
-		{firestore.FieldPath{"detail.title"}, true},
-		{firestore.FieldPath{"embed"}, true},
-		{firestore.FieldPath{"embed.v2"}, true},
-		{firestore.FieldPath{"ref"}, true},
-		{firestore.FieldPath{"shared"}, true},
-		{firestore.FieldPath{"wide"}, false},
+	// layout has the fields of the structs that the SDK stores as maps, the model first, that hold a
+	// vector: by name, the index of the struct, or -1 for a firestore.Vector32 and -2 for a
+	// firestore.Vector64.
+	layout := []map[string]int{
+		{"Plain": -1, "detail": 1, "detail.title": -1, "embed": -1, "embed.v2": -1, "ref": -1, "shared": -1, "wide": -2},
+		{"embed": -1},
 	}
 	for _, update := range updates {
-		for _, p := range paths {
-			same := len(update.FieldPath) == len(p.path)
-			for i := 0; same && i < len(p.path); i++ {
-				same = update.FieldPath[i] == p.path[i]
+		at := 0
+		for i, name := range update.FieldPath {
+			next, ok := layout[at][name]
+			if !ok {
+				break
 			}
-			if !same {
+			if next >= 0 {
+				at = next
 				continue
 			}
-			if err := repo.checkStoredVector(update.Value, p.narrow); err != nil {
-				return xerrors.Errorf("invalid update of %q: %w", []string(update.FieldPath), err)
+			if i == len(update.FieldPath)-1 {
+				if err := repo.checkStoredVector(update.Value, next == -1); err != nil {
+					return xerrors.Errorf("invalid update of %q: %w", []string(update.FieldPath), err)
+				}
 			}
+			break
 		}
 	}
 
