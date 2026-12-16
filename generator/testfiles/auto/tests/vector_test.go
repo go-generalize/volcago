@@ -330,6 +330,17 @@ func TestFindNearestByParam(t *testing.T) {
 		if err := repo.StrictUpdate(ctx, b, &model.VectoredUpdateParam{Wide: firestore.Vector64{1e39, 0}}); err != nil {
 			t.Errorf("StrictUpdate() of Wide with 1e39 = %v, want no error", err)
 		}
+		// A vector behind a pointer to an interface is stored as a vector.
+		var inner interface{} = firestore.Vector32{0, 1}
+		if err := repo.StrictUpdate(ctx, b, &model.VectoredUpdateParam{Embed: &inner}); err != nil {
+			t.Errorf("StrictUpdate() of Embed with a pointer to an interface = %v, want no error", err)
+		}
+		// A cycle of pointers is refused rather than followed forever.
+		var cycle interface{}
+		cycle = &cycle
+		if err := repo.StrictUpdate(ctx, b, &model.VectoredUpdateParam{Embed: cycle}); err == nil || !strings.Contains(err.Error(), "invalid update of") {
+			t.Errorf("StrictUpdate() of Embed with a cycle = %v, want an error", err)
+		}
 		// A pointer to a vector and a defined pointer type are stored as vectors.
 		if err := repo.StrictUpdate(ctx, b, &model.VectoredUpdateParam{Wide: v64(1, 0), Ref: v32(1, 1)}); err != nil {
 			t.Fatalf("%+v", err)
