@@ -552,3 +552,37 @@ func TestFindNearestByParamMetaPath(t *testing.T) {
 		t.Errorf("Get() after the refused update = %+v, %v, want the document as it was", got, err)
 	}
 }
+
+// TestFindNearestByParamSelector checks that StrictUpdate checks the path that it writes a field of the
+// update param to, which can be another one than that of the field that its name selects in Go.
+func TestFindNearestByParamSelector(t *testing.T) {
+	client := initFirestoreClient(t)
+	ctx := context.Background()
+	repo := model.NewVectoredSelectorRepository(client)
+
+	subject := &model.VectoredSelector{Embed: firestore.Vector32{1, 0}}
+	subject.VectoredSelectorLegacy.Detail.V = firestore.Vector32{0, 1}
+	id, err := repo.Insert(ctx, subject)
+	if err != nil {
+		t.Fatalf("%+v", err)
+	}
+	t.Cleanup(func() {
+		if err := repo.DeleteByID(ctx, id); err != nil {
+			t.Errorf("%+v", err)
+		}
+	})
+
+	param := &model.VectoredSelectorUpdateParam{}
+	param.Detail.V = []float32{9, 9}
+	if err := repo.StrictUpdate(ctx, id, param); err == nil || !strings.Contains(err.Error(), "invalid update of") {
+		t.Errorf("StrictUpdate() with a slice = %v, want an error", err)
+	}
+	got, err := repo.Get(ctx, id)
+	if err != nil || !reflect.DeepEqual(got.VectoredSelectorLegacy.Detail.V, firestore.Vector32{0, 1}) {
+		t.Errorf("Get() after the refused update = %+v, %v, want the document as it was", got, err)
+	}
+	param.Detail.V = firestore.Vector32{1, 1}
+	if err := repo.StrictUpdate(ctx, id, param); err != nil {
+		t.Errorf("StrictUpdate() with a vector = %v, want no error", err)
+	}
+}

@@ -201,6 +201,7 @@ func TestStoredTypeAt(t *testing.T) {
 		return gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, p, name, nil), under, nil)
 	}
 	vector32 := named(firestore, vector32Name, gotypes.NewSlice(gotypes.Typ[gotypes.Float32]))
+	vector64 := named(firestore, vector64Name, gotypes.NewSlice(gotypes.Typ[gotypes.Float64]))
 	str := gotypes.Typ[gotypes.String]
 	// A field is given by its name, type and firestore tag, and is embedded when its name is empty.
 	type field struct {
@@ -226,7 +227,7 @@ func TestStoredTypeAt(t *testing.T) {
 	}
 	const (
 		note, shared, plain, twin, parent, value = "note", "shared", "Plain", "twin", "Parent", "value"
-		dotted, info, title, hidden              = "info.title", "info", "title", "Hid"
+		dotted, info, title, hidden, wide        = "info.title", "info", "title", "Hid", "wide"
 	)
 
 	// Embedded is one level deeper than the fields of root.
@@ -250,6 +251,7 @@ func TestStoredTypeAt(t *testing.T) {
 		field{"DotVec", dotted, vector32},
 		field{"Info", info, structOf(field{"Title", title, str})},
 		field{hidden, "-", vector32},
+		field{"Broad", wide, gotypes.NewPointer(vector64)},
 	)
 
 	for _, tc := range []struct {
@@ -269,5 +271,18 @@ func TestStoredTypeAt(t *testing.T) {
 		if ok != tc.stored || ok && vectorType(typ) != tc.vector {
 			t.Errorf("storedTypeAt(%q) = %v, %v, want a vector %v, stored %v", tc.path, typ, ok, tc.vector, tc.stored)
 		}
+	}
+
+	// The updater writes the vectors at the paths of the fields that the SDK stores, which vectorPathsOf
+	// lists for StrictUpdate to check, not at those that the names of the fields select in Go.
+	want := []vectorPath{
+		{Segments: []string{parent, value}, Float32: true},
+		{Segments: []string{plain}, Float32: true},
+		{Segments: []string{dotted}, Float32: true},
+		{Segments: []string{shared}, Float32: true},
+		{Segments: []string{wide}, Float32: false},
+	}
+	if got := vectorPathsOf(root); !reflect.DeepEqual(got, want) {
+		t.Errorf("vectorPathsOf() = %+v, want %+v", got, want)
 	}
 }
