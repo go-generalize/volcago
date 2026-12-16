@@ -919,7 +919,7 @@ func vectorPathsOf(model *gotypes.Struct, fields []string) []vectorPath {
 				name = tag
 			}
 			path := append(append([]string{}, prefix...), name)
-			if inner := goStructOf(f.Type()); len(child) > 0 && inner != nil && !updaterLeaf(f.Type()) {
+			if inner := updaterStruct(f.Type()); len(child) > 0 && inner != nil && !updaterLeaf(f.Type()) {
 				walk(inner, child, selector+"."+f.Name(), path)
 				continue
 			}
@@ -945,6 +945,18 @@ func vectorPathsOf(model *gotypes.Struct, fields []string) []vectorPath {
 	}
 
 	return res
+}
+
+// updaterStruct is the struct that the updater of StrictUpdate writes the fields of, for a field of t: the
+// struct of t, or that t points to, through one pointer only, as the updater follows it. It is nil when the
+// updater writes the field as a whole.
+func updaterStruct(t gotypes.Type) *gotypes.Struct {
+	if p, ok := t.Underlying().(*gotypes.Pointer); ok {
+		t = p.Elem()
+	}
+	s, _ := t.Underlying().(*gotypes.Struct)
+
+	return s
 }
 
 // updaterLeaf is whether the updater of StrictUpdate writes a field of t as one value, as isReservedType of
