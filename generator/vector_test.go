@@ -1,0 +1,131 @@
+package generator
+
+import (
+	"go/token"
+	gotypes "go/types"
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+)
+
+// vectorModel is a model with the fields that the Firestore SDK stores as vectors and those that it does
+// not, with their Firestore names.
+func vectorModel() (*gotypes.Struct, []*FieldInfo) {
+	field := func(name string, typ gotypes.Type) *gotypes.Var {
+		return gotypes.NewField(token.NoPos, nil, name, typ, false)
+	}
+	firestore := gotypes.NewPackage(firestorePackage, "firestore")
+	model := gotypes.NewPackage("example.com/model", "model")
+	named := func(pkg *gotypes.Package, name string, under gotypes.Type) *gotypes.Named {
+		return gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, pkg, name, nil), under, nil)
+	}
+	vector32 := named(firestore, vector32Name, gotypes.NewSlice(gotypes.Typ[gotypes.Float32]))
+	vector64 := named(firestore, vector64Name, gotypes.NewSlice(gotypes.Typ[gotypes.Float64]))
+	inner := gotypes.NewStruct([]*gotypes.Var{field("Embed", vector32)}, []string{`firestore:"embed"`})
+
+	fields := []struct {
+		name, tag string
+		typ       gotypes.Type
+	}{
+		{"V32", "v32", vector32},
+		{"V64", "v64", vector64},
+		{"Ptr", "ptr", gotypes.NewPointer(vector64)},
+		{"PtrPtr", "ptrptr", gotypes.NewPointer(gotypes.NewPointer(vector32))},
+		// A defined pointer type, as type Ref *firestore.Vector32, is stored as the vector it points to.
+		{"Ref", "ref", named(model, "Ref", gotypes.NewPointer(vector32))},
+		{"Detail", "detail", inner},
+		// A type defined on a vector, as type E firestore.Vector32, is stored as an array.
+		{"Own", "own", named(model, "Own", vector32.Underlying())},
+		{"Floats", "floats", gotypes.NewSlice(gotypes.Typ[gotypes.Float32])},
+		{"Any", "any", gotypes.NewInterfaceType(nil, nil)},
+		// Another package of the same name is not the SDK.
+		{"Fake", "fake", named(gotypes.NewPackage("example.com/firestore", "firestore"), vector32Name, vector32.Underlying())},
+		{"Skipped", "-", vector32},
+		{"Twin", "twin", vector32},
+		{"Twin2", "twin", vector32},
+	}
+	vars := make([]*gotypes.Var, 0, len(fields))
+	tags := make([]string, 0, len(fields))
+	infos := make([]*FieldInfo, 0, len(fields))
+	for _, f := range fields {
+		vars = append(vars, field(f.name, f.typ))
+		tags = append(tags, `firestore:"`+f.tag+`"`)
+		infos = append(infos, &FieldInfo{Field: f.name, FsTag: f.tag})
+	}
+	infos = append(infos, &FieldInfo{Field: "Detail.Embed", FsTag: "detail.embed"})
+
+	return gotypes.NewStruct(vars, tags), infos
+}
+
+// TestVectorPaths checks that FindNearestByParam takes the fields that the Firestore SDK stores as vectors:
+// firestore.Vector32 and firestore.Vector64 and pointers to them, also through a defined pointer type, but
+// not a type defined on one, a slice, an interface or a field that the SDK does not store at its name.
+func TestVectorPaths(t *testing.T) {
+	model, infos := vectorModel()
+	p := templateParameter{FieldInfos: infos, vectorPath: newStoredFields(model).vector}
+
+	var got []string
+	for _, path := range p.VectorPaths() {
+		got = append(got, path.Name)
+		if strings.Join(path.Segments, ".") != path.Name {
+			t.Errorf("path %+v does not match its name", path)
+		}
+	}
+	sort.Strings(got)
+	want := []string{"detail.embed", "ptr", "ptrptr", "ref", "v32", "v64"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("VectorPaths() = %v, want %v", got, want)
+	}
+	if !p.HasSearchedVector() {
+		t.Error("HasSearchedVector() = false, want true")
+	}
+
+	// A vector in a nested struct alone is not searched.
+	nested := templateParameter{FieldInfos: []*FieldInfo{{Field: "Detail.Embed", FsTag: "detail.embed"}}, vectorPath: p.vectorPath}
+	if len(nested.VectorPaths()) != 1 || nested.HasSearchedVector() {
+		t.Errorf("a nested vector: VectorPaths() = %v, HasSearchedVector() = %v, want it and false",
+			nested.VectorPaths(), nested.HasSearchedVector())
+	}
+
+	// Without -vector-search there are none.
+	if got := (templateParameter{FieldInfos: infos}).VectorPaths(); len(got) != 0 {
+		t.Errorf("VectorPaths() without vectorPath = %v, want none", got)
+	}
+}
+
+// TestVectorSearchWithoutVector checks that -vector-search refuses a model without a vector to search by,
+// which would give a method that finds nothing, and the embedded struct that -aggregation refuses.
+func TestVectorSearchWithoutVector(t *testing.T) {
+	for _, tc := range []struct {
+		name, src, want string
+	}{
+		{
+			name: "no vector",
+			src:  "package model\n\ntype Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n\tFloats []float32 `firestore:\"floats\"`\n}\n",
+			want: "-vector-search needs a field of firestore.Vector32 or firestore.Vector64",
+		},
+		{
+			name: "tagged embedding",
+			src: "package model\n\ntype Stats struct {\n\tAmount int `firestore:\"amount\"`\n}\n\n" +
+				"type Model struct {\n\tID string `firestore:\"-\" firestore_key:\"\"`\n\tStats `firestore:\"stats\"`\n}\n",
+			want: "-vector-search does not support the embedded field Stats",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gen, err := NewGenerator(writeModule(t, tc.src))
+			if err != nil {
+				t.Fatalf("NewGenerator failed: %+v", err)
+			}
+			opt := NewDefaultGenerateOption()
+			opt.VectorSearch = true
+			_, err = gen.Render("Model", opt)
+			checkError(t, err, tc.want)
+
+			// Without -vector-search the model is generated as before.
+			if _, err := gen.Render("Model", NewDefaultGenerateOption()); err != nil {
+				t.Fatalf("Render without -vector-search failed: %+v", err)
+			}
+		})
+	}
+}
