@@ -142,11 +142,20 @@ func NewVectoredSubRepository(firestoreClient *firestore.Client, parentDocument 
 }
 
 // NewVectoredSubCollectionGroupRepository - constructor
+//
+// The repository searches the documents of every parent. Once a parent document is set with SetParentDoc or
+// NewRepositoryByParent, it works on the collection of that parent only, as the repository of NewVectoredSubRepository does,
+// and Free makes it search every parent again.
 func NewVectoredSubCollectionGroupRepository(firestoreClient *firestore.Client) VectoredSubRepository {
-	return &vectoredSubRepository{
-		collectionName:  "VectoredSub",
-		collectionGroup: firestoreClient.CollectionGroup("VectoredSub"),
-	}
+	repo := NewVectoredSubRepository(firestoreClient, nil).(*vectoredSubRepository)
+	repo.collectionGroup = firestoreClient.CollectionGroup("VectoredSub")
+
+	return repo
+}
+
+// isCollectionGroup is whether the repository works on the collection group, which it does until a parent document is set.
+func (repo *vectoredSubRepository) isCollectionGroup() bool {
+	return repo.collectionGroup != nil && repo.parentDocument == nil
 }
 
 func (repo *vectoredSubRepository) beforeInsert(ctx context.Context, subject *VectoredSub) error {
@@ -294,7 +303,7 @@ func (repo *vectoredSubRepository) afterDeleteByID(ctx context.Context, afters [
 
 // GetCollection - *firestore.CollectionRef getter
 func (repo *vectoredSubRepository) GetCollection() *firestore.CollectionRef {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil
 	}
 	return repo.parentDocument.Collection(repo.collectionName)
@@ -307,7 +316,7 @@ func (repo *vectoredSubRepository) GetCollectionName() string {
 
 // GetDocRef - *firestore.DocumentRef getter
 func (repo *vectoredSubRepository) GetDocRef(id string) *firestore.DocumentRef {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil
 	}
 	return repo.GetCollection().Doc(id)
@@ -318,7 +327,7 @@ func (repo *vectoredSubRepository) RunInTransaction() func(ctx context.Context, 
 	return repo.firestoreClient.RunTransaction
 }
 
-// SetParentDoc - parent document setter
+// SetParentDoc - parent document setter. A repository of the collection group works on the collection of the parent only afterwards.
 func (repo *vectoredSubRepository) SetParentDoc(doc *firestore.DocumentRef) {
 	if doc == nil {
 		return
@@ -326,7 +335,8 @@ func (repo *vectoredSubRepository) SetParentDoc(doc *firestore.DocumentRef) {
 	repo.parentDocument = doc
 }
 
-// NewRepositoryByParent - Returns new instance with setting parent document
+// NewRepositoryByParent - Returns new instance with setting parent document. It leaves repo as it is: one of the collection group
+// still searches every parent, and the new one works on the collection of the parent only.
 func (repo vectoredSubRepository) NewRepositoryByParent(doc *firestore.DocumentRef) VectoredSubRepository {
 	if doc == nil {
 		return &repo
@@ -335,7 +345,7 @@ func (repo vectoredSubRepository) NewRepositoryByParent(doc *firestore.DocumentR
 	return &repo
 }
 
-// Free - parent document releaser
+// Free - parent document releaser. A repository of the collection group searches every parent again.
 func (repo *vectoredSubRepository) Free() {
 	repo.parentDocument = nil
 }
@@ -380,7 +390,7 @@ func (repo *vectoredSubRepository) SearchByParam(ctx context.Context, param *Vec
 
 // Get - get `VectoredSub` by `VectoredSub.ID`
 func (repo *vectoredSubRepository) Get(ctx context.Context, id string, opts ...GetOption) (*VectoredSub, error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 	doc := repo.GetDocRef(id)
@@ -389,7 +399,7 @@ func (repo *vectoredSubRepository) Get(ctx context.Context, id string, opts ...G
 
 // GetWithDoc - get `VectoredSub` by *firestore.DocumentRef
 func (repo *vectoredSubRepository) GetWithDoc(ctx context.Context, doc *firestore.DocumentRef, opts ...GetOption) (*VectoredSub, error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 	return repo.get(ctx, doc, opts...)
@@ -398,7 +408,7 @@ func (repo *vectoredSubRepository) GetWithDoc(ctx context.Context, doc *firestor
 // Insert - insert of `VectoredSub`
 // When an after middleware returns an error, the error is returned with the id, and the data stays inserted.
 func (repo *vectoredSubRepository) Insert(ctx context.Context, subject *VectoredSub) (_ string, err error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return "", ErrNotAvailableCG
 	}
 	afters := repo.afterMiddlewares()
@@ -421,7 +431,7 @@ func (repo *vectoredSubRepository) Insert(ctx context.Context, subject *Vectored
 // Update - update of `VectoredSub`
 // When an after middleware returns an error, the error is returned, and the data stays updated.
 func (repo *vectoredSubRepository) Update(ctx context.Context, subject *VectoredSub) (err error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 	afters := repo.afterMiddlewares()
@@ -462,7 +472,7 @@ func (repo *vectoredSubRepository) Update(ctx context.Context, subject *Vectored
 
 // StrictUpdate - strict update of `VectoredSub`
 func (repo *vectoredSubRepository) StrictUpdate(ctx context.Context, id string, param *VectoredSubUpdateParam, opts ...firestore.Precondition) error {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 	return repo.strictUpdate(ctx, id, param, opts...)
@@ -471,7 +481,7 @@ func (repo *vectoredSubRepository) StrictUpdate(ctx context.Context, id string, 
 // Delete - delete of `VectoredSub`
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *vectoredSubRepository) Delete(ctx context.Context, subject *VectoredSub, opts ...DeleteOption) (err error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 	afters := repo.afterMiddlewares()
@@ -531,7 +541,7 @@ func (repo *vectoredSubRepository) deleteSubject(ctx context.Context, subject *V
 // DeleteByID - delete `VectoredSub` by `VectoredSub.ID`
 // When an after middleware returns an error, the error is returned, and the data stays deleted.
 func (repo *vectoredSubRepository) DeleteByID(ctx context.Context, id string, opts ...DeleteOption) (err error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 	// The after middleware are taken before anything is read.
@@ -558,7 +568,7 @@ func (repo *vectoredSubRepository) deleteWithAfters(ctx context.Context, afters 
 
 // GetMulti - get `VectoredSub` in bulk by array of `VectoredSub.ID`
 func (repo *vectoredSubRepository) GetMulti(ctx context.Context, ids []string, opts ...GetOption) ([]*VectoredSub, error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 	return repo.getMulti(ctx, ids, opts...)
@@ -568,7 +578,7 @@ func (repo *vectoredSubRepository) GetMulti(ctx context.Context, ids []string, o
 // The after middleware are called for each subject once all the batches are committed.
 // When one of them returns an error, the error is returned with the ids, and the data stays inserted.
 func (repo *vectoredSubRepository) InsertMulti(ctx context.Context, subjects []*VectoredSub) (_ []string, er error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 
@@ -657,7 +667,7 @@ func (repo *vectoredSubRepository) InsertMulti(ctx context.Context, subjects []*
 // The after middleware are called for each subject once all the batches are committed.
 // When one of them returns an error, the error is returned, and the data stays updated.
 func (repo *vectoredSubRepository) UpdateMulti(ctx context.Context, subjects []*VectoredSub) (er error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 
@@ -737,7 +747,7 @@ func (repo *vectoredSubRepository) UpdateMulti(ctx context.Context, subjects []*
 // The after middleware are called for each subject once all the batches are committed.
 // When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *vectoredSubRepository) DeleteMulti(ctx context.Context, subjects []*VectoredSub, opts ...DeleteOption) (er error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 	return repo.deleteMulti(ctx, repo.afterMiddlewares(), subjects, opts...)
@@ -809,7 +819,7 @@ func (repo *vectoredSubRepository) deleteMulti(ctx context.Context, afters []Vec
 // The after middleware are called once all the batches are committed.
 // When one of them returns an error, the error is returned, and the data stays deleted.
 func (repo *vectoredSubRepository) DeleteMultiByIDs(ctx context.Context, ids []string, opts ...DeleteOption) (er error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 	// The after middleware are taken before anything is read.
@@ -865,7 +875,7 @@ func (repo *vectoredSubRepository) SearchByParamWithTx(tx *firestore.Transaction
 
 // GetWithTx - get `VectoredSub` by `VectoredSub.ID` in transaction
 func (repo *vectoredSubRepository) GetWithTx(tx *firestore.Transaction, id string, opts ...GetOption) (*VectoredSub, error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 	doc := repo.GetDocRef(id)
@@ -874,7 +884,7 @@ func (repo *vectoredSubRepository) GetWithTx(tx *firestore.Transaction, id strin
 
 // GetWithDocWithTx - get `VectoredSub` by *firestore.DocumentRef in transaction
 func (repo *vectoredSubRepository) GetWithDocWithTx(tx *firestore.Transaction, doc *firestore.DocumentRef, opts ...GetOption) (*VectoredSub, error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 	return repo.get(tx, doc, opts...)
@@ -882,7 +892,7 @@ func (repo *vectoredSubRepository) GetWithDocWithTx(tx *firestore.Transaction, d
 
 // InsertWithTx - insert of `VectoredSub` in transaction
 func (repo *vectoredSubRepository) InsertWithTx(ctx context.Context, tx *firestore.Transaction, subject *VectoredSub) (_ string, err error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return "", ErrNotAvailableCG
 	}
 	if err := repo.beforeInsert(context.WithValue(ctx, transactionInProgressKey{}, tx), subject); err != nil {
@@ -894,7 +904,7 @@ func (repo *vectoredSubRepository) InsertWithTx(ctx context.Context, tx *firesto
 
 // UpdateWithTx - update of `VectoredSub` in transaction
 func (repo *vectoredSubRepository) UpdateWithTx(ctx context.Context, tx *firestore.Transaction, subject *VectoredSub) (err error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 	if err := repo.beforeUpdate(context.WithValue(ctx, transactionInProgressKey{}, tx), nil, subject); err != nil {
@@ -906,7 +916,7 @@ func (repo *vectoredSubRepository) UpdateWithTx(ctx context.Context, tx *firesto
 
 // StrictUpdateWithTx - strict update of `VectoredSub` in transaction
 func (repo *vectoredSubRepository) StrictUpdateWithTx(tx *firestore.Transaction, id string, param *VectoredSubUpdateParam, opts ...firestore.Precondition) error {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 	return repo.strictUpdate(tx, id, param, opts...)
@@ -914,7 +924,7 @@ func (repo *vectoredSubRepository) StrictUpdateWithTx(tx *firestore.Transaction,
 
 // DeleteWithTx - delete of `VectoredSub` in transaction
 func (repo *vectoredSubRepository) DeleteWithTx(ctx context.Context, tx *firestore.Transaction, subject *VectoredSub, opts ...DeleteOption) (err error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 	if err := repo.beforeDelete(context.WithValue(ctx, transactionInProgressKey{}, tx), subject, opts...); err != nil {
@@ -926,7 +936,7 @@ func (repo *vectoredSubRepository) DeleteWithTx(ctx context.Context, tx *firesto
 
 // DeleteByIDWithTx - delete `VectoredSub` by `VectoredSub.ID` in transaction
 func (repo *vectoredSubRepository) DeleteByIDWithTx(ctx context.Context, tx *firestore.Transaction, id string, opts ...DeleteOption) (err error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 	subject, err := repo.Get(context.Background(), id)
@@ -943,7 +953,7 @@ func (repo *vectoredSubRepository) DeleteByIDWithTx(ctx context.Context, tx *fir
 
 // GetMultiWithTx - get `VectoredSub` in bulk by array of `VectoredSub.ID` in transaction
 func (repo *vectoredSubRepository) GetMultiWithTx(tx *firestore.Transaction, ids []string, opts ...GetOption) ([]*VectoredSub, error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 	return repo.getMulti(tx, ids, opts...)
@@ -957,7 +967,7 @@ func (repo *vectoredSubRepository) GetMultiWithTx(tx *firestore.Transaction, ids
 // written in tx before the call or taken by another writer meanwhile, make the commit of tx fail. As with
 // InsertWithTx, the unique records written in tx are not seen by the methods called after it in tx (DeleteWithTx).
 func (repo *vectoredSubRepository) InsertMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*VectoredSub) (_ []string, er error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return nil, ErrNotAvailableCG
 	}
 	ctx = context.WithValue(ctx, transactionInProgressKey{}, tx)
@@ -992,7 +1002,7 @@ func (repo *vectoredSubRepository) InsertMultiWithTx(ctx context.Context, tx *fi
 
 // UpdateMultiWithTx - bulk update of `VectoredSub` in transaction
 func (repo *vectoredSubRepository) UpdateMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*VectoredSub) (er error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 	ctx = context.WithValue(ctx, transactionInProgressKey{}, tx)
@@ -1014,7 +1024,7 @@ func (repo *vectoredSubRepository) UpdateMultiWithTx(ctx context.Context, tx *fi
 
 // DeleteMultiWithTx - bulk delete of `VectoredSub` in transaction
 func (repo *vectoredSubRepository) DeleteMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*VectoredSub, opts ...DeleteOption) (er error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 
@@ -1050,7 +1060,7 @@ func (repo *vectoredSubRepository) DeleteMultiWithTx(ctx context.Context, tx *fi
 
 // DeleteMultiByIDWithTx - delete `VectoredSub` in bulk by array of `VectoredSub.ID` in transaction
 func (repo *vectoredSubRepository) DeleteMultiByIDsWithTx(ctx context.Context, tx *firestore.Transaction, ids []string, opts ...DeleteOption) (er error) {
-	if repo.collectionGroup != nil {
+	if repo.isCollectionGroup() {
 		return ErrNotAvailableCG
 	}
 
@@ -1376,7 +1386,7 @@ func (repo *vectoredSubRepository) cursorError(qc *QueryChainer, ordered bool) e
 // CursorKey replaces the cursors of the QueryChainers.
 func (repo *vectoredSubRepository) buildSearchQuery(param *VectoredSubSearchParam, strict bool) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
 	query = func() firestore.Query {
-		if repo.collectionGroup != nil {
+		if repo.isCollectionGroup() {
 			return repo.collectionGroup.Query
 		}
 		return repo.GetCollection().Query
@@ -1410,7 +1420,7 @@ func (repo *vectoredSubRepository) buildSearchQuery(param *VectoredSubSearchPara
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: the field has no index to filter by")
 		}
 		// A repository of a collection group has no references to filter its documents by.
-		if strict && repo.collectionGroup != nil && len(param.ID.QueryGroup) != 0 {
+		if strict && repo.isCollectionGroup() && len(param.ID.QueryGroup) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of ID: a collection group has no document references to filter by")
 		}
 		for _, chain := range param.ID.QueryGroup {
@@ -1687,7 +1697,7 @@ func (repo *vectoredSubRepository) search(v interface{}, param *VectoredSubSearc
 		if q != nil {
 			return *q
 		}
-		if repo.collectionGroup != nil {
+		if repo.isCollectionGroup() {
 			return repo.collectionGroup.Query
 		}
 		return repo.GetCollection().Query
@@ -1775,11 +1785,6 @@ func (repo *vectoredSubRepository) nearestQuery(param *VectoredSubSearchParam, n
 	// GetCollection needs the parent document, which a repository made without one or freed has not.
 	if repo.parentDocument == nil && repo.collectionGroup == nil {
 		return vq, xerrors.New("the vector search needs a parent document or a collection group")
-	}
-	// SetParentDoc and NewRepositoryByParent keep the collection group, which the query would search
-	// instead of the parent: refuse it rather than return the documents of other parents.
-	if repo.parentDocument != nil && repo.collectionGroup != nil {
-		return vq, xerrors.New("the vector search of a collection group takes no parent document: make the repository with the parent instead")
 	}
 
 	var path firestore.FieldPath
