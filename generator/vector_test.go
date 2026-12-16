@@ -141,3 +141,25 @@ func TestVectorSearchWithoutVector(t *testing.T) {
 		})
 	}
 }
+
+// TestVectorUpdates checks that StrictUpdate checks the fields of the update param that are vectors in Go,
+// also those with a dot in their Firestore name, which the search does not take, but not a unique field,
+// which the update param does not have.
+func TestVectorUpdates(t *testing.T) {
+	// The fields of vectors in Go end with Vec.
+	p := templateParameter{
+		FieldInfos: []*FieldInfo{
+			{Field: "EmbVec", FsTag: "emb"},
+			{Field: "DotVec", FsTag: "emb.v2"},
+			{Field: "UniqueVec", FsTag: "uniqueVec", IsUnique: true},
+			{Field: "Title", FsTag: "title"},
+		},
+		vectorField: func(field string) bool { return strings.HasSuffix(field, "Vec") },
+	}
+	if got, want := p.VectorUpdates(), p.FieldInfos[:2]; !reflect.DeepEqual(got, want) {
+		t.Errorf("VectorUpdates() = %v, want %v", got, want)
+	}
+	if got := (templateParameter{FieldInfos: p.FieldInfos}).VectorUpdates(); len(got) != 0 {
+		t.Errorf("VectorUpdates() without vectorField = %v, want none", got)
+	}
+}

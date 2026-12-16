@@ -77,6 +77,9 @@ type templateParameter struct {
 	VectorSearch bool
 	// vectorPath gives whether the Firestore SDK stores a vector at a path. It is nil without VectorSearch.
 	vectorPath func(path string) bool
+	// vectorField gives whether the field of a name, such as A.B, is a vector in Go. It is nil without
+	// VectorSearch or when the struct is not known.
+	vectorField func(field string) bool
 	// storedPath gives whether the Firestore SDK stores a field at a path, and whether it stores the
 	// value of the Go type there and not one of its own, such as BSONInt32, which it stores as a map. It
 	// is nil when they are not known.
@@ -275,14 +278,28 @@ type aggregationPath struct {
 	Segments []string
 	// Field is the name of the field in Go, such as A.B, by which the search param has it.
 	Field string
-	// Updated is whether the update param has the field, which it does not for a unique field or the key.
-	Updated bool
 }
 
 func newAggregationPath(fi *FieldInfo) aggregationPath {
-	return aggregationPath{
-		Name: fi.FsTag, Segments: strings.Split(fi.FsTag, "."), Field: fi.Field, Updated: !fi.IsUnique && !fi.IsDocumentID,
+	return aggregationPath{Name: fi.FsTag, Segments: strings.Split(fi.FsTag, "."), Field: fi.Field}
+}
+
+// VectorUpdates are the fields of the update param that are vectors in Go, which StrictUpdate checks
+// whatever their Firestore names: also those that FindNearestByParam does not take.
+func (p templateParameter) VectorUpdates() []*FieldInfo {
+	if p.vectorField == nil {
+		return nil
 	}
+
+	var res []*FieldInfo
+	for _, fi := range p.FieldInfos {
+		// The update param has no unique field and no key, as GenerateUpdateParam leaves them out.
+		if !fi.IsUnique && !fi.IsDocumentID && p.vectorField(fi.Field) {
+			res = append(res, fi)
+		}
+	}
+
+	return res
 }
 
 // AggregationPaths are the NumericFields with their paths. A Firestore name of them has no dot but

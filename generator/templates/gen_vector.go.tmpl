@@ -226,12 +226,10 @@ func (repo *{{ .RepositoryStructName }}) checkVectorUpdates(param *{{ .StructNam
 	if param == nil {
 		return nil
 	}
-{{- range .VectorPaths }}
-{{- 	if .Updated }}
+{{- range .VectorUpdates }}
 	if !repo.storedAsVector(param.{{ .Field }}) {
 		return xerrors.Errorf("invalid update of {{ .Field }}: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.{{ .Field }})
 	}
-{{- 	end }}
 {{- end }}
 
 	return nil

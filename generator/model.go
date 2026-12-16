@@ -95,6 +95,9 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 		}
 		if g.parsed.goNamed != nil {
 			g.param.selectedPath = g.selectedPath
+			if g.opt.VectorSearch {
+				g.param.vectorField = g.selectedVector
+			}
 		}
 		g.param.deletedAtWithoutNull = g.selectedWithoutNull(metaDeletedAt)
 		if name := taggedEmbedding(g.parsed.goStruct, map[*gotypes.Struct]bool{}); name != "" {
@@ -719,6 +722,22 @@ func (g *modelBuilder) selectedPath(name string) (string, bool) {
 	}
 
 	return strings.Join(segments, "."), true
+}
+
+// selectedVector is whether the field that name, such as A or A.B, selects on a pointer to the model is a
+// vector of the Firestore SDK, or a pointer to one, whatever its Firestore name.
+func (g *modelBuilder) selectedVector(name string) bool {
+	var t gotypes.Type = gotypes.NewPointer(g.parsed.goNamed)
+	for _, part := range strings.Split(name, ".") {
+		obj, _, _ := gotypes.LookupFieldOrMethod(t, true, g.parsed.goPkg, part)
+		v, ok := obj.(*gotypes.Var)
+		if !ok {
+			return false
+		}
+		t = v.Type()
+	}
+
+	return vectorType(t)
 }
 
 // selectedWithoutNull is whether the field that name selects on a pointer to the model has an option in
