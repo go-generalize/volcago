@@ -1288,6 +1288,9 @@ func (repo *vectoredRepository) strictUpdate(v interface{}, id string, param *Ve
 		return err
 	}
 	updates := updater(Vectored{}, param)
+	if err := repo.checkVectorPaths(updates); err != nil {
+		return err
+	}
 
 	switch x := v.(type) {
 	case *firestore.Transaction:
@@ -3041,6 +3044,41 @@ func (repo *vectoredRepository) checkVectorUpdates(param *VectoredUpdateParam) e
 	}
 	if err := repo.checkStoredVector(param.LegacyWide, true); err != nil {
 		return xerrors.Errorf("invalid update of LegacyWide: %w", err)
+	}
+
+	return nil
+}
+
+// checkVectorPaths checks the updates that StrictUpdate writes to the paths at which the SDK stores a
+// vector, as checkVectorUpdates checks the fields: the updater could write a field of the update param to
+// another path than the one of the field that its name selects in Go.
+func (repo *vectoredRepository) checkVectorPaths(updates []firestore.Update) error {
+	paths := []struct {
+		path   firestore.FieldPath
+		narrow bool
+	}{
+		{firestore.FieldPath{"Plain"}, true},
+		{firestore.FieldPath{"detail", "embed"}, true},
+		{firestore.FieldPath{"detail.title"}, true},
+		{firestore.FieldPath{"embed"}, true},
+		{firestore.FieldPath{"embed.v2"}, true},
+		{firestore.FieldPath{"ref"}, true},
+		{firestore.FieldPath{"shared"}, true},
+		{firestore.FieldPath{"wide"}, false},
+	}
+	for _, update := range updates {
+		for _, p := range paths {
+			same := len(update.FieldPath) == len(p.path)
+			for i := 0; same && i < len(p.path); i++ {
+				same = update.FieldPath[i] == p.path[i]
+			}
+			if !same {
+				continue
+			}
+			if err := repo.checkStoredVector(update.Value, p.narrow); err != nil {
+				return xerrors.Errorf("invalid update of %q: %w", []string(update.FieldPath), err)
+			}
+		}
 	}
 
 	return nil
