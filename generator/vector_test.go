@@ -160,9 +160,10 @@ func TestVectorUpdates(t *testing.T) {
 			{Field: "Title", FsTag: title},
 			// A deeper field of another type that writes to the path of a vector is checked too.
 			{Field: "DeepLegacy", FsTag: emb},
-			// A deeper vector at the path of a field of another type is not stored there by the SDK.
+			// A deeper vector at the path of a field of another type is not stored there by the SDK, which
+			// leaves the field unchecked, but is checked itself.
 			{Field: "DeepShadowVec", FsTag: title},
-			// Two vectors of the same depth at one path are dropped by the SDK.
+			// Two vectors of the same depth at one path are dropped by the SDK, but are checked.
 			{Field: "PairVec", FsTag: pair},
 			{Field: "Pair2Vec", FsTag: pair},
 		},
@@ -175,7 +176,9 @@ func TestVectorUpdates(t *testing.T) {
 			return 1, true, true
 		},
 	}
-	if got, want := p.VectorUpdates(), append(p.FieldInfos[:2:2], p.FieldInfos[4]); !reflect.DeepEqual(got, want) {
+	// A vector in Go is checked even where the SDK stores another field or none.
+	want := []*FieldInfo{p.FieldInfos[0], p.FieldInfos[1], p.FieldInfos[4], p.FieldInfos[5], p.FieldInfos[6], p.FieldInfos[7]}
+	if got := p.VectorUpdates(); !reflect.DeepEqual(got, want) {
 		t.Errorf("VectorUpdates() = %v, want %v", got, want)
 	}
 
@@ -202,7 +205,8 @@ func TestVectorUpdates(t *testing.T) {
 	}
 
 	// Of two fields of the same depth, the SDK stores the one that its tag names: a vector named by its tag
-	// over a field named after itself, which is checked too, but not one named after itself.
+	// over a field named after itself, which is checked too, but not a field over a vector named after
+	// itself, which is checked alone.
 	const (
 		legacy      = "Legacy"
 		other       = "Other"
@@ -219,7 +223,7 @@ func TestVectorUpdates(t *testing.T) {
 		vectorField:  p.vectorField,
 		selectedRank: func(field string) (int, bool, bool) { return 1, !untagged[field], true },
 	}
-	if got, want := named.VectorUpdates(), named.FieldInfos[:2]; !reflect.DeepEqual(got, want) {
+	if got, want := named.VectorUpdates(), named.FieldInfos[:3]; !reflect.DeepEqual(got, want) {
 		t.Errorf("VectorUpdates() of the same depth = %v, want %v", got, want)
 	}
 
