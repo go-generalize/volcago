@@ -121,6 +121,12 @@ type GenerateOption struct {
 	// interface of the repository stays as it was, so that the other implementations of it still
 	// satisfy it.
 	Aggregation bool
+	// VectorSearch adds FindNearestByParam and FindNearestByParamWithTx to the repository: they search the
+	// documents that a search param finds by the distance of a vector field to a vector. The model needs
+	// a field of firestore.Vector32 or firestore.Vector64, and the generated code
+	// cloud.google.com/go/firestore v1.23.0 or later. Without it the interface of the repository stays as
+	// it was.
+	VectorSearch bool
 }
 
 // NewDefaultGenerateOption returns a default GenerateOption

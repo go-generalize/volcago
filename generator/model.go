@@ -32,6 +32,8 @@ const (
 	firestorePackage = "cloud.google.com/go/firestore"
 	bsonInt32Name    = "BSONInt32"
 	documentRefName  = "DocumentRef"
+	vector32Name     = "Vector32"
+	vector64Name     = "Vector64"
 )
 
 // keyValueName is the name of the parameter and of the variables that hold the key in the generated code.
@@ -84,16 +86,25 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 	g.param.MetaFieldsEnabled = hasMetaFields
 	g.param.IsSubCollection = g.opt.Subcollection
 	g.param.Aggregation = g.opt.Aggregation
-	if g.opt.Aggregation && g.parsed.goStruct != nil {
-		g.param.storedPath = newStoredFields(g.parsed.goStruct).lookup
+	g.param.VectorSearch = g.opt.VectorSearch
+	if (g.opt.Aggregation || g.opt.VectorSearch) && g.parsed.goStruct != nil {
+		stored := newStoredFields(g.parsed.goStruct)
+		g.param.storedPath = stored.lookup
+		if g.opt.VectorSearch {
+			g.param.vectorPath = stored.vector
+		}
 		if g.parsed.goNamed != nil {
 			g.param.selectedPath = g.selectedPath
 		}
 		g.param.deletedAtWithoutNull = g.selectedWithoutNull(metaDeletedAt)
 		if name := taggedEmbedding(g.parsed.goStruct, map[*gotypes.Struct]bool{}); name != "" {
+			flag := "-aggregation"
+			if !g.opt.Aggregation {
+				flag = "-vector-search"
+			}
 			return nil, xerrors.Errorf(
-				"-aggregation does not support the embedded field %s with a name or - in its firestore tag: "+
-					"the Firestore SDK stores its fields under that name, or not at all, but volcago reads them as promoted", name)
+				"%s does not support the embedded field %s with a name or - in its firestore tag: "+
+					"the Firestore SDK stores its fields under that name, or not at all, but volcago reads them as promoted", flag, name)
 		}
 	}
 
@@ -466,6 +477,13 @@ func (g *modelBuilder) addFields() error {
 
 	g.param.UseLo = g.parsed.useLo
 
+	if g.opt.VectorSearch && !g.param.HasSearchedVector() {
+		return xerrors.Errorf("-vector-search needs a field of firestore.Vector32 or firestore.Vector64, or a pointer to one, in %s: "+
+			"the Firestore SDK stores a slice and a type defined on a vector as an array, which FindNearest does not find, "+
+			"a vector in a nested struct is not searched, and neither is a field tagged -, one under a name that another field "+
+			"has or one that the parser leaves out", g.structName)
+	}
+
 	return nil
 }
 
@@ -759,26 +777,42 @@ func newStoredFields(model *gotypes.Struct) *storedFields {
 // reads as a separator. number is whether the SDK stores the value of the Go type there, and not a type
 // of its own, such as BSONInt32, which it stores as a map.
 func (l *storedFields) lookup(path string) (stored, number bool) {
+	t, ok := l.leaf(path)
+
+	return ok, ok && !firestoreType(t)
+}
+
+// vector is whether the SDK stores a vector at path, as lookup finds the fields: the value of a field of
+// firestore.Vector32 or firestore.Vector64, or of a pointer to one.
+func (l *storedFields) vector(path string) bool {
+	t, ok := l.leaf(path)
+
+	return ok && vectorType(t)
+}
+
+// leaf is the type of the field that the SDK stores as one value at path, as lookup finds the fields, and
+// false when it stores none there.
+func (l *storedFields) leaf(path string) (gotypes.Type, bool) {
 	s := l.model
 	segments := strings.Split(path, ".")
 	for i, segment := range segments {
 		fs := l.fields(s)[segment]
 		if len(fs) != 1 {
-			return false, false
+			return nil, false
 		}
 		t := fs[0].Type()
 		inner := goStructOf(t)
 		leaf := inner == nil || storedAsValue(t)
 		if i == len(segments)-1 {
-			return leaf, leaf && !firestoreType(t)
+			return t, leaf
 		}
 		if leaf {
-			return false, false
+			return nil, false
 		}
 		s = inner
 	}
 
-	return false, false
+	return nil, false
 }
 
 // fields are the fields of s by their Firestore names, with those of the embedded structs that the SDK
@@ -846,6 +880,34 @@ func firestoreType(t gotypes.Type) bool {
 			return true
 		}
 		// A defined pointer type, as type Ref *firestore.BSONInt32, points to what its pointer does.
+		p, ok := named.Underlying().(*gotypes.Pointer)
+		if !ok {
+			return false
+		}
+		t = p.Elem()
+	}
+}
+
+// vectorType is whether t, or what it points to, is firestore.Vector32 or firestore.Vector64, which the
+// Firestore SDK stores as a vector. It stores a type defined on one of them, such as type E
+// firestore.Vector32, as an array, but follows the pointers, also of a defined pointer type.
+func vectorType(t gotypes.Type) bool {
+	for {
+		t = gotypes.Unalias(t)
+		if p, ok := t.(*gotypes.Pointer); ok {
+			t = p.Elem()
+			continue
+		}
+		named, ok := t.(*gotypes.Named)
+		if !ok {
+			return false
+		}
+		if obj := named.Obj(); obj.Pkg() != nil && obj.Pkg().Path() == firestorePackage {
+			switch obj.Name() {
+			case vector32Name, vector64Name:
+				return true
+			}
+		}
 		p, ok := named.Underlying().(*gotypes.Pointer)
 		if !ok {
 			return false
