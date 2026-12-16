@@ -9,9 +9,15 @@ import (
 	"testing"
 )
 
+// The nested vector of vectorModel.
+const (
+	nestedVectorField = "Detail.Embed"
+	nestedVectorName  = "detail.embed"
+)
+
 // vectorModel is a model with the fields that the Firestore SDK stores as vectors and those that it does
-// not, with their Firestore names.
-func vectorModel() (*gotypes.Struct, []*FieldInfo) {
+// not, with their Firestore names, and the names of the vectors.
+func vectorModel() (*gotypes.Struct, []*FieldInfo, []string) {
 	field := func(name string, typ gotypes.Type) *gotypes.Var {
 		return gotypes.NewField(token.NoPos, nil, name, typ, false)
 	}
@@ -24,45 +30,51 @@ func vectorModel() (*gotypes.Struct, []*FieldInfo) {
 	vector64 := named(firestore, vector64Name, gotypes.NewSlice(gotypes.Typ[gotypes.Float64]))
 	inner := gotypes.NewStruct([]*gotypes.Var{field("Embed", vector32)}, []string{`firestore:"embed"`})
 
+	const twin = "twin"
 	fields := []struct {
 		name, tag string
 		typ       gotypes.Type
+		vector    bool
 	}{
-		{"V32", "v32", vector32},
-		{"V64", "v64", vector64},
-		{"Ptr", "ptr", gotypes.NewPointer(vector64)},
-		{"PtrPtr", "ptrptr", gotypes.NewPointer(gotypes.NewPointer(vector32))},
+		{"V32", "v32", vector32, true},
+		{"V64", "v64", vector64, true},
+		{"Ptr", "ptr", gotypes.NewPointer(vector64), true},
+		{"PtrPtr", "ptrptr", gotypes.NewPointer(gotypes.NewPointer(vector32)), true},
 		// A defined pointer type, as type Ref *firestore.Vector32, is stored as the vector it points to.
-		{"Ref", "ref", named(model, "Ref", gotypes.NewPointer(vector32))},
-		{"Detail", "detail", inner},
+		{"Ref", "ref", named(model, "Ref", gotypes.NewPointer(vector32)), true},
+		{"Detail", "detail", inner, false},
 		// A type defined on a vector, as type E firestore.Vector32, is stored as an array.
-		{"Own", "own", named(model, "Own", vector32.Underlying())},
-		{"Floats", "floats", gotypes.NewSlice(gotypes.Typ[gotypes.Float32])},
-		{"Any", "any", gotypes.NewInterfaceType(nil, nil)},
+		{"Own", "own", named(model, "Own", vector32.Underlying()), false},
+		{"Floats", "floats", gotypes.NewSlice(gotypes.Typ[gotypes.Float32]), false},
+		{"Any", "any", gotypes.NewInterfaceType(nil, nil), false},
 		// Another package of the same name is not the SDK.
-		{"Fake", "fake", named(gotypes.NewPackage("example.com/firestore", "firestore"), vector32Name, vector32.Underlying())},
-		{"Skipped", "-", vector32},
-		{"Twin", "twin", vector32},
-		{"Twin2", "twin", vector32},
+		{"Fake", "fake", named(gotypes.NewPackage("example.com/firestore", "firestore"), vector32Name, vector32.Underlying()), false},
+		{"Skipped", "-", vector32, false},
+		{"Twin", twin, vector32, false},
+		{"Twin2", twin, vector32, false},
 	}
 	vars := make([]*gotypes.Var, 0, len(fields))
 	tags := make([]string, 0, len(fields))
 	infos := make([]*FieldInfo, 0, len(fields))
+	vectors := []string{nestedVectorName}
 	for _, f := range fields {
 		vars = append(vars, field(f.name, f.typ))
 		tags = append(tags, `firestore:"`+f.tag+`"`)
 		infos = append(infos, &FieldInfo{Field: f.name, FsTag: f.tag})
+		if f.vector {
+			vectors = append(vectors, f.tag)
+		}
 	}
-	infos = append(infos, &FieldInfo{Field: "Detail.Embed", FsTag: "detail.embed"})
+	infos = append(infos, &FieldInfo{Field: nestedVectorField, FsTag: nestedVectorName})
 
-	return gotypes.NewStruct(vars, tags), infos
+	return gotypes.NewStruct(vars, tags), infos, vectors
 }
 
 // TestVectorPaths checks that FindNearestByParam takes the fields that the Firestore SDK stores as vectors:
 // firestore.Vector32 and firestore.Vector64 and pointers to them, also through a defined pointer type, but
 // not a type defined on one, a slice, an interface or a field that the SDK does not store at its name.
 func TestVectorPaths(t *testing.T) {
-	model, infos := vectorModel()
+	model, infos, want := vectorModel()
 	p := templateParameter{FieldInfos: infos, vectorPath: newStoredFields(model).vector}
 
 	var got []string
@@ -73,7 +85,7 @@ func TestVectorPaths(t *testing.T) {
 		}
 	}
 	sort.Strings(got)
-	want := []string{"detail.embed", "ptr", "ptrptr", "ref", "v32", "v64"}
+	sort.Strings(want)
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("VectorPaths() = %v, want %v", got, want)
 	}
@@ -82,7 +94,7 @@ func TestVectorPaths(t *testing.T) {
 	}
 
 	// A vector in a nested struct alone is not searched.
-	nested := templateParameter{FieldInfos: []*FieldInfo{{Field: "Detail.Embed", FsTag: "detail.embed"}}, vectorPath: p.vectorPath}
+	nested := templateParameter{FieldInfos: []*FieldInfo{{Field: nestedVectorField, FsTag: nestedVectorName}}, vectorPath: p.vectorPath}
 	if len(nested.VectorPaths()) != 1 || nested.HasSearchedVector() {
 		t.Errorf("a nested vector: VectorPaths() = %v, HasSearchedVector() = %v, want it and false",
 			nested.VectorPaths(), nested.HasSearchedVector())
