@@ -528,3 +528,27 @@ func TestFindNearestByParamSubCollection(t *testing.T) {
 		t.Error("FindNearestByParam() of a freed repository returns no error")
 	}
 }
+
+// TestFindNearestByParamMetaPath checks that StrictUpdate refuses to write the time of UpdatedAt, which it
+// sets, to the vector that the SDK stores at its name.
+func TestFindNearestByParamMetaPath(t *testing.T) {
+	client := initFirestoreClient(t)
+	ctx := context.Background()
+	repo := model.NewVectoredMetaRepository(client)
+
+	id, err := repo.Insert(ctx, &model.VectoredMeta{Embed: firestore.Vector32{1, 0}, Stamp: firestore.Vector32{0, 1}})
+	if err != nil {
+		t.Fatalf("%+v", err)
+	}
+	t.Cleanup(func() {
+		if err := repo.DeleteByID(ctx, id, model.DeleteOption{Mode: model.DeleteModeHard}); err != nil {
+			t.Errorf("%+v", err)
+		}
+	})
+	if err := repo.StrictUpdate(ctx, id, &model.VectoredMetaUpdateParam{Embed: firestore.Vector32{1, 1}}); err == nil || !strings.Contains(err.Error(), "invalid update of") {
+		t.Errorf("StrictUpdate() = %v, want an error of the time at the vector", err)
+	}
+	if got, err := repo.Get(ctx, id); err != nil || !reflect.DeepEqual(got.Stamp, firestore.Vector32{0, 1}) {
+		t.Errorf("Get() after the refused update = %+v, %v, want the document as it was", got, err)
+	}
+}
