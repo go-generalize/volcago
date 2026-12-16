@@ -49,7 +49,7 @@ func TestFindNearestByParam(t *testing.T) {
 			Detail: model.VectoredDetail{Embed: firestore.Vector32{1, 0}}, Floats: []float32{1, 0}, Own: model.Embedding{1, 0},
 		},
 		{
-			Name: group + "-d", Group: other, Embed: firestore.Vector32{1, 0}, Wide: v64(1, 0), Ref: v32(1, 0),
+			Name: group + "-d", Group: other, Embed: firestore.Vector32{9, 9}, Wide: v64(1, 0), Ref: v32(1, 0),
 			Detail: model.VectoredDetail{Embed: firestore.Vector32{1, 0}},
 		},
 	}
@@ -119,7 +119,7 @@ func TestFindNearestByParam(t *testing.T) {
 				t.Errorf("%T: FindNearestByParam() = %v, want %v", vector, idsOf(got), want)
 			}
 		}
-		// A vector of another dimension finds no document.
+		// A vector of another dimension finds no document on the emulator, which Firestore may refuse.
 		n := nearest("embed", 10)
 		n.Vector = []float32{1, 0, 0}
 		got, err := repo.FindNearestByParam(ctx, inGroup(group), n)
@@ -157,15 +157,17 @@ func TestFindNearestByParam(t *testing.T) {
 	})
 
 	t.Run("Filter", func(t *testing.T) {
-		// The documents of another group, the nearest of all with d, are left out before the limit.
-		got, err := repo.FindNearestByParam(ctx, &model.VectoredSearchParam{}, nearest("embed", 1000))
+		// d of another group is the nearest to {9, 9}, but the filter leaves it out before the limit.
+		near := nearest("embed", 1)
+		near.Vector = []float32{9, 9}
+		got, err := repo.FindNearestByParam(ctx, inGroup(group), near)
 		if err != nil {
 			t.Fatalf("%+v", err)
 		}
-		if gotIDs := strings.Join(idsOf(got), ","); !strings.Contains(gotIDs, ids[3]) {
-			t.Errorf("FindNearestByParam() without a filter = %v, want d among them", gotIDs)
+		if want := []string{c}; !reflect.DeepEqual(idsOf(got), want) {
+			t.Errorf("FindNearestByParam() = %v, want %v", idsOf(got), want)
 		}
-		got, err = repo.FindNearestByParam(ctx, inGroup(other), nearest("embed", 1))
+		got, err = repo.FindNearestByParam(ctx, inGroup(other), near)
 		if err != nil {
 			t.Fatalf("%+v", err)
 		}
@@ -190,31 +192,31 @@ func TestFindNearestByParam(t *testing.T) {
 			params
 			want string
 		}{
-			"nil param":        {params{nil, nearest("embed", 10)}, "search parameter"},
-			"nil nearest":      {params{inGroup(group), nil}, "nearest"},
+			"nil param":        {params{nil, nearest("embed", 10)}, "needs a search parameter"},
+			"nil nearest":      {params{inGroup(group), nil}, "needs a nearest parameter"},
 			"unknown field":    {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Field = "nope" })), `"nope" is not a vector field`},
 			"array":            {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Field = "floats" })), `"floats" is not a vector field`},
 			"nested":           {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Field = "detail.embed" })), `"detail.embed" is not a vector field`},
 			"own type":         {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Field = "own" })), `"own" is not a vector field`},
 			"string":           {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Field = "name" })), `"name" is not a vector field`},
-			"limit 0":          {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Limit = 0 })), "limit"},
-			"limit 1001":       {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Limit = 1001 })), "limit"},
-			"no measure":       {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Measure = 0 })), "measure"},
-			"vector type":      {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Vector = []int{1, 0} })), "vector"},
-			"nil vector":       {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Vector = nil })), "vector"},
-			"typed nil vector": {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Vector = nilVector })), "vector"},
-			"empty vector":     {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Vector = []float64{} })), "vector"},
-			"long vector":      {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Vector = make([]float32, 2049) })), "vector"},
-			"NaN":              {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Vector = []float64{math.NaN(), 0} })), "vector"},
+			"limit 0":          {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Limit = 0 })), "invalid limit"},
+			"limit 1001":       {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Limit = 1001 })), "invalid limit"},
+			"no measure":       {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Measure = 0 })), "invalid distance measure"},
+			"vector type":      {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Vector = []int{1, 0} })), "is not a []float32"},
+			"nil vector":       {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Vector = nil })), "is not a []float32"},
+			"typed nil vector": {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Vector = nilVector })), "not 1 to 2048"},
+			"empty vector":     {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Vector = []float64{} })), "not 1 to 2048"},
+			"long vector":      {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Vector = make([]float32, 2049) })), "not 1 to 2048"},
+			"NaN":              {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Vector = []float64{math.NaN(), 0} })), "is not finite"},
 			"infinity": {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) {
 				n.Vector = []float32{float32(math.Inf(1)), 0}
-			})), "vector"},
+			})), "is not finite"},
 			"zero cosine": {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) {
 				n.Vector, n.Measure = []float32{0, 0}, firestore.DistanceMeasureCosine
-			})), "vector"},
+			})), "takes no vector of zeros"},
 			"NaN threshold": {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) {
 				n.DistanceThreshold = ptr(math.NaN())
-			})), "threshold"},
+			})), "invalid distance threshold"},
 			"vector filter": {pair(wrong(func(p *model.VectoredSearchParam, _ *model.VectoredNearestParam) {
 				p.Embed = model.NewQueryChainer().Equal([]float64{1, 0})
 			})), "invalid filter of Embed"},
@@ -223,17 +225,17 @@ func TestFindNearestByParam(t *testing.T) {
 			})), "invalid filter of Detail.Embed"},
 			"order": {pair(wrong(func(p *model.VectoredSearchParam, _ *model.VectoredNearestParam) {
 				p.Name = model.NewQueryChainer().Asc()
-			})), "order"},
+			})), "takes no order and no cursor"},
 			"cursor": {pair(wrong(func(p *model.VectoredSearchParam, _ *model.VectoredNearestParam) {
 				p.Name = model.NewQueryChainer().Asc().StartAt(group)
-			})), "order"},
+			})), "takes no order and no cursor"},
 			"cursor without order": {pair(wrong(func(p *model.VectoredSearchParam, _ *model.VectoredNearestParam) {
 				p.Name = model.NewQueryChainer().StartAt(group)
-			})), "cursor"},
-			"cursor key":       {pair(wrong(func(p *model.VectoredSearchParam, _ *model.VectoredNearestParam) { p.CursorKey = a })), "CursorKey"},
-			"cursor limit":     {pair(wrong(func(p *model.VectoredSearchParam, _ *model.VectoredNearestParam) { p.CursorLimit = 1 })), "CursorLimit"},
-			"cursor before":    {pair(wrong(func(p *model.VectoredSearchParam, _ *model.VectoredNearestParam) { p.CursorBefore = true })), "CursorBefore"},
-			"cursor exclusive": {pair(wrong(func(p *model.VectoredSearchParam, _ *model.VectoredNearestParam) { p.CursorExclusive = true })), "CursorExclusive"},
+			})), "invalid cursor of Name"},
+			"cursor key":       {pair(wrong(func(p *model.VectoredSearchParam, _ *model.VectoredNearestParam) { p.CursorKey = a })), "takes no CursorKey"},
+			"cursor limit":     {pair(wrong(func(p *model.VectoredSearchParam, _ *model.VectoredNearestParam) { p.CursorLimit = 1 })), "takes no CursorLimit"},
+			"cursor before":    {pair(wrong(func(p *model.VectoredSearchParam, _ *model.VectoredNearestParam) { p.CursorBefore = true })), "takes no CursorBefore"},
+			"cursor exclusive": {pair(wrong(func(p *model.VectoredSearchParam, _ *model.VectoredNearestParam) { p.CursorExclusive = true })), "takes no CursorExclusive"},
 		} {
 			got, err := repo.FindNearestByParam(ctx, tc.param, tc.nearest)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -243,8 +245,8 @@ func TestFindNearestByParam(t *testing.T) {
 	})
 
 	t.Run("Transaction", func(t *testing.T) {
-		if _, err := repo.FindNearestByParamWithTx(ctx, nil, inGroup(group), nearest("embed", 10)); err == nil {
-			t.Error("FindNearestByParamWithTx() without a transaction returns no error")
+		if _, err := repo.FindNearestByParamWithTx(ctx, nil, inGroup(group), nearest("embed", 10)); err == nil || !strings.Contains(err.Error(), "needs a transaction") {
+			t.Errorf("FindNearestByParamWithTx() without a transaction = %v, want an error", err)
 		}
 		err := client.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
 			got, err := repo.FindNearestByParamWithTx(ctx, tx, inGroup(group), nearest("embed", 10))
@@ -262,15 +264,15 @@ func TestFindNearestByParam(t *testing.T) {
 		}
 		// The SDK refuses a read of the transaction after its writes, which a search outside it would not.
 		err = client.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
-			if err := tx.Update(client.Collection("Vectored").Doc(a), []firestore.Update{{Path: "group", Value: group}}); err != nil {
+			if err := tx.Update(repo.GetDocRef(a), []firestore.Update{{Path: "group", Value: group}}); err != nil {
 				return err
 			}
 			_, err := repo.FindNearestByParamWithTx(ctx, tx, inGroup(group), nearest("embed", 10))
 
 			return err
 		})
-		if err == nil {
-			t.Error("FindNearestByParamWithTx() after a write of the transaction returns no error")
+		if err == nil || !strings.Contains(err.Error(), "read after write") {
+			t.Errorf("FindNearestByParamWithTx() after a write of the transaction = %v, want an error of the read after the write", err)
 		}
 	})
 
