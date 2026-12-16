@@ -293,6 +293,7 @@ func TestFindNearestByParam(t *testing.T) {
 			"shared name":   {LegacyShared: "9,9"},
 			"untagged name": {Plain: "9,9"},
 			"float32 range": {Embed: firestore.Vector64{1e39, 0}},
+			"shared range":  {LegacyWide: firestore.Vector64{1e39, 0}},
 			"NaN":           {Wide: firestore.Vector64{math.NaN(), 0}},
 			"nil pointer":   {Wide: (*firestore.Vector64)(nil)},
 			"nil vector":    {Embed: firestore.Vector32(nil)},

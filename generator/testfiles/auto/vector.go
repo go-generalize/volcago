@@ -43,6 +43,8 @@ type VectoredLegacy struct {
 	LegacyShared string `firestore:"shared"`
 	// LegacyNote is a vector at the name of Note, which the SDK stores from Note, the shallower.
 	LegacyNote firestore.Vector32 `firestore:"note"`
+	// LegacyWide is a Vector64 at the name of Shared, a Vector32, which the SDK stores.
+	LegacyWide firestore.Vector64 `firestore:"shared"`
 }
 
 // VectoredDetail is a nested struct with a vector.
