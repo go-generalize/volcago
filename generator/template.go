@@ -194,9 +194,9 @@ func (p templateParameter) VectorPaths() []aggregationPath {
 
 // UnstoredField is whether the Firestore SDK does not store fi at its Firestore name: under a struct
 // field tagged "-", at a name that another field has, or for a field of the model that the field that
-// the parser gives, of an embedded struct, shadows. It is known only with -aggregation. A name with
-// a backslash or a double quote counts too, as the generated code writes it in a string literal without
-// escaping it, and would query another name.
+// the parser gives, of an embedded struct, shadows. It is known only with -aggregation or -vector-search.
+// A name with a backslash or a double quote counts too, as the generated code writes it in a string
+// literal without escaping it, and would query another name.
 func (p templateParameter) UnstoredField(fi *FieldInfo) bool {
 	if p.storedPath == nil || fi.IsDocumentID {
 		return false
