@@ -146,17 +146,20 @@ func TestVectorSearchWithoutVector(t *testing.T) {
 // also those with a dot in their Firestore name, which the search does not take, but not a unique field,
 // which the update param does not have.
 func TestVectorUpdates(t *testing.T) {
+	const emb = "emb"
 	// The fields of vectors in Go end with Vec.
 	p := templateParameter{
 		FieldInfos: []*FieldInfo{
-			{Field: "EmbVec", FsTag: "emb"},
+			{Field: "EmbVec", FsTag: emb},
 			{Field: "DotVec", FsTag: "emb.v2"},
 			{Field: "UniqueVec", FsTag: "uniqueVec", IsUnique: true},
 			{Field: "Title", FsTag: "title"},
+			// A field of another type that writes to the name of a vector is checked too.
+			{Field: "Legacy", FsTag: emb},
 		},
 		vectorField: func(field string) bool { return strings.HasSuffix(field, "Vec") },
 	}
-	if got, want := p.VectorUpdates(), p.FieldInfos[:2]; !reflect.DeepEqual(got, want) {
+	if got, want := p.VectorUpdates(), append(p.FieldInfos[:2:2], p.FieldInfos[4]); !reflect.DeepEqual(got, want) {
 		t.Errorf("VectorUpdates() = %v, want %v", got, want)
 	}
 	if got := (templateParameter{FieldInfos: p.FieldInfos}).VectorUpdates(); len(got) != 0 {

@@ -284,17 +284,24 @@ func newAggregationPath(fi *FieldInfo) aggregationPath {
 	return aggregationPath{Name: fi.FsTag, Segments: strings.Split(fi.FsTag, "."), Field: fi.Field}
 }
 
-// VectorUpdates are the fields of the update param that are vectors in Go, which StrictUpdate checks
-// whatever their Firestore names: also those that FindNearestByParam does not take.
+// VectorUpdates are the fields of the update param that StrictUpdate checks: those that are vectors in Go,
+// whatever their Firestore names, also those that FindNearestByParam does not take, and those that write
+// to the Firestore name of one, such as a field of an embedded struct with the same name.
 func (p templateParameter) VectorUpdates() []*FieldInfo {
 	if p.vectorField == nil {
 		return nil
 	}
 
+	names := map[string]bool{}
+	for _, fi := range p.FieldInfos {
+		if p.vectorField(fi.Field) {
+			names[fi.FsTag] = true
+		}
+	}
 	var res []*FieldInfo
 	for _, fi := range p.FieldInfos {
 		// The update param has no unique field and no key, as GenerateUpdateParam leaves them out.
-		if !fi.IsUnique && !fi.IsDocumentID && p.vectorField(fi.Field) {
+		if !fi.IsUnique && !fi.IsDocumentID && names[fi.FsTag] {
 			res = append(res, fi)
 		}
 	}
