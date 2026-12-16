@@ -213,6 +213,48 @@ if err != nil {
 }
 ```
 
+### Vector search
+Add the argument `-vector-search` to generate `FindNearestByParam` and its version in a transaction, which return the
+documents that a search param finds by the distance of their vector in a field to a vector, the nearest first.
+The model needs a field of `firestore.Vector32` or `firestore.Vector64`, or a pointer to one: the Firestore SDK stores
+a `[]float32` or a type defined on a vector, such as `type Embedding firestore.Vector32`, as an array, which the search
+does not find. Write the vectors as `firestore.Vector32` or `firestore.Vector64`, also in the update params of
+`StrictUpdate`: a slice there is stored as an array, and the document is no longer found.
+A vector in a nested struct is not taken, as the emulator finds none of them, and neither are the fields that
+`SumByParam` would not take for the other reasons above.
+The nearest param gives the Firestore name of the field, the vector, a `[]float32`, `[]float64`, `firestore.Vector32`
+or `firestore.Vector64` of 1 to 2048 finite numbers, the most documents to return, 1 to 1000, the distance measure and
+an optional threshold: with Euclidean and Cosine the documents farther than it are left out, and with DotProduct those
+with a smaller dot product. A document whose vector has another dimension is not found, without an error.
+The search param filters the documents before the nearest are taken, with the soft-deleted documents left out unless
+`IncludeSoftDeleted` is set, but it takes no order, no cursor and no filter of a vector field, nor `CursorKey`,
+`CursorLimit`, `CursorBefore` and `CursorExclusive`: Firestore orders the documents by the distance. The methods
+return an error for the other filters that the aggregations refuse, and for a nil param.
+Firestore needs a vector index of the field, which the emulator does not check, and a composite one with the fields
+that the search param filters by, including `DeletedAt` unless `IncludeSoftDeleted` is set. With indexes, the search
+param filters by `Indexes`, with a field for each token of an index filter, so that each of them needs its own
+composite index; a search without an index filter filters by one fixed token. Run the search against Firestore before
+relying on it.
+In a transaction, call it before its writes. A repository of a collection group keeps no client, so take the
+transaction from the `RunTransaction` of the client.
+The generated code needs `cloud.google.com/go/firestore` v1.23.0 or later, which runs a vector search in a transaction.
+The methods are added to the interface of the repository, so mocks and other implementations need them too.
+
+```go
+// Embedding firestore.Vector32 `firestore:"embedding"`
+docs, err := taskRepo.FindNearestByParam(ctx, &model.TaskSearchParam{
+	Done: model.NewQueryChainer().Equal(false),
+}, &model.TaskNearestParam{
+	Field:   "embedding",
+	Vector:  []float32{0.1, 0.2, 0.3},
+	Limit:   10,
+	Measure: firestore.DistanceMeasureCosine,
+})
+if err != nil {
+	// error handling
+}
+```
+
 ### Strict update
 Use a function called `StrictUpdate`.  
 By using this, firestore.Increment etc. can also be used.  
