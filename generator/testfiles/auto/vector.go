@@ -29,6 +29,10 @@ type Vectored struct {
 	Shared firestore.Vector32  `firestore:"shared"`
 	Titled firestore.Vector32  `firestore:"detail.title"`
 	Note   string              `firestore:"note"`
+	// Named is stored at Plain, the name of the field Plain, which has no tag: the SDK stores the one that
+	// its tag names.
+	Named firestore.Vector32 `firestore:"Plain"`
+	Plain string
 	VectoredLegacy
 	Meta
 }

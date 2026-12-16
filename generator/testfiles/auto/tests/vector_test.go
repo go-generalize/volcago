@@ -288,13 +288,14 @@ func TestFindNearestByParam(t *testing.T) {
 				p.Detail.Embed = []float32{9, 9}
 				return p
 			}(),
-			"string":       {Embed: "9,9"},
-			"dotted name":  {Dotted: []float32{9, 9}},
-			"shared name":  {LegacyShared: "9,9"},
-			"nil pointer":  {Wide: (*firestore.Vector64)(nil)},
-			"nil vector":   {Embed: firestore.Vector32(nil)},
-			"empty vector": {Embed: firestore.Vector32{}},
-			"in a tx":      nil,
+			"string":        {Embed: "9,9"},
+			"dotted name":   {Dotted: []float32{9, 9}},
+			"shared name":   {LegacyShared: "9,9"},
+			"untagged name": {Plain: "9,9"},
+			"nil pointer":   {Wide: (*firestore.Vector64)(nil)},
+			"nil vector":    {Embed: firestore.Vector32(nil)},
+			"empty vector":  {Embed: firestore.Vector32{}},
+			"in a tx":       nil,
 		} {
 			var err error
 			if param == nil {
