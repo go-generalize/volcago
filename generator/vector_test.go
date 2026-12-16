@@ -286,3 +286,26 @@ func TestStoredTypeAt(t *testing.T) {
 		t.Errorf("vectorPathsOf() = %+v, want %+v", got, want)
 	}
 }
+
+// TestPointerCycle checks that the functions that follow the pointers of a field type end at a defined
+// pointer type that points to itself, such as type loop *loop, which Go compiles and a model can hold
+// through a struct that go-easyparser does not parse.
+func TestPointerCycle(t *testing.T) {
+	loop := gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, gotypes.NewPackage("example.com/model", "model"), "loop", nil), nil, nil)
+	loop.SetUnderlying(gotypes.NewPointer(loop))
+
+	for _, tc := range []struct {
+		name string
+		f    func(gotypes.Type) bool
+	}{
+		{"vectorType", vectorType},
+		{"firestoreType", firestoreType},
+		{"storedAsValue", storedAsValue},
+	} {
+		for _, typ := range []gotypes.Type{loop, gotypes.NewPointer(loop)} {
+			if tc.f(typ) {
+				t.Errorf("%s(%v) = true, want false", tc.name, typ)
+			}
+		}
+	}
+}
