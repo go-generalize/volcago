@@ -230,6 +230,36 @@ func (repo *{{ .RepositoryStructName }}) checkVectorUpdates(param *{{ .StructNam
 	return nil
 }
 
+// checkVectorPaths checks the updates that StrictUpdate writes to the paths at which the SDK stores a
+// vector, as checkVectorUpdates checks the fields: the updater could write a field of the update param to
+// another path than the one of the field that its name selects in Go.
+func (repo *{{ .RepositoryStructName }}) checkVectorPaths(updates []firestore.Update) error {
+	paths := []struct {
+		path   firestore.FieldPath
+		narrow bool
+	}{
+{{- range .VectorPathsStored }}
+		{firestore.FieldPath{ {{- range $i, $s := .Segments }}{{ if $i }}, {{ end }}{{ printf "%q" $s }}{{ end -}} }, {{ .Float32 }}},
+{{- end }}
+	}
+	for _, update := range updates {
+		for _, p := range paths {
+			same := len(update.FieldPath) == len(p.path)
+			for i := 0; same && i < len(p.path); i++ {
+				same = update.FieldPath[i] == p.path[i]
+			}
+			if !same {
+				continue
+			}
+			if err := repo.checkStoredVector(update.Value, p.narrow); err != nil {
+				return xerrors.Errorf("invalid update of %q: %w", []string(update.FieldPath), err)
+			}
+		}
+	}
+
+	return nil
+}
+
 // checkStoredVector checks that the update of a vector field with v keeps it a vector that reads back as
 // written: no update, a deletion, or a firestore.Vector32 or firestore.Vector64 of 1 to 2048 finite
 // numbers, also through pointers and interfaces, which a field of firestore.Vector32, when narrow is set,

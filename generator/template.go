@@ -84,6 +84,9 @@ type templateParameter struct {
 	// storedVector gives the name of the vector type of the field that the SDK stores at the path that the
 	// field of a name is written to, and empty when it stores no vector there. It is set with vectorOf.
 	storedVector func(field string) string
+	// VectorPathsStored are the paths at which the SDK stores a vector, which StrictUpdate checks the
+	// updates to. It is set with vectorOf.
+	VectorPathsStored []vectorPath
 	// storedPath gives whether the Firestore SDK stores a field at a path, and whether it stores the
 	// value of the Go type there and not one of its own, such as BSONInt32, which it stores as a map. It
 	// is nil when they are not known.
@@ -286,6 +289,13 @@ type aggregationPath struct {
 
 func newAggregationPath(fi *FieldInfo) aggregationPath {
 	return aggregationPath{Name: fi.FsTag, Segments: strings.Split(fi.FsTag, "."), Field: fi.Field}
+}
+
+// vectorPath is a path at which the SDK stores a vector, by its segments, and whether the vector is a
+// firestore.Vector32.
+type vectorPath struct {
+	Segments []string
+	Float32  bool
 }
 
 // VectorUpdates are the fields of the update param that StrictUpdate checks: those that are vectors in Go,

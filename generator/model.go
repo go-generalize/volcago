@@ -98,6 +98,7 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 			if g.opt.VectorSearch {
 				g.param.vectorOf = g.selectedVectorName
 				g.param.storedVector = g.storedVectorName
+				g.param.VectorPathsStored = vectorPathsOf(g.parsed.goStruct)
 			}
 		}
 		g.param.deletedAtWithoutNull = g.selectedWithoutNull(metaDeletedAt)
@@ -775,17 +776,18 @@ func storedTypeAt(model *gotypes.Struct, segments []string) (gotypes.Type, bool)
 	return t, true
 }
 
-// dominantField is the field of s that the SDK stores under name, which its cache of fields picks as
-// encoding/json does: of the fields with the name, among those of the embedded structs without a name in
-// their tag, the shallowest, or of the same depth the only one that its tag names. Fields that this does
-// not tell apart are dropped.
-func dominantField(s *gotypes.Struct, name string) (*gotypes.Var, bool) {
-	type candidate struct {
-		field  *gotypes.Var
-		depth  int
-		tagged bool
-	}
-	var candidates []candidate
+// namedField is a field that the SDK could store under a name at a struct level: its depth through the
+// embedded structs and whether its tag names it.
+type namedField struct {
+	field  *gotypes.Var
+	depth  int
+	tagged bool
+}
+
+// fieldsByName are the fields of s by the names that the SDK stores them under, with those of the embedded
+// structs without a name in their tag among them, as its cache of fields walks them.
+func fieldsByName(s *gotypes.Struct) map[string][]namedField {
+	res := map[string][]namedField{}
 	var walk func(s *gotypes.Struct, depth int, seen map[*gotypes.Struct]bool)
 	walk = func(s *gotypes.Struct, depth int, seen map[*gotypes.Struct]bool) {
 		if seen[s] {
@@ -810,18 +812,28 @@ func dominantField(s *gotypes.Struct, name string) (*gotypes.Var, bool) {
 			if key == "" {
 				key = f.Name()
 			}
-			if key == name {
-				candidates = append(candidates, candidate{field: f, depth: depth, tagged: tag != ""})
-			}
+			res[key] = append(res[key], namedField{field: f, depth: depth, tagged: tag != ""})
 		}
 	}
 	walk(s, 0, map[*gotypes.Struct]bool{})
 
-	var shallowest []candidate
+	return res
+}
+
+// dominantField is the field of s that the SDK stores under name, which its cache of fields picks as
+// encoding/json does: of the fields with the name, among those of the embedded structs without a name in
+// their tag, the shallowest, or of the same depth the only one that its tag names. Fields that this does
+// not tell apart are dropped.
+func dominantField(s *gotypes.Struct, name string) (*gotypes.Var, bool) {
+	return dominantOf(fieldsByName(s)[name])
+}
+
+func dominantOf(candidates []namedField) (*gotypes.Var, bool) {
+	var shallowest []namedField
 	for _, c := range candidates {
 		switch {
 		case len(shallowest) == 0 || c.depth < shallowest[0].depth:
-			shallowest = []candidate{c}
+			shallowest = []namedField{c}
 		case c.depth == shallowest[0].depth:
 			shallowest = append(shallowest, c)
 		}
@@ -829,7 +841,7 @@ func dominantField(s *gotypes.Struct, name string) (*gotypes.Var, bool) {
 	if len(shallowest) == 1 {
 		return shallowest[0].field, true
 	}
-	var named []candidate
+	var named []namedField
 	for _, c := range shallowest {
 		if c.tagged {
 			named = append(named, c)
@@ -840,6 +852,45 @@ func dominantField(s *gotypes.Struct, name string) (*gotypes.Var, bool) {
 	}
 
 	return nil, false
+}
+
+// vectorPathsOf are the paths at which the SDK stores a vector of model, found level by level as
+// dominantField finds the stored fields, through the structs that it stores as maps, with whether the
+// vector is a firestore.Vector32.
+func vectorPathsOf(model *gotypes.Struct) []vectorPath {
+	var res []vectorPath
+	var walk func(s *gotypes.Struct, prefix []string, seen map[*gotypes.Struct]bool)
+	walk = func(s *gotypes.Struct, prefix []string, seen map[*gotypes.Struct]bool) {
+		if seen[s] {
+			return
+		}
+		seen[s] = true
+		defer delete(seen, s)
+		byName := fieldsByName(s)
+		names := make([]string, 0, len(byName))
+		for name := range byName {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			f, ok := dominantOf(byName[name])
+			if !ok {
+				continue
+			}
+			path := append(append([]string{}, prefix...), name)
+			t := f.Type()
+			if n := vectorName(t); n != "" {
+				res = append(res, vectorPath{Segments: path, Float32: n == vector32Name})
+				continue
+			}
+			if inner := goStructOf(t); inner != nil && !storedAsValue(t) {
+				walk(inner, path, seen)
+			}
+		}
+	}
+	walk(model, nil, map[*gotypes.Struct]bool{})
+
+	return res
 }
 
 // selectedVectorName is the vectorName of the field that name selects on a pointer to the model.

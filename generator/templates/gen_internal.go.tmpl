@@ -178,6 +178,11 @@ func (repo *{{ .RepositoryStructName }}) strictUpdate(v interface{}, id string, 
 	}
 {{- end }}
 	updates := updater({{ .StructNameRef }}{}, param)
+{{- if .VectorSearch }}
+	if err := repo.checkVectorPaths(updates); err != nil {
+		return err
+	}
+{{- end }}
 
 	switch x := v.(type) {
 	case *firestore.Transaction:
