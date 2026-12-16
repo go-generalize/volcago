@@ -28,6 +28,7 @@ type Vectored struct {
 	Dotted firestore.Vector32  `firestore:"embed.v2"`
 	Shared firestore.Vector32  `firestore:"shared"`
 	Titled firestore.Vector32  `firestore:"detail.title"`
+	Note   string              `firestore:"note"`
 	VectoredLegacy
 	Meta
 }
@@ -36,6 +37,8 @@ type Vectored struct {
 // from Shared, but StrictUpdate would write to.
 type VectoredLegacy struct {
 	LegacyShared string `firestore:"shared"`
+	// LegacyNote is a vector at the name of Note, which the SDK stores from Note, the shallower.
+	LegacyNote firestore.Vector32 `firestore:"note"`
 }
 
 // VectoredDetail is a nested struct with a vector.

@@ -311,6 +311,10 @@ func TestFindNearestByParam(t *testing.T) {
 		if got, err := repo.Get(ctx, b); err != nil || !reflect.DeepEqual(got.Embed, firestore.Vector32{0, 1}) || got.Wide == nil {
 			t.Errorf("Get() after the refused updates = %+v, %v, want b as it was", got, err)
 		}
+		// Note, a string, is stored at its name rather than the deeper vector LegacyNote.
+		if err := repo.StrictUpdate(ctx, b, &model.VectoredUpdateParam{Note: "updated"}); err != nil {
+			t.Errorf("StrictUpdate() of Note = %v, want no error", err)
+		}
 		// The string at detail and title is not the vector at detail.title.
 		title := &model.VectoredUpdateParam{}
 		title.Detail.Title = "updated"
