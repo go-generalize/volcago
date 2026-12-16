@@ -235,9 +235,9 @@ The search param filters the documents before the nearest are taken, with the so
 return an error for the other filters that the aggregations refuse, and for a nil param.
 Firestore needs a vector index of the field, which the emulator does not check, and a composite one with the fields
 that the search param filters by, including `DeletedAt` unless `IncludeSoftDeleted` is set. With indexes, the search
-param filters by `Indexes`, with a field for each token of an index filter, so that each of them needs its own
-composite index; a search without an index filter filters by one fixed token. Run the search against Firestore before
-relying on it.
+param takes no index filter: an index filter queries a field of `Indexes` for each token, which would need a composite
+index for each value. A search without one filters by one fixed token. Run the search against Firestore before relying
+on it.
 In a transaction, call it before its writes. A repository of a collection group keeps no client, so take the
 transaction from the `RunTransaction` of the client.
 In a collection group, as with `SearchByParam`, a document is returned with its ID only, which documents under different
