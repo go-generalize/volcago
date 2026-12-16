@@ -84,9 +84,9 @@ type templateParameter struct {
 	// storedVector gives the name of the vector type of the field that the SDK stores at the path that the
 	// field of a name is written to, and empty when it stores no vector there. It is set with vectorOf.
 	storedVector func(field string) string
-	// vectorPathsOf gives the paths that the updater writes the fields of the update param of the Go
-	// selectors to, at which the SDK stores a vector. It is set with vectorOf.
-	vectorPathsOf func(fields []string) []vectorPath
+	// VectorLayout is the layout of the vectors that the SDK stores for the model, which StrictUpdate looks
+	// the paths of its updates up in. It is set with vectorOf.
+	VectorLayout [][]vectorEntry
 	// storedPath gives whether the Firestore SDK stores a field at a path, and whether it stores the
 	// value of the Go type there and not one of its own, such as BSONInt32, which it stores as a map. It
 	// is nil when they are not known.
@@ -291,27 +291,25 @@ func newAggregationPath(fi *FieldInfo) aggregationPath {
 	return aggregationPath{Name: fi.FsTag, Segments: strings.Split(fi.FsTag, "."), Field: fi.Field}
 }
 
-// vectorPath is a path at which the SDK stores a vector, by its segments, and whether the vector is a
-// firestore.Vector32.
-type vectorPath struct {
-	Segments []string
-	Float32  bool
+// vectorEntry is a field of a struct in the layout of the vectors: its name, the index of the struct that
+// it holds, or -1 when it is a vector, and whether the vector is a firestore.Vector32.
+type vectorEntry struct {
+	Name    string
+	Next    int
+	Float32 bool
 }
 
-// VectorPathsStored are the paths that StrictUpdate writes the fields of the update param to, at which the
-// SDK stores a vector, which it checks the updates to.
-func (t templateParameter) VectorPathsStored() []vectorPath {
-	if t.vectorPathsOf == nil {
-		return nil
+// Code is the value of the entry in the generated layout: the index of the struct, -1 for a
+// firestore.Vector32 or -2 for a firestore.Vector64.
+func (e vectorEntry) Code() int {
+	switch {
+	case e.Next >= 0:
+		return e.Next
+	case e.Float32:
+		return -1
+	default:
+		return -2
 	}
-	fields := make([]string, 0, len(t.FieldInfos))
-	for _, fi := range t.FieldInfos {
-		if !fi.IsUnique && !fi.IsDocumentID {
-			fields = append(fields, fi.Field)
-		}
-	}
-
-	return t.vectorPathsOf(fields)
 }
 
 // VectorUpdates are the fields of the update param that StrictUpdate checks: those that are vectors in Go,
