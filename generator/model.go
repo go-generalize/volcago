@@ -785,37 +785,50 @@ type namedField struct {
 }
 
 // fieldsByName are the fields of s by the names that the SDK stores them under, with those of the embedded
-// structs without a name in their tag among them, as its cache of fields walks them.
+// structs without a name in their tag among them, as listFields of its cache of fields finds them: breadth
+// first, each embedded struct once at the shallowest depth that reaches it, and twice over when more than
+// one embedding reaches it at that depth, so that dominantOf drops its fields as the SDK does.
 func fieldsByName(s *gotypes.Struct) map[string][]namedField {
 	res := map[string][]namedField{}
-	var walk func(s *gotypes.Struct, depth int, seen map[*gotypes.Struct]bool)
-	walk = func(s *gotypes.Struct, depth int, seen map[*gotypes.Struct]bool) {
-		if seen[s] {
-			return
-		}
-		seen[s] = true
-		defer delete(seen, s)
-		for i := 0; i < s.NumFields(); i++ {
-			f := s.Field(i)
-			tag := strings.Split(reflect.StructTag(s.Tag(i)).Get("firestore"), ",")[0]
-			if tag == "-" {
+	next := []*gotypes.Struct{s}
+	var nextCount map[*gotypes.Struct]int
+	visited := map[*gotypes.Struct]bool{}
+	for depth := 0; len(next) > 0; depth++ {
+		current, count := next, nextCount
+		next, nextCount = nil, map[*gotypes.Struct]int{}
+		for _, s := range current {
+			if visited[s] {
 				continue
 			}
-			if inner := goStructOf(f.Type()); f.Embedded() && tag == "" && inner != nil && !embeddedLeaf(f.Type()) {
-				walk(inner, depth+1, seen)
-				continue
+			visited[s] = true
+			for i := 0; i < s.NumFields(); i++ {
+				f := s.Field(i)
+				tag := strings.Split(reflect.StructTag(s.Tag(i)).Get("firestore"), ",")[0]
+				if tag == "-" {
+					continue
+				}
+				if inner := goStructOf(f.Type()); f.Embedded() && tag == "" && inner != nil && !embeddedLeaf(f.Type()) {
+					if nextCount[inner] == 0 {
+						next = append(next, inner)
+					}
+					nextCount[inner] += max(count[s], 1)
+					continue
+				}
+				if !f.Exported() {
+					continue
+				}
+				key := tag
+				if key == "" {
+					key = f.Name()
+				}
+				field := namedField{field: f, depth: depth, tagged: tag != ""}
+				res[key] = append(res[key], field)
+				if count[s] > 1 {
+					res[key] = append(res[key], field)
+				}
 			}
-			if !f.Exported() {
-				continue
-			}
-			key := tag
-			if key == "" {
-				key = f.Name()
-			}
-			res[key] = append(res[key], namedField{field: f, depth: depth, tagged: tag != ""})
 		}
 	}
-	walk(s, 0, map[*gotypes.Struct]bool{})
 
 	return res
 }
