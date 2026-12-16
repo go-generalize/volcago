@@ -1471,10 +1471,6 @@ func (repo *vectoredIndexedRepository) buildSearchQuery(param *VectoredIndexedSe
 				case FilterTypeAdd:
 					fallthrough
 				default:
-					// The filter types with an index have their cases above: equality would find another set.
-					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
-						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Group: Group has no index of the filter type %d", filter)
-					}
 					equality = true
 					if !ok {
 						if strict {
@@ -1614,10 +1610,6 @@ func (repo *vectoredIndexedRepository) buildSearchQuery(param *VectoredIndexedSe
 				case FilterTypeAdd:
 					fallthrough
 				default:
-					// The filter types with an index have their cases above: equality would find another set.
-					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
-						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Code: Code has no index of the filter type %d", filter)
-					}
 					equality = true
 					if !ok {
 						if strict {
@@ -1713,10 +1705,6 @@ func (repo *vectoredIndexedRepository) buildSearchQuery(param *VectoredIndexedSe
 				case FilterTypeAdd:
 					fallthrough
 				default:
-					// The filter types with an index have their cases above: equality would find another set.
-					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
-						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Tag: Tag has no index of the filter type %d", filter)
-					}
 					if !ok {
 						if strict {
 							if !formatted {
@@ -1806,10 +1794,6 @@ func (repo *vectoredIndexedRepository) buildSearchQuery(param *VectoredIndexedSe
 				case FilterTypeAdd:
 					fallthrough
 				default:
-					// The filter types with an index have their cases above: equality would find another set.
-					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
-						return query, 0, false, false, "", xerrors.Errorf("invalid filter of Embed: Embed has no index of the filter type %d", filter)
-					}
 					equality = true
 					if !ok {
 						if strict {
