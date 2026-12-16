@@ -291,6 +291,13 @@ func TestAggregationByParam(t *testing.T) {
 			t.Errorf("CountByParam() = %d, %v, want the error of the index filter", got, err)
 		}
 
+		// Code has no suffix index, and equality would count other documents.
+		param = inGroup(group)
+		param.Code = model.NewQueryChainer().Filters("BC", model.FilterTypeAddSuffix)
+		if got, err := repo.CountByParam(ctx, param); err == nil || !strings.Contains(err.Error(), "has no index of the filter type") {
+			t.Errorf("CountByParam() = %d, %v, want the error of the missing index", got, err)
+		}
+
 		// The search orders by Asc and Desc only, also without a cursor.
 		param = inGroup(group)
 		param.Count = model.NewQueryChainer()

@@ -305,6 +305,12 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 				case FilterTypeAdd:
 					fallthrough
 				default:
+{{- 				if $.StrictSearch }}
+					// The filter types with an index have their cases above: equality would find another set.
+					if strict && (filter == FilterTypeAddPrefix || filter == FilterTypeAddSuffix || filter == FilterTypeAddBiunigrams) {
+						return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: {{ $fi.Field }} has no index of the filter type %d", filter)
+					}
+{{- 				end }}
 {{- 				if not $EqualUse }}
 					equality = true
 {{- 				end }}
