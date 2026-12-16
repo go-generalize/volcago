@@ -2059,8 +2059,8 @@ type VectoredIndexedNearestParam struct {
 // the Firestore SDK stores a []float32 or a type defined on a vector, or a vector of another dimension:
 // write vectors as firestore.Vector32 or firestore.Vector64, also with StrictUpdate. Firestore needs a
 // vector index of the field, which the emulator does not check: a composite one with the fields that the
-// search param filters by, including DeletedAt unless IncludeSoftDeleted is set, and the token of each
-// index filter, which is a field of its own. In a collection group, as with SearchByParam, the ID of a
+// search param filters by, including DeletedAt unless IncludeSoftDeleted is set. It takes no index
+// filter, which queries a field of its own for each value. In a collection group, as with SearchByParam, the ID of a
 // document does not tell its parent, and documents under different parents can share it: keep what tells
 // the parent in a field of the model, or search under the parent.
 func (repo *vectoredIndexedRepository) FindNearestByParam(ctx context.Context, param *VectoredIndexedSearchParam, nearest *VectoredIndexedNearestParam) ([]*VectoredIndexed, error) {
@@ -2137,6 +2137,26 @@ func (repo *vectoredIndexedRepository) nearestQuery(param *VectoredIndexedSearch
 	// A filter of a vector field with a slice compares it with an array, which no vector equals.
 	if qc := param.Embed; qc != nil && (len(qc.QueryGroup) != 0 || qc.Filter.Value != nil || len(qc.Filter.FilterTypes) != 0) {
 		return vq, xerrors.New("invalid filter of Embed: the vector search takes no filter of a vector field")
+	}
+	// An index filter queries a field of its own for each token, which would need a composite vector index
+	// for each value.
+	if qc := param.Group; qc != nil && (len(qc.Filter.FilterTypes) != 0 || qc.Filter.Value != nil) {
+		return vq, xerrors.New("invalid filter of Group: the vector search takes no index filter, which Firestore would need a composite index for each value of")
+	}
+	// An index filter queries a field of its own for each token, which would need a composite vector index
+	// for each value.
+	if qc := param.Code; qc != nil && (len(qc.Filter.FilterTypes) != 0 || qc.Filter.Value != nil) {
+		return vq, xerrors.New("invalid filter of Code: the vector search takes no index filter, which Firestore would need a composite index for each value of")
+	}
+	// An index filter queries a field of its own for each token, which would need a composite vector index
+	// for each value.
+	if qc := param.Tag; qc != nil && (len(qc.Filter.FilterTypes) != 0 || qc.Filter.Value != nil) {
+		return vq, xerrors.New("invalid filter of Tag: the vector search takes no index filter, which Firestore would need a composite index for each value of")
+	}
+	// An index filter queries a field of its own for each token, which would need a composite vector index
+	// for each value.
+	if qc := param.Embed; qc != nil && (len(qc.Filter.FilterTypes) != 0 || qc.Filter.Value != nil) {
+		return vq, xerrors.New("invalid filter of Embed: the vector search takes no index filter, which Firestore would need a composite index for each value of")
 	}
 
 	query, lastDirection, _, bounded, _, err := repo.buildSearchQuery(param, true)
