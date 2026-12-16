@@ -1231,10 +1231,11 @@ func (repo *vectoredSubRepository) strictUpdate(v interface{}, id string, param 
 		dr  = repo.GetDocRef(id)
 		err error
 	)
+
+	// After the meta fields, whose values could go to the path of a vector too.
 	if err := repo.checkVectorUpdates(param); err != nil {
 		return err
 	}
-
 	updates := updater(VectoredSub{}, param)
 
 	switch x := v.(type) {

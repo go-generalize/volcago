@@ -1105,10 +1105,11 @@ func (repo *cursorNamedVectorRepository) strictUpdate(v interface{}, id string, 
 		dr  = repo.GetDocRef(id)
 		err error
 	)
+
+	// After the meta fields, whose values could go to the path of a vector too.
 	if err := repo.checkVectorUpdates(param); err != nil {
 		return err
 	}
-
 	updates := updater(CursorNamedVector{}, param)
 
 	switch x := v.(type) {
