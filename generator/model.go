@@ -97,6 +97,7 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 			g.param.selectedPath = g.selectedPath
 			if g.opt.VectorSearch {
 				g.param.vectorField = g.selectedVector
+				g.param.selectedSegments = g.selectedSegments
 			}
 		}
 		g.param.deletedAtWithoutNull = g.selectedWithoutNull(metaDeletedAt)
@@ -690,8 +691,16 @@ func taggedEmbedding(s *gotypes.Struct, seen map[*gotypes.Struct]bool) string {
 // the model, as the generated code reads and assigns it, and false when it selects no field or the
 // struct is not known. The parser can give another field of the same name, of an embedded struct.
 func (g *modelBuilder) selectedPath(name string) (string, bool) {
+	segments, ok := g.selectedSegments(name)
+
+	return strings.Join(segments, "."), ok
+}
+
+// selectedSegments are the segments of the Firestore path of selectedPath, which tell a name with a dot
+// from the names of nested fields.
+func (g *modelBuilder) selectedSegments(name string) ([]string, bool) {
 	if g.parsed.goNamed == nil {
-		return "", false
+		return nil, false
 	}
 
 	var segments []string
@@ -699,12 +708,12 @@ func (g *modelBuilder) selectedPath(name string) (string, bool) {
 	for _, part := range strings.Split(name, ".") {
 		obj, index, _ := gotypes.LookupFieldOrMethod(t, true, g.parsed.goPkg, part)
 		if _, ok := obj.(*gotypes.Var); !ok {
-			return "", false
+			return nil, false
 		}
 		s := goStructOf(t)
 		for _, i := range index {
 			if s == nil {
-				return "", false
+				return nil, false
 			}
 			f := s.Field(i)
 			tag := strings.Split(reflect.StructTag(s.Tag(i)).Get("firestore"), ",")[0]
@@ -721,7 +730,7 @@ func (g *modelBuilder) selectedPath(name string) (string, bool) {
 		}
 	}
 
-	return strings.Join(segments, "."), true
+	return segments, true
 }
 
 // selectedVector is whether the field that name, such as A or A.B, selects on a pointer to the model is a

@@ -162,6 +162,29 @@ func TestVectorUpdates(t *testing.T) {
 	if got, want := p.VectorUpdates(), append(p.FieldInfos[:2:2], p.FieldInfos[4]); !reflect.DeepEqual(got, want) {
 		t.Errorf("VectorUpdates() = %v, want %v", got, want)
 	}
+
+	// A vector with a dot in its name is not at the path of nested fields with the same dotted name.
+	const (
+		dotted      = "detail.title"
+		nestedTitle = "Detail.Title"
+	)
+	nested := templateParameter{
+		FieldInfos: []*FieldInfo{
+			{Field: "TitleVec", FsTag: dotted},
+			{Field: nestedTitle, FsTag: dotted},
+		},
+		vectorField: p.vectorField,
+		selectedSegments: func(field string) ([]string, bool) {
+			if field == nestedTitle {
+				return strings.Split(strings.ToLower(nestedTitle), "."), true
+			}
+			return []string{dotted}, true
+		},
+	}
+	if got, want := nested.VectorUpdates(), nested.FieldInfos[:1]; !reflect.DeepEqual(got, want) {
+		t.Errorf("VectorUpdates() with a dotted name = %v, want %v", got, want)
+	}
+
 	if got := (templateParameter{FieldInfos: p.FieldInfos}).VectorUpdates(); len(got) != 0 {
 		t.Errorf("VectorUpdates() without vectorField = %v, want none", got)
 	}
