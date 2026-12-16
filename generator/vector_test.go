@@ -394,3 +394,40 @@ func TestSharedNestedTypes(t *testing.T) {
 		t.Errorf("vectorPathsOf() = %+v, want %+v", got, want)
 	}
 }
+
+// TestUpdateNodesOfOnePath checks that two fields of the update param that the updater writes under the
+// same path of the same struct are both followed: Early through the shallower embedding and Late through
+// the deeper one, whose V the SDK stores as the vector of the shallower one.
+func TestUpdateNodesOfOnePath(t *testing.T) {
+	pkg := gotypes.NewPackage("example.com/model", "model")
+	firestore := gotypes.NewPackage(firestorePackage, "firestore")
+	newNamed := func(p *gotypes.Package, name string, under gotypes.Type) *gotypes.Named {
+		return gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, p, name, nil), under, nil)
+	}
+	newField := func(name string, typ gotypes.Type) *gotypes.Var {
+		return gotypes.NewField(token.NoPos, pkg, name, typ, false)
+	}
+	embedOf := func(typ *gotypes.Named) *gotypes.Var {
+		return gotypes.NewField(token.NoPos, pkg, typ.Obj().Name(), typ, true)
+	}
+	const early, late, label, vec, sharedName = "Early", "Late", "Label", "V", "shared"
+	vector := newNamed(firestore, vector32Name, gotypes.NewSlice(gotypes.Typ[gotypes.Float32]))
+	pair := newNamed(pkg, "Pair", gotypes.NewStruct([]*gotypes.Var{
+		newField(label, gotypes.Typ[gotypes.String]), newField(vec, vector),
+	}, nil))
+	sharedTag := []string{`firestore:"` + sharedName + `"`}
+	shallow := newNamed(pkg, "Shallow", gotypes.NewStruct([]*gotypes.Var{newField(early, pair)}, sharedTag))
+	inner := newNamed(pkg, "Inner", gotypes.NewStruct([]*gotypes.Var{newField(late, pair)}, sharedTag))
+	deep := newNamed(pkg, "Deep", gotypes.NewStruct([]*gotypes.Var{embedOf(inner)}, nil))
+	root := gotypes.NewStruct([]*gotypes.Var{
+		embedOf(shallow),
+		embedOf(deep),
+		newField(early, gotypes.NewStruct([]*gotypes.Var{newField(label, gotypes.Typ[gotypes.String])}, nil)),
+		newField(late, gotypes.NewStruct([]*gotypes.Var{newField(vec, gotypes.NewSlice(gotypes.Typ[gotypes.Float32]))}, nil)),
+	}, []string{"", "", `firestore:"early"`, `firestore:"late"`})
+
+	want := []vectorPath{{Segments: []string{sharedName, vec}, Float32: true}}
+	if got := vectorPathsOf(root, []string{early + "." + label, late + "." + vec}); !reflect.DeepEqual(got, want) {
+		t.Errorf("vectorPathsOf() = %+v, want %+v", got, want)
+	}
+}
