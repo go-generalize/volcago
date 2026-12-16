@@ -234,8 +234,10 @@ The search param filters the documents before the nearest are taken, with the so
 `CursorLimit`, `CursorBefore` and `CursorExclusive`: Firestore orders the documents by the distance. The methods
 return an error for the other filters that the aggregations refuse, and for a nil param.
 As with `-aggregation`, a model with an embedded struct that has a name or `-` in its `firestore` tag is refused.
-Firestore needs a vector index of the field, which the emulator does not check, and a composite one with the fields
-that the search param filters by, including `DeletedAt` unless `IncludeSoftDeleted` is set. With indexes, the search
+Firestore needs a vector index of the field with the dimension of the query vector, which the emulator does not
+check, and a composite one with the fields that the search param filters by, including `DeletedAt` unless
+`IncludeSoftDeleted` is set. A query of a dimension without its index fails; with it, the documents whose vectors have
+another dimension are left out. With indexes, the search
 param takes no index filter: an index filter queries a field of `Indexes` for each token, which would need a composite
 index for each value. A search without one filters by one fixed token. Run the search against Firestore before relying
 on it.
