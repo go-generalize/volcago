@@ -168,28 +168,29 @@ func (repo *{{ .RepositoryStructName }}) readNearest(iter *firestore.DocumentIte
 // checkNearestVector checks the vector of a vector search: one of the types that the Firestore SDK takes,
 // with 1 to 2048 finite numbers, not all zero for the cosine, which has no direction to compare.
 func (repo *{{ .RepositoryStructName }}) checkNearestVector(vector interface{}, cosine bool) error {
-	var values []float64
+	// The numbers are read in place, after the length is checked, so that a long vector is refused at once.
+	var (
+		n  int
+		at func(i int) float64
+	)
 	switch v := vector.(type) {
 	case []float32:
-		for _, f := range v {
-			values = append(values, float64(f))
-		}
+		n, at = len(v), func(i int) float64 { return float64(v[i]) }
 	case firestore.Vector32:
-		for _, f := range v {
-			values = append(values, float64(f))
-		}
+		n, at = len(v), func(i int) float64 { return float64(v[i]) }
 	case []float64:
-		values = v
+		n, at = len(v), func(i int) float64 { return v[i] }
 	case firestore.Vector64:
-		values = v
+		n, at = len(v), func(i int) float64 { return v[i] }
 	default:
 		return xerrors.Errorf("invalid vector of the vector search: %T is not a []float32, []float64, firestore.Vector32 or firestore.Vector64", vector)
 	}
-	if len(values) == 0 || len(values) > 2048 {
-		return xerrors.Errorf("invalid vector of the vector search: it has %d numbers, not 1 to 2048", len(values))
+	if n == 0 || n > 2048 {
+		return xerrors.Errorf("invalid vector of the vector search: it has %d numbers, not 1 to 2048", n)
 	}
 	zero := true
-	for _, f := range values {
+	for i := 0; i < n; i++ {
+		f := at(i)
 		if math.IsNaN(f) || math.IsInf(f, 0) {
 			return xerrors.Errorf("invalid vector of the vector search: %v is not finite", f)
 		}
