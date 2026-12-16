@@ -2040,8 +2040,9 @@ type VectoredMetaNearestParam struct {
 	// finds none of them.
 	Field string
 	// Vector is the vector to compare with: a []float32, []float64, firestore.Vector32 or
-	// firestore.Vector64 of 1 to 2048 finite numbers. A document whose vector has another dimension is
-	// not found.
+	// firestore.Vector64 of 1 to 2048 finite numbers. Firestore needs a vector index of the field with
+	// its dimension, without which the search fails; a document whose vector has another dimension is not
+	// found.
 	Vector interface{}
 	// Limit is the most documents to return, 1 to 1000.
 	Limit int
@@ -2060,7 +2061,7 @@ type VectoredMetaNearestParam struct {
 // CursorLimit, CursorBefore and CursorExclusive. A document is not found with an array in the field, as
 // the Firestore SDK stores a []float32 or a type defined on a vector, or a vector of another dimension:
 // write vectors as firestore.Vector32 or firestore.Vector64, also with StrictUpdate. Firestore needs a
-// vector index of the field, which the emulator does not check: a composite one with the fields that the
+// vector index of the field with the dimension of the query vector, which the emulator does not check: a composite one with the fields that the
 // search param filters by, including DeletedAt unless IncludeSoftDeleted is set. It takes no index
 // filter, which queries a field of its own for each value. In a collection group, as with SearchByParam, the ID of a
 // document does not tell its parent, and documents under different parents can share it: keep what tells
