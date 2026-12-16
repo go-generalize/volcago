@@ -300,6 +300,7 @@ func TestFindNearestByParam(t *testing.T) {
 			"nil vector":    {Embed: firestore.Vector32(nil)},
 			"empty vector":  {Embed: firestore.Vector32{}},
 			"in a tx":       nil,
+			"2049 numbers":  {Wide: make(firestore.Vector64, 2049)},
 		} {
 			var err error
 			if param == nil {
@@ -325,6 +326,10 @@ func TestFindNearestByParam(t *testing.T) {
 		title.Detail.Title = "updated"
 		if err := repo.StrictUpdate(ctx, b, title); err != nil {
 			t.Errorf("StrictUpdate() of Detail.Title = %v, want no error", err)
+		}
+		// A vector of 2048 numbers, the most that Firestore stores, is taken.
+		if err := repo.StrictUpdate(ctx, b, &model.VectoredUpdateParam{Wide: make(firestore.Vector64, 2048)}); err != nil {
+			t.Errorf("StrictUpdate() of Wide with 2048 numbers = %v, want no error", err)
 		}
 		// A Vector64 field takes a number out of the range of float32.
 		if err := repo.StrictUpdate(ctx, b, &model.VectoredUpdateParam{Wide: firestore.Vector64{1e39, 0}}); err != nil {
