@@ -275,10 +275,14 @@ type aggregationPath struct {
 	Segments []string
 	// Field is the name of the field in Go, such as A.B, by which the search param has it.
 	Field string
+	// Updated is whether the update param has the field, which it does not for a unique field or the key.
+	Updated bool
 }
 
 func newAggregationPath(fi *FieldInfo) aggregationPath {
-	return aggregationPath{Name: fi.FsTag, Segments: strings.Split(fi.FsTag, "."), Field: fi.Field}
+	return aggregationPath{
+		Name: fi.FsTag, Segments: strings.Split(fi.FsTag, "."), Field: fi.Field, Updated: !fi.IsUnique && !fi.IsDocumentID,
+	}
 }
 
 // AggregationPaths are the NumericFields with their paths. A Firestore name of them has no dot but

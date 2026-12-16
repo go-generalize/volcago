@@ -10,7 +10,7 @@ import (
 {{- if .VectorSearch }}
 	"math"
 {{- end }}
-{{- if and .EnableIndexes .StrictSearch }}
+{{- if or (and .EnableIndexes .StrictSearch) .VectorSearch }}
 	"reflect"
 {{- end }}
 {{- if .MetaFieldsEnabled }}

@@ -168,6 +168,11 @@ func (repo *{{ .RepositoryStructName }}) strictUpdate(v interface{}, id string, 
 		dr  = repo.GetDocRef(id)
 		err error
 	)
+{{- if .VectorSearch }}
+	if err := repo.checkVectorUpdates(param); err != nil {
+		return err
+	}
+{{- end }}
 {{ if .MetaFieldsEnabled }}
 	repo.setMetaWithStrictUpdate(param)
 {{ end }}

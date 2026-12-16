@@ -277,6 +277,36 @@ func TestFindNearestByParam(t *testing.T) {
 	})
 
 	t.Run("StrictUpdate", func(t *testing.T) {
+		// A slice or another value, which the SDK would store as it is, is refused before the write, so
+		// that the document stays readable.
+		for name, param := range map[string]*model.VectoredUpdateParam{
+			"float32 slice": {Embed: []float32{9, 9}},
+			"float64 slice": {Wide: []float64{9, 9}},
+			"own type":      {Ref: model.Embedding{9, 9}},
+			"nested":        {Detail: struct{ Embed interface{} }{Embed: []float32{9, 9}}},
+			"string":        {Embed: "9,9"},
+			"in a tx":       nil,
+		} {
+			var err error
+			if param == nil {
+				err = client.RunTransaction(ctx, func(_ context.Context, tx *firestore.Transaction) error {
+					return repo.StrictUpdateWithTx(tx, b, &model.VectoredUpdateParam{Embed: []float32{9, 9}})
+				})
+			} else {
+				err = repo.StrictUpdate(ctx, b, param)
+			}
+			if err == nil || !strings.Contains(err.Error(), "invalid update of") {
+				t.Errorf("%s: StrictUpdate() = %v, want an error", name, err)
+			}
+		}
+		if got, err := repo.Get(ctx, b); err != nil || !reflect.DeepEqual(got.Embed, firestore.Vector32{0, 1}) {
+			t.Errorf("Get() after the refused updates = %+v, %v, want b as it was", got, err)
+		}
+		// A pointer to a vector and a defined pointer type are stored as vectors.
+		if err := repo.StrictUpdate(ctx, b, &model.VectoredUpdateParam{Wide: v64(1, 0), Ref: v32(1, 1)}); err != nil {
+			t.Fatalf("%+v", err)
+		}
+
 		// A vector written by StrictUpdate is found as one.
 		if err := repo.StrictUpdate(ctx, b, &model.VectoredUpdateParam{Embed: firestore.Vector32{1, 0}}); err != nil {
 			t.Fatalf("%+v", err)
