@@ -77,17 +77,13 @@ type templateParameter struct {
 	VectorSearch bool
 	// vectorPath gives whether the Firestore SDK stores a vector at a path. It is nil without VectorSearch.
 	vectorPath func(path string) bool
-	// vectorField gives whether the field of a name, such as A.B, is a vector in Go. It is nil without
-	// VectorSearch or when the struct is not known.
-	vectorField func(field string) bool
-	// float32Field gives whether the field of a name is a firestore.Vector32. It is set with vectorField.
-	float32Field func(field string) bool
-	// selectedSegments gives the segments of the Firestore path that the field of a name, such as A.B, is
-	// written to. It is set with vectorField.
-	selectedSegments func(field string) ([]string, bool)
-	// selectedRank gives the depth of the field of a name, such as A.B, in the model and whether its
-	// firestore tag names it. It is set with vectorField.
-	selectedRank func(field string) (depth int, tagged, ok bool)
+	// vectorOf gives the name of the vector type of the SDK, Vector32 or Vector64, of the field of a name,
+	// such as A.B, in Go, and empty for another type. It is nil without VectorSearch or when the struct is
+	// not known.
+	vectorOf func(field string) string
+	// storedVector gives the name of the vector type of the field that the SDK stores at the path that the
+	// field of a name is written to, and empty when it stores no vector there. It is set with vectorOf.
+	storedVector func(field string) string
 	// storedPath gives whether the Firestore SDK stores a field at a path, and whether it stores the
 	// value of the Go type there and not one of its own, such as BSONInt32, which it stores as a map. It
 	// is nil when they are not known.
@@ -292,26 +288,22 @@ func newAggregationPath(fi *FieldInfo) aggregationPath {
 	return aggregationPath{Name: fi.FsTag, Segments: strings.Split(fi.FsTag, "."), Field: fi.Field}
 }
 
-// VectorUpdates are the fields of the update param that StrictUpdate checks: those that are vectors in Go
-// and those that write to a path at which the SDK stores a vector, whatever its Firestore name, also one
-// that FindNearestByParam does not take. That is the path of a vector unless another field shares it that the SDK stores instead: a
-// shallower one, or one of the same depth that its firestore tag names when the vector is not named so. The
-// SDK drops fields that neither rule tells apart. Another field that writes there, such as one of an
-// embedded struct, is checked too.
+// VectorUpdates are the fields of the update param that StrictUpdate checks: those that are vectors in Go,
+// wherever the SDK stores them, and those that write to a path at which the SDK stores a vector, such as
+// a field of an embedded struct with the name of a vector, whatever its Firestore name, also one that
+// FindNearestByParam does not take.
 func (p templateParameter) VectorUpdates() []*FieldInfo {
-	if p.vectorField == nil {
+	if p.vectorOf == nil || p.storedVector == nil {
 		return nil
 	}
 
-	path, stored := p.storedVectorPaths()
 	var res []*FieldInfo
 	for _, fi := range p.FieldInfos {
 		// The update param has no unique field and no key, as GenerateUpdateParam leaves them out.
 		if fi.IsUnique || fi.IsDocumentID {
 			continue
 		}
-		// A field that is a vector in Go takes nothing else, wherever the SDK stores it.
-		if s := stored[path(fi)]; p.vectorField(fi.Field) || s != nil && p.vectorField(s.Field) {
+		if p.vectorOf(fi.Field) != "" || p.storedVector(fi.Field) != "" {
 			res = append(res, fi)
 		}
 	}
@@ -319,83 +311,14 @@ func (p templateParameter) VectorUpdates() []*FieldInfo {
 	return res
 }
 
-// Float32Update is whether StrictUpdate may write fi to a firestore.Vector32, which reads the numbers as
-// float32: fi itself, or any field at its path, which the SDK could store there. The SDK resolves fields
-// with the same name at each struct level, so that any of them is taken rather than the one that
-// VectorUpdates finds.
+// Float32Update is whether StrictUpdate writes fi to a firestore.Vector32, which reads the numbers as
+// float32: fi itself, or the field that the SDK stores at its path.
 func (p templateParameter) Float32Update(fi *FieldInfo) bool {
-	if p.vectorField == nil || p.float32Field == nil {
+	if p.vectorOf == nil || p.storedVector == nil {
 		return false
 	}
-	path, _ := p.storedVectorPaths()
-	key := path(fi)
-	for _, other := range p.FieldInfos {
-		if path(other) == key && p.float32Field(other.Field) {
-			return true
-		}
-	}
 
-	return false
-}
-
-// storedVectorPaths gives the path of a field, by its segments, and the field that the SDK stores at each
-// path, as VectorUpdates finds them.
-func (p templateParameter) storedVectorPaths() (func(fi *FieldInfo) string, map[string]*FieldInfo) {
-	// The paths are compared by their segments: a name with a dot is not the path of nested fields.
-	path := func(fi *FieldInfo) string {
-		if p.selectedSegments != nil {
-			if segments, ok := p.selectedSegments(fi.Field); ok {
-				return strings.Join(segments, "\x00")
-			}
-		}
-
-		return fi.FsTag
-	}
-	type rank struct {
-		depth  int
-		tagged bool
-	}
-	rankOf := func(fi *FieldInfo) rank {
-		if p.selectedRank != nil {
-			if d, tagged, ok := p.selectedRank(fi.Field); ok {
-				return rank{depth: d, tagged: tagged}
-			}
-		}
-
-		return rank{}
-	}
-	// The fields of the shallowest depth at each path, of which the SDK stores the only one, or the only one
-	// that its tag names.
-	shallowest := map[string][]*FieldInfo{}
-	depths := map[string]int{}
-	for _, fi := range p.FieldInfos {
-		key, r := path(fi), rankOf(fi)
-		d, seen := depths[key]
-		switch {
-		case !seen || r.depth < d:
-			depths[key], shallowest[key] = r.depth, []*FieldInfo{fi}
-		case r.depth == d:
-			shallowest[key] = append(shallowest[key], fi)
-		}
-	}
-	stored := map[string]*FieldInfo{}
-	for key, fields := range shallowest {
-		if len(fields) == 1 {
-			stored[key] = fields[0]
-			continue
-		}
-		var named []*FieldInfo
-		for _, fi := range fields {
-			if rankOf(fi).tagged {
-				named = append(named, fi)
-			}
-		}
-		if len(named) == 1 {
-			stored[key] = named[0]
-		}
-	}
-
-	return path, stored
+	return p.vectorOf(fi.Field) == vector32Name || p.storedVector(fi.Field) == vector32Name
 }
 
 // AggregationPaths are the NumericFields with their paths. A Firestore name of them has no dot but

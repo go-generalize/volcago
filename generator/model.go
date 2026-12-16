@@ -96,10 +96,8 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 		if g.parsed.goNamed != nil {
 			g.param.selectedPath = g.selectedPath
 			if g.opt.VectorSearch {
-				g.param.vectorField = g.selectedVector
-				g.param.float32Field = g.selectedFloat32
-				g.param.selectedSegments = g.selectedSegments
-				g.param.selectedRank = g.selectedRank
+				g.param.vectorOf = g.selectedVectorName
+				g.param.storedVector = g.storedVectorName
 			}
 		}
 		g.param.deletedAtWithoutNull = g.selectedWithoutNull(metaDeletedAt)
@@ -735,46 +733,113 @@ func (g *modelBuilder) selectedSegments(name string) ([]string, bool) {
 	return segments, true
 }
 
-// selectedRank is the depth of the field that name, such as A or A.B, selects on a pointer to the model,
-// the number of the fields on its way, the embedded structs included, and whether its firestore tag names
-// it. Of two fields with the same name, the SDK, as encoding/json, stores the shallower, or of the same
-// depth the one that its tag names.
-func (g *modelBuilder) selectedRank(name string) (depth int, tagged, ok bool) {
-	var t gotypes.Type = gotypes.NewPointer(g.parsed.goNamed)
-	for _, part := range strings.Split(name, ".") {
-		obj, index, _ := gotypes.LookupFieldOrMethod(t, true, g.parsed.goPkg, part)
-		v, isVar := obj.(*gotypes.Var)
-		if !isVar {
-			return 0, false, false
-		}
-		// The tag of the field itself, the last of the index, which is in the struct before it.
-		s := goStructOf(t)
-		for n, i := range index {
-			if s == nil {
-				return 0, false, false
-			}
-			if n == len(index)-1 {
-				tagged = strings.Split(reflect.StructTag(s.Tag(i)).Get("firestore"), ",")[0] != ""
-			}
-			s = goStructOf(s.Field(i).Type())
-		}
-		depth += len(index)
-		t = v.Type()
+// storedVectorName is the vectorName of the field that the SDK stores at the path that the field of name,
+// such as A or A.B, is written to: the field itself, or another one with the same path that the SDK takes
+// instead, and empty when the SDK stores no vector there.
+func (g *modelBuilder) storedVectorName(name string) string {
+	segments, ok := g.selectedSegments(name)
+	if !ok || g.parsed.goStruct == nil {
+		return ""
+	}
+	t, ok := storedTypeAt(g.parsed.goStruct, segments)
+	if !ok {
+		return ""
 	}
 
-	return depth, tagged, true
+	return vectorName(t)
 }
 
-// selectedVector is whether the field that name, such as A or A.B, selects on a pointer to the model is a
-// vector of the Firestore SDK, or a pointer to one, whatever its Firestore name.
-func (g *modelBuilder) selectedVector(name string) bool {
-	return g.selectedVectorName(name) != ""
+// storedTypeAt is the type of the field that the SDK stores at the path of segments in model, resolving
+// the fields with the same name at each struct level as the SDK does, and false when it stores none
+// there.
+func storedTypeAt(model *gotypes.Struct, segments []string) (gotypes.Type, bool) {
+	s := model
+	var t gotypes.Type
+	for i, segment := range segments {
+		if s == nil {
+			return nil, false
+		}
+		f, ok := dominantField(s, segment)
+		if !ok {
+			return nil, false
+		}
+		t = f.Type()
+		if i < len(segments)-1 {
+			if storedAsValue(t) {
+				return nil, false
+			}
+			s = goStructOf(t)
+		}
+	}
+
+	return t, true
 }
 
-// selectedFloat32 is whether the field that name selects is a firestore.Vector32, or a pointer to one, which
-// reads the numbers as float32.
-func (g *modelBuilder) selectedFloat32(name string) bool {
-	return g.selectedVectorName(name) == vector32Name
+// dominantField is the field of s that the SDK stores under name, which its cache of fields picks as
+// encoding/json does: of the fields with the name, among those of the embedded structs without a name in
+// their tag, the shallowest, or of the same depth the only one that its tag names. Fields that this does
+// not tell apart are dropped.
+func dominantField(s *gotypes.Struct, name string) (*gotypes.Var, bool) {
+	type candidate struct {
+		field  *gotypes.Var
+		depth  int
+		tagged bool
+	}
+	var candidates []candidate
+	var walk func(s *gotypes.Struct, depth int, seen map[*gotypes.Struct]bool)
+	walk = func(s *gotypes.Struct, depth int, seen map[*gotypes.Struct]bool) {
+		if seen[s] {
+			return
+		}
+		seen[s] = true
+		defer delete(seen, s)
+		for i := 0; i < s.NumFields(); i++ {
+			f := s.Field(i)
+			tag := strings.Split(reflect.StructTag(s.Tag(i)).Get("firestore"), ",")[0]
+			if tag == "-" {
+				continue
+			}
+			if inner := goStructOf(f.Type()); f.Embedded() && tag == "" && inner != nil && !embeddedLeaf(f.Type()) {
+				walk(inner, depth+1, seen)
+				continue
+			}
+			if !f.Exported() {
+				continue
+			}
+			key := tag
+			if key == "" {
+				key = f.Name()
+			}
+			if key == name {
+				candidates = append(candidates, candidate{field: f, depth: depth, tagged: tag != ""})
+			}
+		}
+	}
+	walk(s, 0, map[*gotypes.Struct]bool{})
+
+	var shallowest []candidate
+	for _, c := range candidates {
+		switch {
+		case len(shallowest) == 0 || c.depth < shallowest[0].depth:
+			shallowest = []candidate{c}
+		case c.depth == shallowest[0].depth:
+			shallowest = append(shallowest, c)
+		}
+	}
+	if len(shallowest) == 1 {
+		return shallowest[0].field, true
+	}
+	var named []candidate
+	for _, c := range shallowest {
+		if c.tagged {
+			named = append(named, c)
+		}
+	}
+	if len(named) == 1 {
+		return named[0].field, true
+	}
+
+	return nil, false
 }
 
 // selectedVectorName is the vectorName of the field that name selects on a pointer to the model.

@@ -143,128 +143,131 @@ func TestVectorSearchWithoutVector(t *testing.T) {
 }
 
 // TestVectorUpdates checks that StrictUpdate checks the fields of the update param that are vectors in Go,
-// also those with a dot in their Firestore name, which the search does not take, but not a unique field,
-// which the update param does not have.
+// wherever the SDK stores them, and those that write to a path at which it stores a vector, but not a
+// unique field, which the update param does not have, nor a field at a path where it stores another type.
 func TestVectorUpdates(t *testing.T) {
-	const (
-		emb   = "emb"
-		title = "title"
-		pair  = "pair"
-	)
-	// The fields of vectors in Go end with Vec.
-	p := templateParameter{
-		FieldInfos: []*FieldInfo{
-			{Field: "EmbVec", FsTag: emb},
-			{Field: "DotVec", FsTag: "emb.v2"},
-			{Field: "UniqueVec", FsTag: "uniqueVec", IsUnique: true},
-			{Field: "Title", FsTag: title},
-			// A deeper field of another type that writes to the path of a vector is checked too.
-			{Field: "DeepLegacy", FsTag: emb},
-			// A deeper vector at the path of a field of another type is not stored there by the SDK, which
-			// leaves the field unchecked, but is checked itself.
-			{Field: "DeepShadowVec", FsTag: title},
-			// Two vectors of the same depth at one path are dropped by the SDK, but are checked.
-			{Field: "PairVec", FsTag: pair},
-			{Field: "Pair2Vec", FsTag: pair},
-		},
-		vectorField: func(field string) bool { return strings.HasSuffix(field, "Vec") },
-		// The fields from embedded structs, which start with Deep, are deeper. All are named by their tags.
-		selectedRank: func(field string) (int, bool, bool) {
-			if strings.HasPrefix(field, "Deep") {
-				return 2, true, true
-			}
-			return 1, true, true
-		},
+	fields := []struct {
+		fi      FieldInfo
+		own     string // the vector type in Go
+		stored  string // the vector type at the path that the field writes to
+		checked bool
+		narrow  bool
+	}{
+		{FieldInfo{Field: "Emb"}, vector32Name, vector32Name, true, true},
+		// A vector in Go stored under another field, which is checked itself.
+		{FieldInfo{Field: "Shadowed"}, vector32Name, "", true, true},
+		// A field of another type at the path of a vector.
+		{FieldInfo{Field: "Old"}, "", vector32Name, true, true},
+		{FieldInfo{Field: "Wide"}, "", vector64Name, true, false},
+		{FieldInfo{Field: "Uniq", IsUnique: true}, vector64Name, vector64Name, false, false},
+		{FieldInfo{Field: "Caption"}, "", "", false, false},
 	}
-	// A vector in Go is checked even where the SDK stores another field or none.
-	want := []*FieldInfo{p.FieldInfos[0], p.FieldInfos[1], p.FieldInfos[4], p.FieldInfos[5], p.FieldInfos[6], p.FieldInfos[7]}
+	own, stored := map[string]string{}, map[string]string{}
+	p := templateParameter{
+		vectorOf:     func(field string) string { return own[field] },
+		storedVector: func(field string) string { return stored[field] },
+	}
+	var want []*FieldInfo
+	for i := range fields {
+		f := &fields[i]
+		own[f.fi.Field], stored[f.fi.Field] = f.own, f.stored
+		p.FieldInfos = append(p.FieldInfos, &f.fi)
+		if f.checked {
+			want = append(want, &f.fi)
+		}
+	}
 	if got := p.VectorUpdates(); !reflect.DeepEqual(got, want) {
 		t.Errorf("VectorUpdates() = %v, want %v", got, want)
 	}
-
-	// A vector with a dot in its name is not at the path of nested fields with the same dotted name.
-	const (
-		dotted      = "detail.title"
-		nestedTitle = "Detail.Title"
-	)
-	nested := templateParameter{
-		FieldInfos: []*FieldInfo{
-			{Field: "TitleVec", FsTag: dotted},
-			{Field: nestedTitle, FsTag: dotted},
-		},
-		vectorField: p.vectorField,
-		selectedSegments: func(field string) ([]string, bool) {
-			if field == nestedTitle {
-				return strings.Split(strings.ToLower(nestedTitle), "."), true
-			}
-			return []string{dotted}, true
-		},
-	}
-	if got, want := nested.VectorUpdates(), nested.FieldInfos[:1]; !reflect.DeepEqual(got, want) {
-		t.Errorf("VectorUpdates() with a dotted name = %v, want %v", got, want)
-	}
-
-	// Of two fields of the same depth, the SDK stores the one that its tag names: a vector named by its tag
-	// over a field named after itself, which is checked too, but not a field over a vector named after
-	// itself, which is checked alone.
-	const (
-		legacy      = "Legacy"
-		other       = "Other"
-		untaggedVec = "UntaggedVec"
-	)
-	untagged := map[string]bool{legacy: true, untaggedVec: true}
-	named := templateParameter{
-		FieldInfos: []*FieldInfo{
-			{Field: "NamedVec", FsTag: legacy},
-			{Field: legacy, FsTag: legacy},
-			{Field: untaggedVec, FsTag: other},
-			{Field: other, FsTag: other},
-		},
-		vectorField:  p.vectorField,
-		selectedRank: func(field string) (int, bool, bool) { return 1, !untagged[field], true },
-	}
-	if got, want := named.VectorUpdates(), named.FieldInfos[:3]; !reflect.DeepEqual(got, want) {
-		t.Errorf("VectorUpdates() of the same depth = %v, want %v", got, want)
+	// The range of float32 is checked for a Vector32 in Go or at the path.
+	for i := range fields {
+		if got := p.Float32Update(&fields[i].fi); got != fields[i].narrow {
+			t.Errorf("Float32Update(%s) = %v, want %v", fields[i].fi.Field, got, fields[i].narrow)
+		}
 	}
 
 	if got := (templateParameter{FieldInfos: p.FieldInfos}).VectorUpdates(); len(got) != 0 {
-		t.Errorf("VectorUpdates() without vectorField = %v, want none", got)
+		t.Errorf("VectorUpdates() without vectorOf = %v, want none", got)
 	}
 }
 
-// TestFloat32Update checks that StrictUpdate checks the range of float32 for a firestore.Vector32 field and
-// for a field that writes to the path of one, but not for a firestore.Vector64 field.
-func TestFloat32Update(t *testing.T) {
-	const (
-		emb  = "emb"
-		wide = "wide"
-		even = "even"
-	)
-	p := templateParameter{
-		FieldInfos: []*FieldInfo{
-			{Field: "Emb32", FsTag: emb},
-			{Field: "Wide64", FsTag: wide},
-			{Field: "DeepEmb", FsTag: emb},
-			{Field: "DeepWide", FsTag: wide},
-			// A Vector64 at the path of a Vector32, which the SDK stores and reads its numbers as float32.
-			{Field: "DeepEmb64", FsTag: emb},
-			// Two vectors that the leaves do not tell apart, as the SDK resolves them at a parent: the
-			// Vector64 is checked as a Vector32 too.
-			{Field: "Even32", FsTag: even},
-			{Field: "Even64", FsTag: even},
-		},
-		vectorField:  func(field string) bool { return strings.HasSuffix(field, "32") || strings.HasSuffix(field, "64") },
-		float32Field: func(field string) bool { return strings.HasSuffix(field, "32") },
-		selectedRank: func(field string) (int, bool, bool) {
-			if strings.HasPrefix(field, "Deep") {
-				return 2, true, true
-			}
-			return 1, true, true
-		},
+// TestStoredTypeAt checks that the field that the SDK stores at a path is resolved at each struct level as
+// its cache of fields does: the shallowest of the fields with the name, through the embedded structs, or of
+// the same depth the only one that its tag names, and none when neither tells them apart.
+func TestStoredTypeAt(t *testing.T) {
+	firestore := gotypes.NewPackage(firestorePackage, "firestore")
+	pkg := gotypes.NewPackage("example.com/model", "model")
+	named := func(p *gotypes.Package, name string, under gotypes.Type) *gotypes.Named {
+		return gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, p, name, nil), under, nil)
 	}
-	for i, want := range []bool{true, false, true, false, true, true, true} {
-		if got := p.Float32Update(p.FieldInfos[i]); got != want {
-			t.Errorf("Float32Update(%s) = %v, want %v", p.FieldInfos[i].Field, got, want)
+	vector32 := named(firestore, vector32Name, gotypes.NewSlice(gotypes.Typ[gotypes.Float32]))
+	str := gotypes.Typ[gotypes.String]
+	// A field is given by its name, type and firestore tag, and is embedded when its name is empty.
+	type field struct {
+		name, tag string
+		typ       gotypes.Type
+	}
+	structOf := func(fields ...field) *gotypes.Struct {
+		vars := make([]*gotypes.Var, 0, len(fields))
+		tags := make([]string, 0, len(fields))
+		for _, f := range fields {
+			name, embedded := f.name, f.name == ""
+			if embedded {
+				name = f.typ.(*gotypes.Named).Obj().Name()
+			}
+			vars = append(vars, gotypes.NewField(token.NoPos, nil, name, f.typ, embedded))
+			tag := ""
+			if f.tag != "" {
+				tag = `firestore:"` + f.tag + `"`
+			}
+			tags = append(tags, tag)
+		}
+		return gotypes.NewStruct(vars, tags)
+	}
+	const (
+		note, shared, plain, twin, parent, value = "note", "shared", "Plain", "twin", "Parent", "value"
+		dotted, info, title, hidden              = "info.title", "info", "title", "Hid"
+	)
+
+	// Embedded is one level deeper than the fields of root.
+	embedded := named(pkg, "Embedded", structOf(field{"OldNote", note, vector32}, field{"OldCommon", shared, str}))
+	root := structOf(
+		// The shallower string Memo wins over the vector of Embedded at note.
+		field{"Memo", note, str},
+		// The shallower vector Common wins over the string of Embedded at shared.
+		field{"Common", shared, vector32},
+		field{"", "", embedded},
+		// Named, tagged Plain, wins over Plain, named after itself, of the same depth.
+		field{"Named", plain, vector32},
+		field{plain, "", str},
+		// Two tagged fields of the same depth are dropped.
+		field{"TwinA", twin, vector32},
+		field{"TwinB", twin, str},
+		// The parent Live, tagged Parent, wins over Parent at its level, though both leaves are named value.
+		field{"Live", parent, structOf(field{"Vec", value, vector32})},
+		field{parent, "", structOf(field{"Array", value, gotypes.NewSlice(gotypes.Typ[gotypes.Float32])})},
+		// A name with a dot is not the path of nested fields.
+		field{"DotVec", dotted, vector32},
+		field{"Info", info, structOf(field{"Title", title, str})},
+		field{hidden, "-", vector32},
+	)
+
+	for _, tc := range []struct {
+		path           []string
+		vector, stored bool
+	}{
+		{[]string{note}, false, true},
+		{[]string{shared}, true, true},
+		{[]string{plain}, true, true},
+		{[]string{twin}, false, false},
+		{[]string{parent, value}, true, true},
+		{[]string{dotted}, true, true},
+		{[]string{info, title}, false, true},
+		{[]string{hidden}, false, false},
+	} {
+		typ, ok := storedTypeAt(root, tc.path)
+		if ok != tc.stored || ok && vectorType(typ) != tc.vector {
+			t.Errorf("storedTypeAt(%q) = %v, %v, want a vector %v, stored %v", tc.path, typ, ok, tc.vector, tc.stored)
 		}
 	}
 }
