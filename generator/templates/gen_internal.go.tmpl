@@ -168,14 +168,15 @@ func (repo *{{ .RepositoryStructName }}) strictUpdate(v interface{}, id string, 
 		dr  = repo.GetDocRef(id)
 		err error
 	)
+{{ if .MetaFieldsEnabled }}
+	repo.setMetaWithStrictUpdate(param)
+{{ end }}
 {{- if .VectorSearch }}
+	// After the meta fields, whose values could go to the path of a vector too.
 	if err := repo.checkVectorUpdates(param); err != nil {
 		return err
 	}
 {{- end }}
-{{ if .MetaFieldsEnabled }}
-	repo.setMetaWithStrictUpdate(param)
-{{ end }}
 	updates := updater({{ .StructNameRef }}{}, param)
 
 	switch x := v.(type) {
