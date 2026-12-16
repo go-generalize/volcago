@@ -74,7 +74,7 @@ func (repo *{{ .RepositoryStructName }}) somethingStrings(v interface{}) []strin
 func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName }}SearchParam, strict bool) (query firestore.Query, lastDirection firestore.Direction, idOrdered, bounded bool, unordered string, err error) {
 	query = func() firestore.Query {
 {{- if eq .IsSubCollection true }}
-		if repo.collectionGroup != nil {
+		if repo.isCollectionGroup() {
 			return repo.collectionGroup.Query
 		}
 {{- end }}
@@ -167,7 +167,7 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 {{- 		else if $fi.IsDocumentID }}
 {{- 			if $.IsSubCollection }}
 		// A repository of a collection group has no references to filter its documents by.
-		if strict && repo.collectionGroup != nil && len(param.{{ $fi.Field }}.QueryGroup) != 0 {
+		if strict && repo.isCollectionGroup() && len(param.{{ $fi.Field }}.QueryGroup) != 0 {
 			return query, 0, false, false, "", xerrors.New("invalid filter of {{ $fi.Field }}: a collection group has no document references to filter by")
 		}
 {{- 			end }}
@@ -555,7 +555,7 @@ func (repo *{{ .RepositoryStructName }}) search(v interface{}, param *{{ .Struct
 			return *q
 		}
 {{- if eq .IsSubCollection true }}
-		if repo.collectionGroup != nil {
+		if repo.isCollectionGroup() {
 			return repo.collectionGroup.Query
 		}
 {{- end }}
