@@ -2984,6 +2984,9 @@ func (repo *vectoredRepository) checkVectorUpdates(param *VectoredUpdateParam) e
 	if !repo.storedAsVector(param.LegacyShared) {
 		return xerrors.Errorf("invalid update of LegacyShared: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.LegacyShared)
 	}
+	if !repo.storedAsVector(param.LegacyNote) {
+		return xerrors.Errorf("invalid update of LegacyNote: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.LegacyNote)
+	}
 
 	return nil
 }
