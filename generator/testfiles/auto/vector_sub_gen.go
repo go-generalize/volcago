@@ -1730,8 +1730,9 @@ type VectoredSubNearestParam struct {
 // write vectors as firestore.Vector32 or firestore.Vector64, also with StrictUpdate. Firestore needs a
 // vector index of the field, which the emulator does not check: a composite one with the fields that the
 // search param filters by, including DeletedAt unless IncludeSoftDeleted is set, and the token of each
-// index filter, which is a field of its own. In a collection group, the ID of a document does not tell
-// its parent.
+// index filter, which is a field of its own. In a collection group, as with SearchByParam, the ID of a
+// document does not tell its parent, and documents under different parents can share it: keep what tells
+// the parent in a field of the model, or search under the parent.
 func (repo *vectoredSubRepository) FindNearestByParam(ctx context.Context, param *VectoredSubSearchParam, nearest *VectoredSubNearestParam) ([]*VectoredSub, error) {
 	return repo.findNearestByParam(ctx, nil, param, nearest)
 }
