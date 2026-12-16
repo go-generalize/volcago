@@ -1053,6 +1053,7 @@ func (l *storedFields) fields(s *gotypes.Struct) map[string][]*gotypes.Var {
 // SDK stores as a map of its own, not as the value of the type under it. The SDK stores its other types
 // of numbers, such as DocumentChangeKind, as those of any other package.
 func firestoreType(t gotypes.Type) bool {
+	seen := map[*gotypes.Named]bool{}
 	for {
 		t = gotypes.Unalias(t)
 		if p, ok := t.(*gotypes.Pointer); ok {
@@ -1068,9 +1069,10 @@ func firestoreType(t gotypes.Type) bool {
 		}
 		// A defined pointer type, as type Ref *firestore.BSONInt32, points to what its pointer does.
 		p, ok := named.Underlying().(*gotypes.Pointer)
-		if !ok {
+		if !ok || seen[named] {
 			return false
 		}
+		seen[named] = true
 		t = p.Elem()
 	}
 }
@@ -1085,6 +1087,7 @@ func vectorType(t gotypes.Type) bool {
 // vectorName is the name of the vector type of the SDK that t is or points to, as vectorType finds it, and
 // empty when t is no vector.
 func vectorName(t gotypes.Type) string {
+	seen := map[*gotypes.Named]bool{}
 	for {
 		t = gotypes.Unalias(t)
 		if p, ok := t.(*gotypes.Pointer); ok {
@@ -1102,9 +1105,10 @@ func vectorName(t gotypes.Type) string {
 			}
 		}
 		p, ok := named.Underlying().(*gotypes.Pointer)
-		if !ok {
+		if !ok || seen[named] {
 			return ""
 		}
+		seen[named] = true
 		t = p.Elem()
 	}
 }
@@ -1153,6 +1157,7 @@ var firestoreStructValues = map[string]bool{
 // LatLng and DocumentRef through the pointer types themselves.
 func storedAsValue(t gotypes.Type) bool {
 	pointer := false
+	seen := map[*gotypes.Named]bool{}
 	for {
 		t = gotypes.Unalias(t)
 		if firestoreInterfaceValue(t) {
@@ -1179,9 +1184,10 @@ func storedAsValue(t gotypes.Type) bool {
 		// stores a protobuf timestamp, a LatLng and a DocumentRef as values only through the exact pointer
 		// types, so it stores those behind a defined pointer type as maps of their fields.
 		p, ok := named.Underlying().(*gotypes.Pointer)
-		if !ok {
+		if !ok || seen[named] {
 			return false
 		}
+		seen[named] = true
 		pointer, t = false, p.Elem()
 	}
 }
