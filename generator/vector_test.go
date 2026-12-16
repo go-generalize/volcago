@@ -229,6 +229,7 @@ func TestStoredTypeAt(t *testing.T) {
 	const (
 		note, shared, plain, twin, parent, value = "note", "shared", "Plain", "twin", "Parent", "value"
 		dotted, info, title, hidden, wide        = "info.title", "info", "title", "Hid", "wide"
+		broad                                    = "Broad"
 	)
 
 	// Embedded is one level deeper than the fields of root.
@@ -252,7 +253,7 @@ func TestStoredTypeAt(t *testing.T) {
 		field{"DotVec", dotted, vector32},
 		field{"Info", info, structOf(field{"Title", title, str})},
 		field{hidden, "-", vector32},
-		field{"Broad", wide, gotypes.NewPointer(vector64)},
+		field{broad, wide, gotypes.NewPointer(vector64)},
 	)
 
 	for _, tc := range []struct {
@@ -283,8 +284,30 @@ func TestStoredTypeAt(t *testing.T) {
 		{Segments: []string{shared}, Float32: true},
 		{Segments: []string{wide}, Float32: false},
 	}
-	if got := vectorPathsOf(root); !reflect.DeepEqual(got, want) {
+	// The update param has every field of root, by the Go selectors that the parser gives them.
+	var fields []string
+	var collect func(s *gotypes.Struct, prefix string)
+	collect = func(s *gotypes.Struct, prefix string) {
+		for i := 0; i < s.NumFields(); i++ {
+			f := s.Field(i)
+			inner, ok := f.Type().Underlying().(*gotypes.Struct)
+			switch {
+			case f.Embedded():
+				collect(inner, prefix)
+			case ok:
+				collect(inner, prefix+f.Name()+".")
+			default:
+				fields = append(fields, prefix+f.Name())
+			}
+		}
+	}
+	collect(root, "")
+	if got := vectorPathsOf(root, fields); !reflect.DeepEqual(got, want) {
 		t.Errorf("vectorPathsOf() = %+v, want %+v", got, want)
+	}
+	// The paths of fields that the update param does not have are not written.
+	if got := vectorPathsOf(root, []string{broad}); !reflect.DeepEqual(got, want[len(want)-1:]) {
+		t.Errorf("vectorPathsOf() of Broad = %+v, want %+v", got, want[len(want)-1:])
 	}
 }
 
@@ -322,7 +345,7 @@ func TestDiamondEmbedding(t *testing.T) {
 	}
 
 	// Both structs of a level embed the two of the level below, so 2^levels routes reach the leaf.
-	const levels = 40
+	const levels, top = 40, "Top"
 	pair := []*gotypes.Struct{
 		gotypes.NewStruct([]*gotypes.Var{gotypes.NewField(token.NoPos, pkg, "Leaf", vector, false)}, nil),
 		gotypes.NewStruct([]*gotypes.Var{gotypes.NewField(token.NoPos, pkg, "Other", vector, false)}, nil),
@@ -332,14 +355,42 @@ func TestDiamondEmbedding(t *testing.T) {
 		pair = []*gotypes.Struct{gotypes.NewStruct(fields, nil), gotypes.NewStruct(fields, nil)}
 	}
 	root := gotypes.NewStruct([]*gotypes.Var{
-		gotypes.NewField(token.NoPos, pkg, "Top", vector, false),
+		gotypes.NewField(token.NoPos, pkg, top, vector, false),
 		embed("Left", pair[0]),
 		embed("Right", pair[1]),
 	}, nil)
 
 	// More than one route of the same depth reaches Leaf and Other, so the SDK drops them.
-	want := []vectorPath{{Segments: []string{"Top"}, Float32: true}}
-	if got := vectorPathsOf(root); !reflect.DeepEqual(got, want) {
+	want := []vectorPath{{Segments: []string{top}, Float32: true}}
+	if got := vectorPathsOf(root, []string{top, "Leaf", "Other"}); !reflect.DeepEqual(got, want) {
+		t.Errorf("vectorPathsOf() = %+v, want %+v", got, want)
+	}
+}
+
+// TestSharedNestedTypes checks that the vector paths are those that the update param writes, not every
+// path of the model, which doubles at each level when a struct holds two fields of the same type.
+func TestSharedNestedTypes(t *testing.T) {
+	pkg := gotypes.NewPackage("example.com/model", "model")
+	firestore := gotypes.NewPackage(firestorePackage, "firestore")
+	vector := gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, firestore, vector32Name, nil), gotypes.NewSlice(gotypes.Typ[gotypes.Float32]), nil)
+
+	// Each level holds the next one as First at "a" and Second at "b"; the update param has First only.
+	const levels = 40
+	inner := gotypes.NewStruct([]*gotypes.Var{gotypes.NewField(token.NoPos, pkg, "Deep", vector, false)}, []string{`firestore:"deep"`})
+	field := "Deep"
+	segments := []string{"deep"}
+	for i := 0; i < levels; i++ {
+		typ := gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, pkg, fmt.Sprintf("Level%d", i), nil), inner, nil)
+		inner = gotypes.NewStruct([]*gotypes.Var{
+			gotypes.NewField(token.NoPos, pkg, "First", typ, false),
+			gotypes.NewField(token.NoPos, pkg, "Second", typ, false),
+		}, []string{`firestore:"a"`, `firestore:"b"`})
+		field = "First." + field
+		segments = append([]string{"a"}, segments...)
+	}
+
+	want := []vectorPath{{Segments: segments, Float32: true}}
+	if got := vectorPathsOf(inner, []string{field}); !reflect.DeepEqual(got, want) {
 		t.Errorf("vectorPathsOf() = %+v, want %+v", got, want)
 	}
 }
