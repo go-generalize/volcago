@@ -26,7 +26,15 @@ type Vectored struct {
 	Floats []float32           `firestore:"floats"`
 	Own    Embedding           `firestore:"own"`
 	Dotted firestore.Vector32  `firestore:"embed.v2"`
+	Shared firestore.Vector32  `firestore:"shared"`
+	VectoredLegacy
 	Meta
+}
+
+// VectoredLegacy is an embedded struct with a field of the Firestore name of Shared, which the SDK stores
+// from Shared, but StrictUpdate would write to.
+type VectoredLegacy struct {
+	LegacyShared string `firestore:"shared"`
 }
 
 // VectoredDetail is a nested struct with a vector.

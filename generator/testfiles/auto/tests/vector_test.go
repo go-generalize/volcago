@@ -286,6 +286,7 @@ func TestFindNearestByParam(t *testing.T) {
 			"nested":        {Detail: struct{ Embed interface{} }{Embed: []float32{9, 9}}},
 			"string":        {Embed: "9,9"},
 			"dotted name":   {Dotted: []float32{9, 9}},
+			"shared name":   {LegacyShared: "9,9"},
 			"nil pointer":   {Wide: (*firestore.Vector64)(nil)},
 			"nil vector":    {Embed: firestore.Vector32(nil)},
 			"empty vector":  {Embed: firestore.Vector32{}},
