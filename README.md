@@ -220,6 +220,9 @@ The model needs a field of `firestore.Vector32` or `firestore.Vector64`, or a po
 a `[]float32` or a type defined on a vector, such as `type Embedding firestore.Vector32`, as an array, which the search
 does not find. Write the vectors as `firestore.Vector32` or `firestore.Vector64`, also in the update params of
 `StrictUpdate`: a slice there is stored as an array, and the document is no longer found.
+Do not change the type of a field that holds arrays to a vector in place: the Firestore SDK does not read an array into
+a vector, so every read of a document that still has one fails. Write the vectors to a new field, fill it for the
+existing documents and search by it.
 A vector in a nested struct is not taken, as the emulator finds none of them, and neither are the fields that
 `SumByParam` would not take for the other reasons above.
 The nearest param gives the Firestore name of the field, the vector, a `[]float32`, `[]float64`, `firestore.Vector32`
