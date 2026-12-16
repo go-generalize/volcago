@@ -1,0 +1,33 @@
+package model
+
+import "cloud.google.com/go/firestore"
+
+// Embedding is a vector type of its own, which the Firestore SDK stores as an array, not as a vector.
+type Embedding firestore.Vector32
+
+// VectorRef is a defined pointer type, which the Firestore SDK stores as the vector that it points to.
+type VectorRef *firestore.Vector32
+
+//api-compat:since v1.17.0
+//go:generate volcago -vector-search Vectored
+
+// Vectored has vectors to search by: one of float32, a pointer to one of float64 and one through a defined
+// pointer type, besides one in a nested struct, which is not searched, an array and a vector type of its
+// own, which the SDK stores as arrays, and Meta to delete softly.
+type Vectored struct {
+	ID     string              `firestore:"-"      firestore_key:"auto"`
+	Name   string              `firestore:"name"   unique:""`
+	Group  string              `firestore:"group"`
+	Embed  firestore.Vector32  `firestore:"embed"`
+	Wide   *firestore.Vector64 `firestore:"wide"`
+	Ref    VectorRef           `firestore:"ref"`
+	Detail VectoredDetail      `firestore:"detail"`
+	Floats []float32           `firestore:"floats"`
+	Own    Embedding           `firestore:"own"`
+	Meta
+}
+
+// VectoredDetail is a nested struct with a vector.
+type VectoredDetail struct {
+	Embed firestore.Vector32 `firestore:"embed"`
+}

@@ -1,0 +1,433 @@
+//go:build internal
+// +build internal
+
+package tests
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"reflect"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"cloud.google.com/go/firestore"
+	model "github.com/go-generalize/volcago/generator/testfiles/auto"
+)
+
+// TestFindNearestByParam searches the documents that a search param finds by the distance of their vectors.
+func TestFindNearestByParam(t *testing.T) {
+	client := initFirestoreClient(t)
+	ctx := context.Background()
+	repo := model.NewVectoredRepository(client)
+
+	// The emulator keeps the data of earlier runs, so the documents of this run are told apart by their Group.
+	group := fmt.Sprintf("vector-%d", time.Now().UnixNano())
+	other := group + "-other"
+	v64 := func(v ...float64) *firestore.Vector64 {
+		vec := firestore.Vector64(v)
+		return &vec
+	}
+	v32 := func(v ...float32) model.VectorRef {
+		vec := firestore.Vector32(v)
+		return &vec
+	}
+	// Each vector field orders the documents of the group differently from {1, 0}.
+	subjects := []*model.Vectored{
+		{
+			Name: group + "-a", Group: group, Embed: firestore.Vector32{1, 0}, Wide: v64(0, 1), Ref: v32(0, 1),
+			Detail: model.VectoredDetail{Embed: firestore.Vector32{1, 1}}, Floats: []float32{1, 0}, Own: model.Embedding{1, 0},
+		},
+		{
+			Name: group + "-b", Group: group, Embed: firestore.Vector32{0, 1}, Wide: v64(1, 0), Ref: v32(1, 1),
+			Detail: model.VectoredDetail{Embed: firestore.Vector32{0, 1}}, Floats: []float32{1, 0}, Own: model.Embedding{1, 0},
+		},
+		{
+			Name: group + "-c", Group: group, Embed: firestore.Vector32{1, 1}, Wide: v64(1, 1), Ref: v32(1, 0),
+			Detail: model.VectoredDetail{Embed: firestore.Vector32{1, 0}}, Floats: []float32{1, 0}, Own: model.Embedding{1, 0},
+		},
+		{
+			Name: group + "-d", Group: other, Embed: firestore.Vector32{1, 0}, Wide: v64(1, 0), Ref: v32(1, 0),
+			Detail: model.VectoredDetail{Embed: firestore.Vector32{1, 0}},
+		},
+	}
+	ids, err := repo.InsertMulti(ctx, subjects)
+	if err != nil {
+		t.Fatalf("%+v", err)
+	}
+	t.Cleanup(func() {
+		if err := repo.DeleteMultiByIDs(ctx, ids, model.DeleteOption{Mode: model.DeleteModeHard}); err != nil {
+			t.Errorf("%+v", err)
+		}
+	})
+	a, b, c := ids[0], ids[1], ids[2]
+
+	inGroup := func(g string) *model.VectoredSearchParam {
+		return &model.VectoredSearchParam{Group: model.NewQueryChainer().Equal(g)}
+	}
+	nearest := func(field string, limit int) *model.VectoredNearestParam {
+		return &model.VectoredNearestParam{
+			Field: field, Vector: []float32{1, 0}, Limit: limit, Measure: firestore.DistanceMeasureEuclidean,
+		}
+	}
+	idsOf := func(subjects []*model.Vectored) []string {
+		res := make([]string, 0, len(subjects))
+		for _, s := range subjects {
+			res = append(res, s.ID)
+		}
+		return res
+	}
+
+	t.Run("Order", func(t *testing.T) {
+		for field, want := range map[string][]string{
+			"embed": {a, c, b},
+			"wide":  {b, c, a},
+			"ref":   {c, b, a},
+		} {
+			got, err := repo.FindNearestByParam(ctx, inGroup(group), nearest(field, 10))
+			if err != nil {
+				t.Fatalf("%s: %+v", field, err)
+			}
+			if !reflect.DeepEqual(idsOf(got), want) {
+				t.Errorf("%s: FindNearestByParam() = %v, want %v", field, idsOf(got), want)
+			}
+		}
+		// The documents are read into the model.
+		got, err := repo.FindNearestByParam(ctx, inGroup(group), nearest("embed", 1))
+		if err != nil {
+			t.Fatalf("%+v", err)
+		}
+		if len(got) != 1 || got[0].Name != group+"-a" || !reflect.DeepEqual(got[0].Embed, firestore.Vector32{1, 0}) {
+			t.Errorf("FindNearestByParam() = %+v, want the document a", got)
+		}
+	})
+
+	t.Run("Vectors", func(t *testing.T) {
+		// Each of the four types of a query vector finds the same documents.
+		for _, vector := range []interface{}{
+			[]float32{1, 0}, []float64{1, 0}, firestore.Vector32{1, 0}, firestore.Vector64{1, 0},
+		} {
+			n := nearest("embed", 10)
+			n.Vector = vector
+			got, err := repo.FindNearestByParam(ctx, inGroup(group), n)
+			if err != nil {
+				t.Fatalf("%T: %+v", vector, err)
+			}
+			if want := []string{a, c, b}; !reflect.DeepEqual(idsOf(got), want) {
+				t.Errorf("%T: FindNearestByParam() = %v, want %v", vector, idsOf(got), want)
+			}
+		}
+		// A vector of another dimension finds no document.
+		n := nearest("embed", 10)
+		n.Vector = []float32{1, 0, 0}
+		got, err := repo.FindNearestByParam(ctx, inGroup(group), n)
+		if err != nil || len(got) != 0 {
+			t.Errorf("FindNearestByParam() with another dimension = %v, %+v, want none", idsOf(got), err)
+		}
+	})
+
+	t.Run("Threshold", func(t *testing.T) {
+		euclid := nearest("embed", 10)
+		euclid.DistanceThreshold = ptr(1.2)
+		got, err := repo.FindNearestByParam(ctx, inGroup(group), euclid)
+		if err != nil {
+			t.Fatalf("%+v", err)
+		}
+		if want := []string{a, c}; !reflect.DeepEqual(idsOf(got), want) {
+			t.Errorf("euclidean: FindNearestByParam() = %v, want %v", idsOf(got), want)
+		}
+
+		// The dot product of a and c with {1, 0} is 1, and that of b 0: the threshold keeps the larger ones.
+		dot := nearest("embed", 10)
+		dot.Measure = firestore.DistanceMeasureDotProduct
+		dot.DistanceThreshold = ptr(0.5)
+		got, err = repo.FindNearestByParam(ctx, inGroup(group), dot)
+		if err != nil {
+			t.Fatalf("%+v", err)
+		}
+		gotIDs := idsOf(got)
+		sort.Strings(gotIDs)
+		want := []string{a, c}
+		sort.Strings(want)
+		if !reflect.DeepEqual(gotIDs, want) {
+			t.Errorf("dot product: FindNearestByParam() = %v, want %v", gotIDs, want)
+		}
+	})
+
+	t.Run("Filter", func(t *testing.T) {
+		// The documents of another group, the nearest of all with d, are left out before the limit.
+		got, err := repo.FindNearestByParam(ctx, &model.VectoredSearchParam{}, nearest("embed", 1000))
+		if err != nil {
+			t.Fatalf("%+v", err)
+		}
+		if gotIDs := strings.Join(idsOf(got), ","); !strings.Contains(gotIDs, ids[3]) {
+			t.Errorf("FindNearestByParam() without a filter = %v, want d among them", gotIDs)
+		}
+		got, err = repo.FindNearestByParam(ctx, inGroup(other), nearest("embed", 1))
+		if err != nil {
+			t.Fatalf("%+v", err)
+		}
+		if want := []string{ids[3]}; !reflect.DeepEqual(idsOf(got), want) {
+			t.Errorf("another group: FindNearestByParam() = %v, want %v", idsOf(got), want)
+		}
+	})
+
+	t.Run("Errors", func(t *testing.T) {
+		wrong := func(mutate func(p *model.VectoredSearchParam, n *model.VectoredNearestParam)) (*model.VectoredSearchParam, *model.VectoredNearestParam) {
+			p, n := inGroup(group), nearest("embed", 10)
+			mutate(p, n)
+			return p, n
+		}
+		type params struct {
+			param   *model.VectoredSearchParam
+			nearest *model.VectoredNearestParam
+		}
+		pair := func(p *model.VectoredSearchParam, n *model.VectoredNearestParam) params { return params{p, n} }
+		var nilVector firestore.Vector32
+		for name, tc := range map[string]struct {
+			params
+			want string
+		}{
+			"nil param":        {params{nil, nearest("embed", 10)}, "search parameter"},
+			"nil nearest":      {params{inGroup(group), nil}, "nearest"},
+			"unknown field":    {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Field = "nope" })), `"nope" is not a vector field`},
+			"array":            {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Field = "floats" })), `"floats" is not a vector field`},
+			"nested":           {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Field = "detail.embed" })), `"detail.embed" is not a vector field`},
+			"own type":         {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Field = "own" })), `"own" is not a vector field`},
+			"string":           {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Field = "name" })), `"name" is not a vector field`},
+			"limit 0":          {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Limit = 0 })), "limit"},
+			"limit 1001":       {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Limit = 1001 })), "limit"},
+			"no measure":       {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Measure = 0 })), "measure"},
+			"vector type":      {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Vector = []int{1, 0} })), "vector"},
+			"nil vector":       {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Vector = nil })), "vector"},
+			"typed nil vector": {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Vector = nilVector })), "vector"},
+			"empty vector":     {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Vector = []float64{} })), "vector"},
+			"long vector":      {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Vector = make([]float32, 2049) })), "vector"},
+			"NaN":              {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) { n.Vector = []float64{math.NaN(), 0} })), "vector"},
+			"infinity": {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) {
+				n.Vector = []float32{float32(math.Inf(1)), 0}
+			})), "vector"},
+			"zero cosine": {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) {
+				n.Vector, n.Measure = []float32{0, 0}, firestore.DistanceMeasureCosine
+			})), "vector"},
+			"NaN threshold": {pair(wrong(func(_ *model.VectoredSearchParam, n *model.VectoredNearestParam) {
+				n.DistanceThreshold = ptr(math.NaN())
+			})), "threshold"},
+			"vector filter": {pair(wrong(func(p *model.VectoredSearchParam, _ *model.VectoredNearestParam) {
+				p.Embed = model.NewQueryChainer().Equal([]float64{1, 0})
+			})), "invalid filter of Embed"},
+			"nested vector filter": {pair(wrong(func(p *model.VectoredSearchParam, _ *model.VectoredNearestParam) {
+				p.Detail.Embed = model.NewQueryChainer().In([]interface{}{[]float64{1, 0}})
+			})), "invalid filter of Detail.Embed"},
+			"order": {pair(wrong(func(p *model.VectoredSearchParam, _ *model.VectoredNearestParam) {
+				p.Name = model.NewQueryChainer().Asc()
+			})), "order"},
+			"cursor": {pair(wrong(func(p *model.VectoredSearchParam, _ *model.VectoredNearestParam) {
+				p.Name = model.NewQueryChainer().Asc().StartAt(group)
+			})), "order"},
+			"cursor without order": {pair(wrong(func(p *model.VectoredSearchParam, _ *model.VectoredNearestParam) {
+				p.Name = model.NewQueryChainer().StartAt(group)
+			})), "cursor"},
+			"cursor key":       {pair(wrong(func(p *model.VectoredSearchParam, _ *model.VectoredNearestParam) { p.CursorKey = a })), "CursorKey"},
+			"cursor limit":     {pair(wrong(func(p *model.VectoredSearchParam, _ *model.VectoredNearestParam) { p.CursorLimit = 1 })), "CursorLimit"},
+			"cursor before":    {pair(wrong(func(p *model.VectoredSearchParam, _ *model.VectoredNearestParam) { p.CursorBefore = true })), "CursorBefore"},
+			"cursor exclusive": {pair(wrong(func(p *model.VectoredSearchParam, _ *model.VectoredNearestParam) { p.CursorExclusive = true })), "CursorExclusive"},
+		} {
+			got, err := repo.FindNearestByParam(ctx, tc.param, tc.nearest)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("%s: FindNearestByParam() = %v, %v, want an error with %q", name, idsOf(got), err, tc.want)
+			}
+		}
+	})
+
+	t.Run("Transaction", func(t *testing.T) {
+		if _, err := repo.FindNearestByParamWithTx(ctx, nil, inGroup(group), nearest("embed", 10)); err == nil {
+			t.Error("FindNearestByParamWithTx() without a transaction returns no error")
+		}
+		err := client.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+			got, err := repo.FindNearestByParamWithTx(ctx, tx, inGroup(group), nearest("embed", 10))
+			if err != nil {
+				return err
+			}
+			if want := []string{a, c, b}; !reflect.DeepEqual(idsOf(got), want) {
+				t.Errorf("FindNearestByParamWithTx() = %v, want %v", idsOf(got), want)
+			}
+
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("%+v", err)
+		}
+		// The SDK refuses a read of the transaction after its writes, which a search outside it would not.
+		err = client.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+			if err := tx.Update(client.Collection("Vectored").Doc(a), []firestore.Update{{Path: "group", Value: group}}); err != nil {
+				return err
+			}
+			_, err := repo.FindNearestByParamWithTx(ctx, tx, inGroup(group), nearest("embed", 10))
+
+			return err
+		})
+		if err == nil {
+			t.Error("FindNearestByParamWithTx() after a write of the transaction returns no error")
+		}
+	})
+
+	t.Run("StrictUpdate", func(t *testing.T) {
+		// A vector written by StrictUpdate is found as one.
+		if err := repo.StrictUpdate(ctx, b, &model.VectoredUpdateParam{Embed: firestore.Vector32{1, 0}}); err != nil {
+			t.Fatalf("%+v", err)
+		}
+		t.Cleanup(func() {
+			if err := repo.StrictUpdate(ctx, b, &model.VectoredUpdateParam{Embed: firestore.Vector32{0, 1}}); err != nil {
+				t.Errorf("%+v", err)
+			}
+		})
+		n := nearest("embed", 10)
+		n.DistanceThreshold = ptr(0)
+		got, err := repo.FindNearestByParam(ctx, inGroup(group), n)
+		if err != nil {
+			t.Fatalf("%+v", err)
+		}
+		gotIDs := idsOf(got)
+		sort.Strings(gotIDs)
+		want := []string{a, b}
+		sort.Strings(want)
+		if !reflect.DeepEqual(gotIDs, want) {
+			t.Errorf("FindNearestByParam() after StrictUpdate = %v, want %v", gotIDs, want)
+		}
+	})
+
+	// Last, as it deletes a.
+	t.Run("SoftDelete", func(t *testing.T) {
+		if err := repo.Delete(ctx, subjects[0], model.DeleteOption{Mode: model.DeleteModeSoft}); err != nil {
+			t.Fatalf("%+v", err)
+		}
+		// The nearest document is deleted, so that the limit of one gives the next one.
+		got, err := repo.FindNearestByParam(ctx, inGroup(group), nearest("embed", 1))
+		if err != nil {
+			t.Fatalf("%+v", err)
+		}
+		if want := []string{c}; !reflect.DeepEqual(idsOf(got), want) {
+			t.Errorf("FindNearestByParam() = %v, want %v", idsOf(got), want)
+		}
+		withDeleted := inGroup(group)
+		withDeleted.IncludeSoftDeleted = true
+		got, err = repo.FindNearestByParam(ctx, withDeleted, nearest("embed", 1))
+		if err != nil {
+			t.Fatalf("%+v", err)
+		}
+		if want := []string{a}; !reflect.DeepEqual(idsOf(got), want) {
+			t.Errorf("FindNearestByParam() with IncludeSoftDeleted = %v, want %v", idsOf(got), want)
+		}
+	})
+}
+
+// TestFindNearestByParamIndexed searches with a filter by the indexes of xim.
+func TestFindNearestByParamIndexed(t *testing.T) {
+	client := initFirestoreClient(t)
+	ctx := context.Background()
+	repo := model.NewVectoredIndexedRepository(client)
+
+	group := fmt.Sprintf("vector-indexed-%d", time.Now().UnixNano())
+	subjects := []*model.VectoredIndexed{
+		{Group: group, Code: "ABC", Embed: firestore.Vector32{1, 0}},
+		{Group: group, Code: "XYZ", Embed: firestore.Vector32{0, 1}},
+		{Group: group, Code: "ABD", Embed: firestore.Vector32{1, 1}},
+	}
+	ids, err := repo.InsertMulti(ctx, subjects)
+	if err != nil {
+		t.Fatalf("%+v", err)
+	}
+	t.Cleanup(func() {
+		if err := repo.DeleteMultiByIDs(ctx, ids); err != nil {
+			t.Errorf("%+v", err)
+		}
+	})
+
+	nearest := &model.VectoredIndexedNearestParam{
+		Field: "embed", Vector: []float32{0, 1}, Limit: 1, Measure: firestore.DistanceMeasureEuclidean,
+	}
+	// The nearest document, XYZ, has no prefix AB, so that the limit of one gives the next one.
+	param := &model.VectoredIndexedSearchParam{
+		Group: model.NewQueryChainer().Equal(group),
+		Code:  model.NewQueryChainer().Filters("AB", model.FilterTypeAddPrefix),
+	}
+	got, err := repo.FindNearestByParam(ctx, param, nearest)
+	if err != nil {
+		t.Fatalf("%+v", err)
+	}
+	if len(got) != 1 || got[0].ID != ids[2] {
+		t.Errorf("FindNearestByParam() = %+v, want ABD", got)
+	}
+	// An index filter with a value that the indexer does not take is refused, as by an aggregation.
+	param.Code = model.NewQueryChainer().Filters(123, model.FilterTypeAddPrefix)
+	if _, err := repo.FindNearestByParam(ctx, param, nearest); err == nil || !strings.Contains(err.Error(), "invalid filter of Code") {
+		t.Errorf("FindNearestByParam() with a number for the prefixes = %v, want an error", err)
+	}
+}
+
+// TestFindNearestByParamSubCollection searches a subcollection under a parent and a collection group.
+func TestFindNearestByParamSubCollection(t *testing.T) {
+	client := initFirestoreClient(t)
+	ctx := context.Background()
+
+	group := fmt.Sprintf("vector-sub-%d", time.Now().UnixNano())
+	parents := []*firestore.DocumentRef{
+		client.Collection("VectoredParent").Doc(group + "-1"),
+		client.Collection("VectoredParent").Doc(group + "-2"),
+	}
+	var all []string
+	for i, parent := range parents {
+		repo := model.NewVectoredSubRepository(client, parent)
+		ids, err := repo.InsertMulti(ctx, []*model.VectoredSub{
+			{Group: group, Embed: firestore.Vector32{1, float32(i)}},
+			{Group: group, Embed: firestore.Vector32{0, 5}},
+		})
+		if err != nil {
+			t.Fatalf("%+v", err)
+		}
+		all = append(all, ids...)
+		t.Cleanup(func() {
+			if err := repo.DeleteMultiByIDs(ctx, ids); err != nil {
+				t.Errorf("%+v", err)
+			}
+		})
+	}
+	param := &model.VectoredSubSearchParam{Group: model.NewQueryChainer().Equal(group)}
+	nearest := &model.VectoredSubNearestParam{
+		Field: "embed", Vector: []float32{1, 0}, Limit: 10, Measure: firestore.DistanceMeasureEuclidean,
+	}
+
+	repo := model.NewVectoredSubRepository(client, parents[1])
+	got, err := repo.FindNearestByParam(ctx, param, nearest)
+	if err != nil {
+		t.Fatalf("%+v", err)
+	}
+	if len(got) != 2 || got[0].ID != all[2] || got[1].ID != all[3] {
+		t.Errorf("FindNearestByParam() under a parent = %+v, want the two documents of the second parent", got)
+	}
+
+	// A collection group searches under every parent, with a transaction of the client.
+	groupRepo := model.NewVectoredSubCollectionGroupRepository(client)
+	err = client.RunTransaction(ctx, func(ctx context.Context, tx *firestore.Transaction) error {
+		got, err := groupRepo.FindNearestByParamWithTx(ctx, tx, param, nearest)
+		if err != nil {
+			return err
+		}
+		if len(got) != 4 || got[0].ID != all[0] || got[1].ID != all[2] {
+			t.Errorf("FindNearestByParamWithTx() of the group = %+v, want the four documents, the first of each parent first", got)
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("%+v", err)
+	}
+
+	repo.Free()
+	if _, err := repo.FindNearestByParam(ctx, param, nearest); err == nil {
+		t.Error("FindNearestByParam() of a freed repository returns no error")
+	}
+}
