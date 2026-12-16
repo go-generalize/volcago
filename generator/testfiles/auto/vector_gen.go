@@ -348,6 +348,7 @@ type VectoredSearchParam struct {
 	}
 	Floats    *QueryChainer
 	Own       *QueryChainer
+	Dotted    *QueryChainer
 	CreatedAt *QueryChainer
 	CreatedBy *QueryChainer
 	UpdatedAt *QueryChainer
@@ -383,6 +384,7 @@ type VectoredUpdateParam struct {
 	}
 	Floats    interface{}
 	Own       interface{}
+	Dotted    interface{}
 	CreatedAt interface{}
 	CreatedBy interface{}
 	UpdatedAt interface{}
@@ -1806,6 +1808,55 @@ func (repo *vectoredRepository) buildSearchQuery(param *VectoredSearchParam, str
 			cursors = append(cursors, param.Own)
 		}
 	}
+	if param.Dotted != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Dotted.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Dotted: %w", err)
+		}
+		// An empty QueryChainer adds nothing to the query, as a nil one.
+		chainer := param.Dotted
+		if strict && (len(chainer.QueryGroup) != 0 || chainer.OrderByDirection != 0 || chainer.Filter.Value != nil ||
+			len(chainer.Filter.FilterTypes) != 0 || chainer.cursor.isStartAt || chainer.cursor.isStartAfter ||
+			chainer.cursor.isEndAt || chainer.cursor.isEndBefore || len(chainer.cursor.values) != 0) {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Dotted: the search would read another path than the one of the field")
+		}
+		if err := repo.cursorError(param.Dotted, true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Dotted: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Dotted.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Dotted: %d is not Asc or Desc", direction)
+		}
+		if strict {
+			for _, chain := range param.Dotted.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Dotted: a nil query")
+				}
+			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Dotted.Filter.Value != nil && len(param.Dotted.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Dotted: %#v has no filter type", param.Dotted.Filter.Value)
+		}
+		if strict && len(param.Dotted.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Dotted: the field has no index to filter by")
+		}
+		for _, chain := range param.Dotted.QueryGroup {
+			query = query.Where("embed.v2", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Dotted.OrderByDirection == 0 {
+					unordered = "embed.v2"
+				}
+			}
+		}
+		if direction := param.Dotted.OrderByDirection; direction > 0 {
+			query = query.OrderBy("embed.v2", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.Dotted.cursor.values) != 0
+			cursors = append(cursors, param.Dotted)
+		}
+	}
 	if param.CreatedAt != nil {
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.CreatedAt.Error(); strict && err != nil {
@@ -2506,6 +2557,9 @@ func (repo *vectoredRepository) checkVectorUpdates(param *VectoredUpdateParam) e
 	}
 	if !repo.storedAsVector(param.Detail.Embed) {
 		return xerrors.Errorf("invalid update of Detail.Embed: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.Detail.Embed)
+	}
+	if !repo.storedAsVector(param.Dotted) {
+		return xerrors.Errorf("invalid update of Dotted: %T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", param.Dotted)
 	}
 
 	return nil
