@@ -30,8 +30,8 @@ type {{ .StructName }}NearestParam struct {
 // the Firestore SDK stores a []float32 or a type defined on a vector, or a vector of another dimension:
 // write vectors as firestore.Vector32 or firestore.Vector64, also with StrictUpdate. Firestore needs a
 // vector index of the field, which the emulator does not check: a composite one with the fields that the
-// search param filters by, including DeletedAt unless IncludeSoftDeleted is set, and the token of each
-// index filter, which is a field of its own. In a collection group, as with SearchByParam, the ID of a
+// search param filters by, including DeletedAt unless IncludeSoftDeleted is set. It takes no index
+// filter, which queries a field of its own for each value. In a collection group, as with SearchByParam, the ID of a
 // document does not tell its parent, and documents under different parents can share it: keep what tells
 // the parent in a field of the model, or search under the parent.
 func (repo *{{ .RepositoryStructName }}) {{ template "FindNearestByParamFunc" . }} {
@@ -127,6 +127,17 @@ func (repo *{{ .RepositoryStructName }}) nearestQuery(param *{{ .StructName }}Se
 	if qc := param.{{ .Field }}; qc != nil && (len(qc.QueryGroup) != 0 || qc.Filter.Value != nil || len(qc.Filter.FilterTypes) != 0) {
 		return vq, xerrors.New("invalid filter of {{ .Field }}: the vector search takes no filter of a vector field")
 	}
+{{- end }}
+{{- if .EnableIndexes }}
+{{- 	range .FieldInfos }}
+{{- 		if ne (len .Indexes) 0 }}
+	// An index filter queries a field of its own for each token, which would need a composite vector index
+	// for each value.
+	if qc := param.{{ .Field }}; qc != nil && (len(qc.Filter.FilterTypes) != 0 || qc.Filter.Value != nil) {
+		return vq, xerrors.New("invalid filter of {{ .Field }}: the vector search takes no index filter, which Firestore would need a composite index for each value of")
+	}
+{{- 		end }}
+{{- 	end }}
 {{- end }}
 
 	query, lastDirection, _, bounded, _, err := repo.buildSearchQuery(param, true)

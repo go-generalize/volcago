@@ -326,7 +326,7 @@ func TestFindNearestByParam(t *testing.T) {
 	})
 }
 
-// TestFindNearestByParamIndexed searches with a filter by the indexes of xim.
+// TestFindNearestByParamIndexed searches a model with the indexes of xim, which take no index filter.
 func TestFindNearestByParamIndexed(t *testing.T) {
 	client := initFirestoreClient(t)
 	ctx := context.Background()
@@ -351,39 +351,25 @@ func TestFindNearestByParamIndexed(t *testing.T) {
 	nearest := &model.VectoredIndexedNearestParam{
 		Field: "embed", Vector: []float32{0, 1}, Limit: 1, Measure: firestore.DistanceMeasureEuclidean,
 	}
-	// The nearest document, XYZ, has no prefix AB, so that the limit of one gives the next one.
-	param := &model.VectoredIndexedSearchParam{
-		Group: model.NewQueryChainer().Equal(group),
-		Code:  model.NewQueryChainer().Filters("AB", model.FilterTypeAddPrefix),
-	}
+	// A search without an index filter, which filters by the fixed token of no filter, finds the documents.
+	param := &model.VectoredIndexedSearchParam{Group: model.NewQueryChainer().Equal(group)}
 	got, err := repo.FindNearestByParam(ctx, param, nearest)
 	if err != nil {
 		t.Fatalf("%+v", err)
 	}
-	if len(got) != 1 || got[0].ID != ids[2] {
-		t.Errorf("FindNearestByParam() = %+v, want ABD", got)
+	if len(got) != 1 || got[0].ID != ids[1] {
+		t.Errorf("FindNearestByParam() = %+v, want XYZ", got)
 	}
-	// Tag has an index of equality only: a prefix filter, which would find the documents with the tag AB
-	// alone, is refused.
-	param.Code = nil
-	param.Tag = model.NewQueryChainer().Filters("AB", model.FilterTypeAddPrefix)
-	if got, err := repo.FindNearestByParam(ctx, param, nearest); err == nil || !strings.Contains(err.Error(), "has no index of the filter type") {
-		t.Errorf("FindNearestByParam() with a prefix filter of Tag = %d documents, %v, want an error", len(got), err)
-	}
-	// An equality filter of Tag is taken.
-	param.Tag = model.NewQueryChainer().Filters("AB", model.FilterTypeAdd)
-	got, err = repo.FindNearestByParam(ctx, param, nearest)
-	if err != nil {
-		t.Fatalf("%+v", err)
-	}
-	if len(got) != 1 || got[0].ID != ids[2] {
-		t.Errorf("FindNearestByParam() with an equality filter of Tag = %+v, want ABD", got)
-	}
-	param.Tag = nil
-	// An index filter with a value that the indexer does not take is refused, as by an aggregation.
-	param.Code = model.NewQueryChainer().Filters(123, model.FilterTypeAddPrefix)
-	if _, err := repo.FindNearestByParam(ctx, param, nearest); err == nil || !strings.Contains(err.Error(), "invalid filter of Code") {
-		t.Errorf("FindNearestByParam() with a number for the prefixes = %v, want an error", err)
+	// An index filter queries a field for each value, which would need a composite index for each: it is
+	// refused, by equality as well as by prefix.
+	for name, p := range map[string]*model.VectoredIndexedSearchParam{
+		"prefix":   {Group: param.Group, Code: model.NewQueryChainer().Filters("AB", model.FilterTypeAddPrefix)},
+		"equality": {Group: param.Group, Tag: model.NewQueryChainer().Filters("AB", model.FilterTypeAdd)},
+		"no type":  {Group: param.Group, Tag: &model.QueryChainer{Filter: model.Filter{Value: "AB"}}},
+	} {
+		if got, err := repo.FindNearestByParam(ctx, p, nearest); err == nil || !strings.Contains(err.Error(), "takes no index filter") {
+			t.Errorf("%s: FindNearestByParam() = %d documents, %v, want an error", name, len(got), err)
+		}
 	}
 }
 

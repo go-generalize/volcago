@@ -6,7 +6,7 @@ import "cloud.google.com/go/firestore"
 //go:generate volcago -vector-search VectoredIndexed
 
 // VectoredIndexed has a vector, a field with indexes of prefixes and bi-unigrams and one with an index of
-// equality only.
+// equality only, which the vector search takes no filter of.
 type VectoredIndexed struct {
 	ID      string             `firestore:"-"       firestore_key:"auto"`
 	Group   string             `firestore:"group"`
