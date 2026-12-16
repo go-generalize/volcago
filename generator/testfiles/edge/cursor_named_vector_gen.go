@@ -1819,7 +1819,8 @@ func (repo *cursorNamedVectorRepository) checkVectorUpdates(param *CursorNamedVe
 
 // checkStoredVector checks that the update of a vector field with v keeps it a vector that reads back as
 // written: no update, a deletion, or a firestore.Vector32 or firestore.Vector64 of finite numbers, also
-// through pointers, which a field of firestore.Vector32, when narrow is set, reads in the range of float32. A nil
+// through pointers, which a field of firestore.Vector32, when narrow is set, reads as they are: numbers of
+// float32, which the caller rounds to before the write if it wants to. A nil
 // pointer or an empty vector would store null or an empty value, which firestore.Delete removes on purpose.
 func (repo *cursorNamedVectorRepository) checkStoredVector(v interface{}, narrow bool) error {
 	if v == nil || v == firestore.Delete {
@@ -1842,8 +1843,11 @@ func (repo *cursorNamedVectorRepository) checkStoredVector(v interface{}, narrow
 	}
 	for i := 0; i < rv.Len(); i++ {
 		f := rv.Index(i).Float()
-		if math.IsNaN(f) || math.IsInf(f, 0) || narrow && math.Abs(f) > math.MaxFloat32 {
+		if math.IsNaN(f) || math.IsInf(f, 0) {
 			return xerrors.Errorf("%v is not a finite number of the vector field", f)
+		}
+		if narrow && float64(float32(f)) != f {
+			return xerrors.Errorf("%v is not a float32, which the firestore.Vector32 field would read as another number", f)
 		}
 	}
 
