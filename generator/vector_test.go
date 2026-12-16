@@ -431,3 +431,28 @@ func TestUpdateNodesOfOnePath(t *testing.T) {
 		t.Errorf("vectorPathsOf() = %+v, want %+v", got, want)
 	}
 }
+
+// TestUpdateThroughDoublePointer checks that a field of two pointers to a struct is written as a whole, as
+// the updater follows one pointer only, so the vector that the SDK stores at its path is checked.
+func TestUpdateThroughDoublePointer(t *testing.T) {
+	pkg := gotypes.NewPackage("example.com/model", "model")
+	firestore := gotypes.NewPackage(firestorePackage, "firestore")
+	const detail, legacyName = "Detail", "legacy"
+	vector := gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, firestore, vector32Name, nil), gotypes.NewSlice(gotypes.Typ[gotypes.Float32]), nil)
+	fields := gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, pkg, "DetailFields", nil), gotypes.NewStruct([]*gotypes.Var{
+		gotypes.NewField(token.NoPos, pkg, "Label", gotypes.Typ[gotypes.String], false),
+	}, nil), nil)
+	old := gotypes.NewNamed(gotypes.NewTypeName(token.NoPos, pkg, "Old", nil), gotypes.NewStruct([]*gotypes.Var{
+		gotypes.NewField(token.NoPos, pkg, detail, gotypes.NewPointer(gotypes.NewPointer(fields)), false),
+	}, []string{`firestore:"` + legacyName + `"`}), nil)
+	root := gotypes.NewStruct([]*gotypes.Var{
+		gotypes.NewField(token.NoPos, pkg, "Old", old, true),
+		gotypes.NewField(token.NoPos, pkg, detail, fields, false),
+		gotypes.NewField(token.NoPos, pkg, "Embedding", vector, false),
+	}, []string{"", `firestore:"current"`, `firestore:"` + legacyName + `"`})
+
+	want := []vectorPath{{Segments: []string{legacyName}, Float32: true}}
+	if got := vectorPathsOf(root, []string{detail + ".Label"}); !reflect.DeepEqual(got, want) {
+		t.Errorf("vectorPathsOf() = %+v, want %+v", got, want)
+	}
+}
