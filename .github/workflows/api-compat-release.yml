@@ -55,6 +55,7 @@ jobs:
       artifact: ${{ steps.upload.outputs.artifact-id }}
       tags: ${{ steps.version.outputs.tags }}
       matrix: ${{ steps.targets.outputs.matrix }}
+      parts: ${{ steps.targets.outputs.parts }}
       plan: ${{ steps.targets.outputs.plan }}
       states: ${{ steps.targets.outputs.states }}
       files: ${{ steps.targets.outputs.files }}
@@ -181,6 +182,7 @@ jobs:
           test -n "$states"
           {
             echo "matrix=$matrix"
+            echo "parts=$parts"
             echo "plan=$plan"
             echo "states=$states"
           } >>"$GITHUB_OUTPUT"
@@ -195,10 +197,17 @@ jobs:
 
   oldstable:
     # The module supports the previous Go release too. Its root API, the generated API and the CLI that
-    # go install builds are checked with it; the API of the root module for every platform.
+    # go install builds are checked with it; the API of the root module for every platform. One group
+    # of parts per job, as the Go workflow runs them: all the parts in one job take longer than the
+    # time limit, and a release adds one.
     needs: build
+    name: oldstable (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.build.outputs.parts) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -225,14 +234,39 @@ jobs:
         with:
           go-version: oldstable
 
+      - name: Require the plan of the parts
+        env:
+          API_COMPAT_VERSION: ${{ inputs.version }}
+          PLAN: ${{ needs.build.outputs.plan }}
+        run: |
+          got="$(API_COMPAT_PRINT_PLAN=local scripts/api_compat.sh)"
+          if [ "$got" != "$PLAN" ]; then
+            echo "The releases changed since the build; run the workflow again" >&2
+            diff <(tr ' ' '\n' <<<"$PLAN") <(tr ' ' '\n' <<<"$got") >&2 || true
+            exit 1
+          fi
+
       - name: Check the generated API and the root module against the releases
         env:
+          API_COMPAT_PART: ${{ matrix.part }}
           # Only the version the caller gave: without one, the script selects the releases as the
           # build did, and the version it computes must be that of the CLI.
           API_COMPAT_VERSION: ${{ inputs.version }}
           # scripts/api_compat.sh asks the GitHub API which tags have a release.
           GITHUB_TOKEN: ${{ github.token }}
         run: scripts/api_compat.sh
+
+      - name: Require the plan again
+        env:
+          API_COMPAT_VERSION: ${{ inputs.version }}
+          PLAN: ${{ needs.build.outputs.plan }}
+        run: |
+          got="$(API_COMPAT_PRINT_PLAN=local scripts/api_compat.sh)"
+          if [ "$got" != "$PLAN" ]; then
+            echo "The releases changed while the part ran; run the workflow again" >&2
+            diff <(tr ' ' '\n' <<<"$PLAN") <(tr ' ' '\n' <<<"$got") >&2 || true
+            exit 1
+          fi
 
   check:
     needs: build
