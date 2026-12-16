@@ -98,7 +98,9 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 			if g.opt.VectorSearch {
 				g.param.vectorOf = g.selectedVectorName
 				g.param.storedVector = g.storedVectorName
-				g.param.VectorPathsStored = vectorPathsOf(g.parsed.goStruct)
+				g.param.vectorPathsOf = func(fields []string) []vectorPath {
+					return vectorPathsOf(g.parsed.goStruct, fields)
+				}
 			}
 		}
 		g.param.deletedAtWithoutNull = g.selectedWithoutNull(metaDeletedAt)
@@ -867,43 +869,98 @@ func dominantOf(candidates []namedField) (*gotypes.Var, bool) {
 	return nil, false
 }
 
-// vectorPathsOf are the paths at which the SDK stores a vector of model, found level by level as
-// dominantField finds the stored fields, through the structs that it stores as maps, with whether the
-// vector is a firestore.Vector32.
-func vectorPathsOf(model *gotypes.Struct) []vectorPath {
-	var res []vectorPath
-	var walk func(s *gotypes.Struct, prefix []string, seen map[*gotypes.Struct]bool)
-	walk = func(s *gotypes.Struct, prefix []string, seen map[*gotypes.Struct]bool) {
-		if seen[s] {
+// vectorPathsOf are the paths that the updater of StrictUpdate writes the fields of the update param to,
+// given by their Go selectors, at which the SDK stores a vector of model, with whether the vector is a
+// firestore.Vector32. The updater walks the fields of the model with the names in the update param,
+// through the embedded structs without a segment of their own, and writes each at the name in its tag;
+// the SDK resolves the stored field at each segment level by level, as storedTypeAt does.
+func vectorPathsOf(model *gotypes.Struct, fields []string) []vectorPath {
+	type node map[string]node
+	root := node{}
+	for _, field := range fields {
+		n := root
+		for _, name := range strings.Split(field, ".") {
+			if n[name] == nil {
+				n[name] = node{}
+			}
+			n = n[name]
+		}
+	}
+
+	// A struct is walked once with each node of the update param, which give the same paths by any route.
+	type visit struct {
+		s      *gotypes.Struct
+		prefix string
+	}
+	seen := map[visit]bool{}
+	written := map[string][]string{}
+	var walk func(s *gotypes.Struct, n node, prefix []string)
+	walk = func(s *gotypes.Struct, n node, prefix []string) {
+		key := visit{s, strings.Join(prefix, "\x00")}
+		if seen[key] {
 			return
 		}
-		seen[s] = true
-		defer delete(seen, s)
-		byName := fieldsByName(s)
-		names := make([]string, 0, len(byName))
-		for name := range byName {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		for _, name := range names {
-			f, ok := dominantOf(byName[name])
+		seen[key] = true
+		for i := 0; i < s.NumFields(); i++ {
+			f := s.Field(i)
+			if f.Embedded() {
+				if inner := goStructOf(f.Type()); inner != nil {
+					walk(inner, n, prefix)
+				}
+				continue
+			}
+			child, ok := n[f.Name()]
 			if !ok {
 				continue
 			}
+			name := f.Name()
+			if tag := strings.Split(reflect.StructTag(s.Tag(i)).Get("firestore"), ",")[0]; tag != "" {
+				name = tag
+			}
 			path := append(append([]string{}, prefix...), name)
-			t := f.Type()
-			if n := vectorName(t); n != "" {
-				res = append(res, vectorPath{Segments: path, Float32: n == vector32Name})
+			if inner := goStructOf(f.Type()); len(child) > 0 && inner != nil && !updaterLeaf(f.Type()) {
+				walk(inner, child, path)
 				continue
 			}
-			if inner := goStructOf(t); inner != nil && !storedAsValue(t) {
-				walk(inner, path, seen)
-			}
+			written[strings.Join(path, "\x00")] = path
 		}
 	}
-	walk(model, nil, map[*gotypes.Struct]bool{})
+	walk(model, root, nil)
+
+	keys := make([]string, 0, len(written))
+	for key := range written {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	var res []vectorPath
+	for _, key := range keys {
+		t, ok := storedTypeAt(model, written[key])
+		if !ok {
+			continue
+		}
+		if n := vectorName(t); n != "" {
+			res = append(res, vectorPath{Segments: written[key], Float32: n == vector32Name})
+		}
+	}
 
 	return res
+}
+
+// updaterLeaf is whether the updater of StrictUpdate writes a field of t as one value, as isReservedType of
+// the generated code has them: time.Time, LatLng and DocumentRef, by value or through a pointer.
+func updaterLeaf(t gotypes.Type) bool {
+	t = gotypes.Unalias(t)
+	if p, ok := t.(*gotypes.Pointer); ok {
+		t = gotypes.Unalias(p.Elem())
+	}
+	named, ok := t.(*gotypes.Named)
+	if !ok || named.Obj().Pkg() == nil {
+		return false
+	}
+	path, name := named.Obj().Pkg().Path(), named.Obj().Name()
+
+	return path == timePackage && name == timeName || path == latLngPackage && name == latLngName ||
+		path == firestorePackage && name == documentRefName
 }
 
 // selectedVectorName is the vectorName of the field that name selects on a pointer to the model.
