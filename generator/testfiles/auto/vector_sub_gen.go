@@ -1772,6 +1772,11 @@ func (repo *vectoredSubRepository) nearestQuery(param *VectoredSubSearchParam, n
 	if repo.parentDocument == nil && repo.collectionGroup == nil {
 		return vq, xerrors.New("the vector search needs a parent document or a collection group")
 	}
+	// SetParentDoc and NewRepositoryByParent keep the collection group, which the query would search
+	// instead of the parent: refuse it rather than return the documents of other parents.
+	if repo.parentDocument != nil && repo.collectionGroup != nil {
+		return vq, xerrors.New("the vector search of a collection group takes no parent document: make the repository with the parent instead")
+	}
 
 	var path firestore.FieldPath
 	switch nearest.Field {
