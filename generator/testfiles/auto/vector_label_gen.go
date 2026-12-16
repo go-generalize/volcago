@@ -39,6 +39,14 @@ const (
 	VectoredIndexLabelDottedSuffix       = "d6"  // suffix-match of Dotted
 	VectoredIndexLabelDottedLike         = "d7"  // like-match of Dotted
 	VectoredIndexLabelDottedEqual        = "d8"  // perfect-match of Dotted
+	VectoredIndexLabelSharedPrefix       = "s1"  // prefix-match of Shared
+	VectoredIndexLabelSharedSuffix       = "s2"  // suffix-match of Shared
+	VectoredIndexLabelSharedLike         = "s3"  // like-match of Shared
+	VectoredIndexLabelSharedEqual        = "s4"  // perfect-match of Shared
+	VectoredIndexLabelLegacySharedEqual  = "l4"  // perfect-match of LegacyShared
+	VectoredIndexLabelLegacySharedLike   = "l3"  // like-match of LegacyShared
+	VectoredIndexLabelLegacySharedPrefix = "l1"  // prefix-match of LegacyShared
+	VectoredIndexLabelLegacySharedSuffix = "l2"  // suffix-match of LegacyShared
 	VectoredIndexLabelCreatedAtPrefix    = "c1"  // prefix-match of CreatedAt
 	VectoredIndexLabelCreatedAtSuffix    = "c2"  // suffix-match of CreatedAt
 	VectoredIndexLabelCreatedAtLike      = "c3"  // like-match of CreatedAt
