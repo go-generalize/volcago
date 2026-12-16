@@ -352,7 +352,9 @@ type VectoredSearchParam struct {
 	Dotted       *QueryChainer
 	Shared       *QueryChainer
 	Titled       *QueryChainer
+	Note         *QueryChainer
 	LegacyShared *QueryChainer
+	LegacyNote   *QueryChainer
 	CreatedAt    *QueryChainer
 	CreatedBy    *QueryChainer
 	UpdatedAt    *QueryChainer
@@ -392,7 +394,9 @@ type VectoredUpdateParam struct {
 	Dotted       interface{}
 	Shared       interface{}
 	Titled       interface{}
+	Note         interface{}
 	LegacyShared interface{}
+	LegacyNote   interface{}
 	CreatedAt    interface{}
 	CreatedBy    interface{}
 	UpdatedAt    interface{}
@@ -2012,6 +2016,55 @@ func (repo *vectoredRepository) buildSearchQuery(param *VectoredSearchParam, str
 			cursors = append(cursors, param.Titled)
 		}
 	}
+	if param.Note != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.Note.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Note: %w", err)
+		}
+		// An empty QueryChainer adds nothing to the query, as a nil one.
+		chainer := param.Note
+		if strict && (len(chainer.QueryGroup) != 0 || chainer.OrderByDirection != 0 || chainer.Filter.Value != nil ||
+			len(chainer.Filter.FilterTypes) != 0 || chainer.cursor.isStartAt || chainer.cursor.isStartAfter ||
+			chainer.cursor.isEndAt || chainer.cursor.isEndBefore || len(chainer.cursor.values) != 0) {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Note: the search would read another path than the one of the field")
+		}
+		if err := repo.cursorError(param.Note, true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of Note: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.Note.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of Note: %d is not Asc or Desc", direction)
+		}
+		if strict {
+			for _, chain := range param.Note.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of Note: a nil query")
+				}
+			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.Note.Filter.Value != nil && len(param.Note.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of Note: %#v has no filter type", param.Note.Filter.Value)
+		}
+		if strict && len(param.Note.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of Note: the field has no index to filter by")
+		}
+		for _, chain := range param.Note.QueryGroup {
+			query = query.Where("note", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.Note.OrderByDirection == 0 {
+					unordered = "note"
+				}
+			}
+		}
+		if direction := param.Note.OrderByDirection; direction > 0 {
+			query = query.OrderBy("note", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.Note.cursor.values) != 0
+			cursors = append(cursors, param.Note)
+		}
+	}
 	if param.LegacyShared != nil {
 		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
 		if err := param.LegacyShared.Error(); strict && err != nil {
@@ -2059,6 +2112,55 @@ func (repo *vectoredRepository) buildSearchQuery(param *VectoredSearchParam, str
 			lastDirection = direction
 			bounded = bounded || len(param.LegacyShared.cursor.values) != 0
 			cursors = append(cursors, param.LegacyShared)
+		}
+	}
+	if param.LegacyNote != nil {
+		// A QueryChainer keeps the error of a value that it cannot filter by and leaves the filter out.
+		if err := param.LegacyNote.Error(); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of LegacyNote: %w", err)
+		}
+		// An empty QueryChainer adds nothing to the query, as a nil one.
+		chainer := param.LegacyNote
+		if strict && (len(chainer.QueryGroup) != 0 || chainer.OrderByDirection != 0 || chainer.Filter.Value != nil ||
+			len(chainer.Filter.FilterTypes) != 0 || chainer.cursor.isStartAt || chainer.cursor.isStartAfter ||
+			chainer.cursor.isEndAt || chainer.cursor.isEndBefore || len(chainer.cursor.values) != 0) {
+			return query, 0, false, false, "", xerrors.New("invalid filter of LegacyNote: the search would read another path than the one of the field")
+		}
+		if err := repo.cursorError(param.LegacyNote, true); strict && err != nil {
+			return query, 0, false, false, "", xerrors.Errorf("invalid cursor of LegacyNote: %w", err)
+		}
+		// The search orders by a direction of Asc or Desc only, and leaves another out.
+		if direction := param.LegacyNote.OrderByDirection; strict && direction != 0 && direction != firestore.Asc && direction != firestore.Desc {
+			return query, 0, false, false, "", xerrors.Errorf("invalid order of LegacyNote: %d is not Asc or Desc", direction)
+		}
+		if strict {
+			for _, chain := range param.LegacyNote.QueryGroup {
+				if chain == nil {
+					return query, 0, false, false, "", xerrors.New("invalid filter of LegacyNote: a nil query")
+				}
+			}
+		}
+		// The search filters by a value only with a filter type, and leaves one without it out.
+		if strict && param.LegacyNote.Filter.Value != nil && len(param.LegacyNote.Filter.FilterTypes) == 0 {
+			return query, 0, false, false, "", xerrors.Errorf("invalid filter of LegacyNote: %#v has no filter type", param.LegacyNote.Filter.Value)
+		}
+		if strict && len(param.LegacyNote.Filter.FilterTypes) != 0 {
+			return query, 0, false, false, "", xerrors.New("invalid filter of LegacyNote: the field has no index to filter by")
+		}
+		for _, chain := range param.LegacyNote.QueryGroup {
+			query = query.Where("note", chain.Operator, chain.Value)
+			switch chain.Operator {
+			case OpTypeNotEqual, OpTypeLessThan, OpTypeLessThanOrEqual, OpTypeGreaterThan, OpTypeGreaterThanOrEqual, OpTypeNotIn:
+				if param.LegacyNote.OrderByDirection == 0 {
+					unordered = "note"
+				}
+			}
+		}
+		if direction := param.LegacyNote.OrderByDirection; direction > 0 {
+			query = query.OrderBy("note", direction)
+			lastDirection = direction
+			bounded = bounded || len(param.LegacyNote.cursor.values) != 0
+			cursors = append(cursors, param.LegacyNote)
 		}
 	}
 	if param.CreatedAt != nil {
