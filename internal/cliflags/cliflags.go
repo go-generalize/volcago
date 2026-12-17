@@ -16,6 +16,7 @@ type Flags struct {
 	DisableMeta      *bool
 	JSONColliding    *bool
 	Aggregation      *bool
+	VectorSearch     *bool
 	OutputDir        *string
 	PackageName      *string
 	CollectionName   *string
@@ -55,6 +56,7 @@ func Register(fs *flag.FlagSet) *Flags {
 		DisableMeta:      fs.Bool("disable-meta", false, "Disable meta fields detection"),
 		JSONColliding:    fs.Bool("json-colliding-fields", false, "Generate the fields whose JSON name another field also has, such as fields tagged json:\"-\""),
 		Aggregation:      fs.Bool("aggregation", false, "Generate CountByParam, SumByParam and AvgByParam"),
+		VectorSearch:     fs.Bool("vector-search", false, "Generate FindNearestByParam, a search by the distance of a vector field"),
 		OutputDir:        fs.String("o", "./", "Specify directory to generate code in"),
 		PackageName:      fs.String("p", "", "Specify the package name, default is the same as the original package"),
 		CollectionName:   fs.String("c", "", "Specify the collection name, default is the same as the struct name"),
@@ -76,5 +78,6 @@ func (f *Flags) GenerateOption() generator.GenerateOption {
 		IncludeJSONCollidingFields: *f.JSONColliding,
 		UniqueCollectionName:       *f.UniqueCollection,
 		Aggregation:                *f.Aggregation,
+		VectorSearch:               *f.VectorSearch,
 	}
 }

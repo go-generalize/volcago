@@ -32,6 +32,8 @@ const (
 	firestorePackage = "cloud.google.com/go/firestore"
 	bsonInt32Name    = "BSONInt32"
 	documentRefName  = "DocumentRef"
+	vector32Name     = "Vector32"
+	vector64Name     = "Vector64"
 )
 
 // keyValueName is the name of the parameter and of the variables that hold the key in the generated code.
@@ -84,16 +86,30 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 	g.param.MetaFieldsEnabled = hasMetaFields
 	g.param.IsSubCollection = g.opt.Subcollection
 	g.param.Aggregation = g.opt.Aggregation
-	if g.opt.Aggregation && g.parsed.goStruct != nil {
-		g.param.storedPath = newStoredFields(g.parsed.goStruct).lookup
+	g.param.VectorSearch = g.opt.VectorSearch
+	if (g.opt.Aggregation || g.opt.VectorSearch) && g.parsed.goStruct != nil {
+		stored := newStoredFields(g.parsed.goStruct)
+		g.param.storedPath = stored.lookup
+		if g.opt.VectorSearch {
+			g.param.vectorPath = stored.vector
+		}
 		if g.parsed.goNamed != nil {
 			g.param.selectedPath = g.selectedPath
+			if g.opt.VectorSearch {
+				g.param.vectorOf = g.selectedVectorName
+				g.param.storedVector = g.storedVectorName
+				g.param.VectorLayout = vectorLayoutOf(g.parsed.goStruct)
+			}
 		}
 		g.param.deletedAtWithoutNull = g.selectedWithoutNull(metaDeletedAt)
 		if name := taggedEmbedding(g.parsed.goStruct, map[*gotypes.Struct]bool{}); name != "" {
+			flag := "-aggregation"
+			if !g.opt.Aggregation {
+				flag = "-vector-search"
+			}
 			return nil, xerrors.Errorf(
-				"-aggregation does not support the embedded field %s with a name or - in its firestore tag: "+
-					"the Firestore SDK stores its fields under that name, or not at all, but volcago reads them as promoted", name)
+				"%s does not support the embedded field %s with a name or - in its firestore tag: "+
+					"the Firestore SDK stores its fields under that name, or not at all, but volcago reads them as promoted", flag, name)
 		}
 	}
 
@@ -466,6 +482,13 @@ func (g *modelBuilder) addFields() error {
 
 	g.param.UseLo = g.parsed.useLo
 
+	if g.opt.VectorSearch && !g.param.HasSearchedVector() {
+		return xerrors.Errorf("-vector-search needs a field of firestore.Vector32 or firestore.Vector64, or a pointer to one, in %s: "+
+			"the Firestore SDK stores a slice and a type defined on a vector as an array, which FindNearest does not find, "+
+			"a vector in a nested struct is not searched, and neither is a field tagged -, one under a name that another field "+
+			"has or one that the parser leaves out", g.structName)
+	}
+
 	return nil
 }
 
@@ -669,8 +692,16 @@ func taggedEmbedding(s *gotypes.Struct, seen map[*gotypes.Struct]bool) string {
 // the model, as the generated code reads and assigns it, and false when it selects no field or the
 // struct is not known. The parser can give another field of the same name, of an embedded struct.
 func (g *modelBuilder) selectedPath(name string) (string, bool) {
+	segments, ok := g.selectedSegments(name)
+
+	return strings.Join(segments, "."), ok
+}
+
+// selectedSegments are the segments of the Firestore path of selectedPath, which tell a name with a dot
+// from the names of nested fields.
+func (g *modelBuilder) selectedSegments(name string) ([]string, bool) {
 	if g.parsed.goNamed == nil {
-		return "", false
+		return nil, false
 	}
 
 	var segments []string
@@ -678,12 +709,12 @@ func (g *modelBuilder) selectedPath(name string) (string, bool) {
 	for _, part := range strings.Split(name, ".") {
 		obj, index, _ := gotypes.LookupFieldOrMethod(t, true, g.parsed.goPkg, part)
 		if _, ok := obj.(*gotypes.Var); !ok {
-			return "", false
+			return nil, false
 		}
 		s := goStructOf(t)
 		for _, i := range index {
 			if s == nil {
-				return "", false
+				return nil, false
 			}
 			f := s.Field(i)
 			tag := strings.Split(reflect.StructTag(s.Tag(i)).Get("firestore"), ",")[0]
@@ -700,7 +731,240 @@ func (g *modelBuilder) selectedPath(name string) (string, bool) {
 		}
 	}
 
-	return strings.Join(segments, "."), true
+	return segments, true
+}
+
+// storedVectorName is the vectorName of the field that the SDK stores at the path that the field of name,
+// such as A or A.B, is written to: the field itself, or another one with the same path that the SDK takes
+// instead, and empty when the SDK stores no vector there.
+func (g *modelBuilder) storedVectorName(name string) string {
+	segments, ok := g.selectedSegments(name)
+	if !ok || g.parsed.goStruct == nil {
+		return ""
+	}
+	t, ok := storedTypeAt(g.parsed.goStruct, segments)
+	if !ok {
+		return ""
+	}
+
+	return vectorName(t)
+}
+
+// storedTypeAt is the type of the field that the SDK stores at the path of segments in model, resolving
+// the fields with the same name at each struct level as the SDK does, and false when it stores none
+// there.
+func storedTypeAt(model *gotypes.Struct, segments []string) (gotypes.Type, bool) {
+	s := model
+	var t gotypes.Type
+	for i, segment := range segments {
+		if s == nil {
+			return nil, false
+		}
+		f, ok := dominantField(s, segment)
+		if !ok {
+			return nil, false
+		}
+		t = f.Type()
+		if i < len(segments)-1 {
+			if storedAsValue(t) {
+				return nil, false
+			}
+			s = goStructOf(t)
+		}
+	}
+
+	return t, true
+}
+
+// namedField is a field that the SDK could store under a name at a struct level: its depth through the
+// embedded structs and whether its tag names it.
+type namedField struct {
+	field  *gotypes.Var
+	depth  int
+	tagged bool
+}
+
+// fieldsByName are the fields of s by the names that the SDK stores them under, with those of the embedded
+// structs without a name in their tag among them, as listFields of its cache of fields finds them: breadth
+// first, each embedded struct once at the shallowest depth that reaches it, and twice over when more than
+// one embedding reaches it at that depth, so that dominantOf drops its fields as the SDK does.
+func fieldsByName(s *gotypes.Struct) map[string][]namedField {
+	res := map[string][]namedField{}
+	next := []*gotypes.Struct{s}
+	var nextCount map[*gotypes.Struct]int
+	visited := map[*gotypes.Struct]bool{}
+	for depth := 0; len(next) > 0; depth++ {
+		current, count := next, nextCount
+		next, nextCount = nil, map[*gotypes.Struct]int{}
+		for _, s := range current {
+			if visited[s] {
+				continue
+			}
+			visited[s] = true
+			for i := 0; i < s.NumFields(); i++ {
+				f := s.Field(i)
+				tag := strings.Split(reflect.StructTag(s.Tag(i)).Get("firestore"), ",")[0]
+				if tag == "-" {
+					continue
+				}
+				if inner := goStructOf(f.Type()); f.Embedded() && tag == "" && inner != nil && !embeddedLeaf(f.Type()) {
+					if nextCount[inner] == 0 {
+						next = append(next, inner)
+					}
+					nextCount[inner] += max(count[s], 1)
+					continue
+				}
+				if !f.Exported() {
+					continue
+				}
+				key := tag
+				if key == "" {
+					key = f.Name()
+				}
+				field := namedField{field: f, depth: depth, tagged: tag != ""}
+				res[key] = append(res[key], field)
+				if count[s] > 1 {
+					res[key] = append(res[key], field)
+				}
+			}
+		}
+	}
+
+	return res
+}
+
+// dominantField is the field of s that the SDK stores under name, which its cache of fields picks as
+// encoding/json does: of the fields with the name, among those of the embedded structs without a name in
+// their tag, the shallowest, or of the same depth the only one that its tag names. Fields that this does
+// not tell apart are dropped.
+func dominantField(s *gotypes.Struct, name string) (*gotypes.Var, bool) {
+	return dominantOf(fieldsByName(s)[name])
+}
+
+func dominantOf(candidates []namedField) (*gotypes.Var, bool) {
+	var shallowest []namedField
+	for _, c := range candidates {
+		switch {
+		case len(shallowest) == 0 || c.depth < shallowest[0].depth:
+			shallowest = []namedField{c}
+		case c.depth == shallowest[0].depth:
+			shallowest = append(shallowest, c)
+		}
+	}
+	if len(shallowest) == 1 {
+		return shallowest[0].field, true
+	}
+	var named []namedField
+	for _, c := range shallowest {
+		if c.tagged {
+			named = append(named, c)
+		}
+	}
+	if len(named) == 1 {
+		return named[0].field, true
+	}
+
+	return nil, false
+}
+
+// vectorLayoutOf is the layout of the vectors that the SDK stores for model, which StrictUpdate looks the
+// paths of its updates up in: the fields of each struct that it stores as a map, the model first, by the
+// names that it resolves level by level as dominantField does, that are a vector or a struct that holds
+// one. Each struct is listed once, however many fields hold it, so the layout grows with the types only.
+func vectorLayoutOf(model *gotypes.Struct) [][]vectorEntry {
+	type field struct {
+		name   string
+		vector string
+		inner  *gotypes.Struct
+	}
+	var structs []*gotypes.Struct
+	fields := map[*gotypes.Struct][]field{}
+	var add func(s *gotypes.Struct)
+	add = func(s *gotypes.Struct) {
+		if _, ok := fields[s]; ok {
+			return
+		}
+		fields[s] = nil
+		structs = append(structs, s)
+		byName := fieldsByName(s)
+		names := make([]string, 0, len(byName))
+		for name := range byName {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		var res []field
+		for _, name := range names {
+			f, ok := dominantOf(byName[name])
+			if !ok {
+				continue
+			}
+			t := f.Type()
+			if n := vectorName(t); n != "" {
+				res = append(res, field{name: name, vector: n})
+				continue
+			}
+			if inner := goStructOf(t); inner != nil && !storedAsValue(t) {
+				res = append(res, field{name: name, inner: inner})
+				add(inner)
+			}
+		}
+		fields[s] = res
+	}
+	add(model)
+
+	// A struct is kept when it holds a vector, directly or through the structs that it holds.
+	holds := map[*gotypes.Struct]bool{}
+	for changed := true; changed; {
+		changed = false
+		for _, s := range structs {
+			if holds[s] {
+				continue
+			}
+			for _, f := range fields[s] {
+				if f.vector != "" || holds[f.inner] {
+					holds[s], changed = true, true
+					break
+				}
+			}
+		}
+	}
+
+	index := map[*gotypes.Struct]int{}
+	var kept []*gotypes.Struct
+	for _, s := range structs {
+		if s == model || holds[s] {
+			index[s] = len(kept)
+			kept = append(kept, s)
+		}
+	}
+	layout := make([][]vectorEntry, len(kept))
+	for i, s := range kept {
+		for _, f := range fields[s] {
+			switch {
+			case f.vector != "":
+				layout[i] = append(layout[i], vectorEntry{Name: f.name, Next: -1, Float32: f.vector == vector32Name})
+			case holds[f.inner]:
+				layout[i] = append(layout[i], vectorEntry{Name: f.name, Next: index[f.inner]})
+			}
+		}
+	}
+
+	return layout
+}
+
+// selectedVectorName is the vectorName of the field that name selects on a pointer to the model.
+func (g *modelBuilder) selectedVectorName(name string) string {
+	var t gotypes.Type = gotypes.NewPointer(g.parsed.goNamed)
+	for _, part := range strings.Split(name, ".") {
+		obj, _, _ := gotypes.LookupFieldOrMethod(t, true, g.parsed.goPkg, part)
+		v, ok := obj.(*gotypes.Var)
+		if !ok {
+			return ""
+		}
+		t = v.Type()
+	}
+
+	return vectorName(t)
 }
 
 // selectedWithoutNull is whether the field that name selects on a pointer to the model has an option in
@@ -759,26 +1023,42 @@ func newStoredFields(model *gotypes.Struct) *storedFields {
 // reads as a separator. number is whether the SDK stores the value of the Go type there, and not a type
 // of its own, such as BSONInt32, which it stores as a map.
 func (l *storedFields) lookup(path string) (stored, number bool) {
+	t, ok := l.leaf(path)
+
+	return ok, ok && !firestoreType(t)
+}
+
+// vector is whether the SDK stores a vector at path, as lookup finds the fields: the value of a field of
+// firestore.Vector32 or firestore.Vector64, or of a pointer to one.
+func (l *storedFields) vector(path string) bool {
+	t, ok := l.leaf(path)
+
+	return ok && vectorType(t)
+}
+
+// leaf is the type of the field that the SDK stores as one value at path, as lookup finds the fields, and
+// false when it stores none there.
+func (l *storedFields) leaf(path string) (gotypes.Type, bool) {
 	s := l.model
 	segments := strings.Split(path, ".")
 	for i, segment := range segments {
 		fs := l.fields(s)[segment]
 		if len(fs) != 1 {
-			return false, false
+			return nil, false
 		}
 		t := fs[0].Type()
 		inner := goStructOf(t)
 		leaf := inner == nil || storedAsValue(t)
 		if i == len(segments)-1 {
-			return leaf, leaf && !firestoreType(t)
+			return t, leaf
 		}
 		if leaf {
-			return false, false
+			return nil, false
 		}
 		s = inner
 	}
 
-	return false, false
+	return nil, false
 }
 
 // fields are the fields of s by their Firestore names, with those of the embedded structs that the SDK
@@ -832,6 +1112,7 @@ func (l *storedFields) fields(s *gotypes.Struct) map[string][]*gotypes.Var {
 // SDK stores as a map of its own, not as the value of the type under it. The SDK stores its other types
 // of numbers, such as DocumentChangeKind, as those of any other package.
 func firestoreType(t gotypes.Type) bool {
+	seen := map[*gotypes.Named]bool{}
 	for {
 		t = gotypes.Unalias(t)
 		if p, ok := t.(*gotypes.Pointer); ok {
@@ -847,9 +1128,46 @@ func firestoreType(t gotypes.Type) bool {
 		}
 		// A defined pointer type, as type Ref *firestore.BSONInt32, points to what its pointer does.
 		p, ok := named.Underlying().(*gotypes.Pointer)
-		if !ok {
+		if !ok || seen[named] {
 			return false
 		}
+		seen[named] = true
+		t = p.Elem()
+	}
+}
+
+// vectorType is whether t, or what it points to, is firestore.Vector32 or firestore.Vector64, which the
+// Firestore SDK stores as a vector. It stores a type defined on one of them, such as type E
+// firestore.Vector32, as an array, but follows the pointers, also of a defined pointer type.
+func vectorType(t gotypes.Type) bool {
+	return vectorName(t) != ""
+}
+
+// vectorName is the name of the vector type of the SDK that t is or points to, as vectorType finds it, and
+// empty when t is no vector.
+func vectorName(t gotypes.Type) string {
+	seen := map[*gotypes.Named]bool{}
+	for {
+		t = gotypes.Unalias(t)
+		if p, ok := t.(*gotypes.Pointer); ok {
+			t = p.Elem()
+			continue
+		}
+		named, ok := t.(*gotypes.Named)
+		if !ok {
+			return ""
+		}
+		if obj := named.Obj(); obj.Pkg() != nil && obj.Pkg().Path() == firestorePackage {
+			switch obj.Name() {
+			case vector32Name, vector64Name:
+				return obj.Name()
+			}
+		}
+		p, ok := named.Underlying().(*gotypes.Pointer)
+		if !ok || seen[named] {
+			return ""
+		}
+		seen[named] = true
 		t = p.Elem()
 	}
 }
@@ -898,6 +1216,7 @@ var firestoreStructValues = map[string]bool{
 // LatLng and DocumentRef through the pointer types themselves.
 func storedAsValue(t gotypes.Type) bool {
 	pointer := false
+	seen := map[*gotypes.Named]bool{}
 	for {
 		t = gotypes.Unalias(t)
 		if firestoreInterfaceValue(t) {
@@ -924,9 +1243,10 @@ func storedAsValue(t gotypes.Type) bool {
 		// stores a protobuf timestamp, a LatLng and a DocumentRef as values only through the exact pointer
 		// types, so it stores those behind a defined pointer type as maps of their fields.
 		p, ok := named.Underlying().(*gotypes.Pointer)
-		if !ok {
+		if !ok || seen[named] {
 			return false
 		}
+		seen[named] = true
 		pointer, t = false, p.Elem()
 	}
 }

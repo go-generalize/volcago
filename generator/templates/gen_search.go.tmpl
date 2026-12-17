@@ -26,7 +26,7 @@ func (repo *{{ .RepositoryStructName }}) cursorError(qc *QueryChainer, ordered b
 	return nil
 }
 
-{{- if and .EnableIndexes .Aggregation }}
+{{- if and .EnableIndexes .StrictSearch }}
 // somethingStrings are the strings that AddSomething of xim makes of v, the value of an index filter that
 // is not a string: one for each element of a slice or an array, the Unix time in nanoseconds of a
 // time.Time, or one for v.
@@ -215,7 +215,7 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 		if ok && strict && string([]rune(value)) != value {
 			return query, 0, false, false, "", xerrors.Errorf("invalid filter of {{ $fi.Field }}: %q is not valid UTF-8", value)
 		}
-{{- 				if $.Aggregation }}
+{{- 				if $.StrictSearch }}
 		// With strict, the strings of a value that is not a string, made once, so that the filter has the
 		// strings that are checked even when the value formats itself differently each time.
 		var texts []string
@@ -309,7 +309,7 @@ func (repo *{{ .RepositoryStructName }}) buildSearchQuery(param *{{ .StructName 
 					equality = true
 {{- 				end }}
 					if !ok {
-{{- 				if $.Aggregation }}
+{{- 				if $.StrictSearch }}
 						if strict {
 							if !formatted {
 								texts, formatted = repo.somethingStrings(param.{{ $fi.Field }}.Filter.Value), true

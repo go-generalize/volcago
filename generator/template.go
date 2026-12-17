@@ -73,6 +73,20 @@ type templateParameter struct {
 
 	// Aggregation generates CountByParam, SumByParam and AvgByParam.
 	Aggregation bool
+	// VectorSearch generates FindNearestByParam.
+	VectorSearch bool
+	// vectorPath gives whether the Firestore SDK stores a vector at a path. It is nil without VectorSearch.
+	vectorPath func(path string) bool
+	// vectorOf gives the name of the vector type of the SDK, Vector32 or Vector64, of the field of a name,
+	// such as A.B, in Go, and empty for another type. It is nil without VectorSearch or when the struct is
+	// not known.
+	vectorOf func(field string) string
+	// storedVector gives the name of the vector type of the field that the SDK stores at the path that the
+	// field of a name is written to, and empty when it stores no vector there. It is set with vectorOf.
+	storedVector func(field string) string
+	// VectorLayout is the layout of the vectors that the SDK stores for the model, which StrictUpdate looks
+	// the paths of its updates up in. It is set with vectorOf.
+	VectorLayout [][]vectorEntry
 	// storedPath gives whether the Firestore SDK stores a field at a path, and whether it stores the
 	// value of the Go type there and not one of its own, such as BSONInt32, which it stores as a map. It
 	// is nil when they are not known.
@@ -103,18 +117,8 @@ func (p templateParameter) CursorDirection() bool {
 // the aggregation would read the dot as a separator of the path. FieldType is the underlying type, so a
 // named number type such as time.Duration is taken, as the SDK stores it by its kind.
 func (p templateParameter) NumericFields() []*FieldInfo {
-	// Fields with the same Firestore name, such as a field of the model and one of an embedded struct,
-	// are left out too: which of them the SDK stores depends on rules that the generator does not follow.
-	names := make(map[string]int, len(p.FieldInfos))
-	for _, fi := range p.FieldInfos {
-		names[fi.FsTag]++
-	}
-
 	var res []*FieldInfo
-	for _, fi := range p.FieldInfos {
-		if names[fi.FsTag] > 1 || strings.Count(fi.FsTag, ".") != strings.Count(fi.Field, ".") {
-			continue
-		}
+	for _, fi := range p.pathFields() {
 		// go-easyparser also gives the fields under a struct field tagged "-" or under a name that two
 		// struct fields share, which the SDK does not store.
 		if p.storedPath != nil {
@@ -141,11 +145,68 @@ func (p templateParameter) NumericFields() []*FieldInfo {
 	return res
 }
 
+// pathFields are the FieldInfos that a path finds by their Firestore names. Fields with the same Firestore
+// name, such as a field of the model and one of an embedded struct, are left out: which of them the SDK
+// stores depends on rules that the generator does not follow. So are the fields with a dot in their
+// Firestore name, but not between the names of nested fields.
+func (p templateParameter) pathFields() []*FieldInfo {
+	names := make(map[string]int, len(p.FieldInfos))
+	for _, fi := range p.FieldInfos {
+		names[fi.FsTag]++
+	}
+
+	var res []*FieldInfo
+	for _, fi := range p.FieldInfos {
+		if names[fi.FsTag] > 1 || strings.Count(fi.FsTag, ".") != strings.Count(fi.Field, ".") {
+			continue
+		}
+		res = append(res, fi)
+	}
+
+	return res
+}
+
+// StrictSearch is whether a method checks the search param strictly, as the aggregations and the vector
+// search do: buildSearchQuery then needs the strings of the index filters.
+func (p templateParameter) StrictSearch() bool {
+	return p.Aggregation || p.VectorSearch
+}
+
+// HasSearchedVector is whether FindNearestByParam takes a field: one of VectorPaths that is not in a nested
+// struct, as the emulator finds none of those.
+func (p templateParameter) HasSearchedVector() bool {
+	for _, path := range p.VectorPaths() {
+		if len(path.Segments) == 1 {
+			return true
+		}
+	}
+
+	return false
+}
+
+// VectorPaths are the fields at which the Firestore SDK stores a vector, with their paths, found as
+// NumericFields are. FindNearestByParam takes those that are not in a nested struct and refuses a filter
+// of any of them.
+func (p templateParameter) VectorPaths() []aggregationPath {
+	if p.vectorPath == nil {
+		return nil
+	}
+
+	var res []aggregationPath
+	for _, fi := range p.pathFields() {
+		if p.vectorPath(fi.FsTag) {
+			res = append(res, newAggregationPath(fi))
+		}
+	}
+
+	return res
+}
+
 // UnstoredField is whether the Firestore SDK does not store fi at its Firestore name: under a struct
 // field tagged "-", at a name that another field has, or for a field of the model that the field that
-// the parser gives, of an embedded struct, shadows. It is known only with -aggregation. A name with
-// a backslash or a double quote counts too, as the generated code writes it in a string literal without
-// escaping it, and would query another name.
+// the parser gives, of an embedded struct, shadows. It is known only with -aggregation or -vector-search.
+// A name with a backslash or a double quote counts too, as the generated code writes it in a string
+// literal without escaping it, and would query another name.
 func (p templateParameter) UnstoredField(fi *FieldInfo) bool {
 	if p.storedPath == nil || fi.IsDocumentID {
 		return false
@@ -222,6 +283,66 @@ func (p templateParameter) DeletedAtWithoutNull() bool {
 type aggregationPath struct {
 	Name     string
 	Segments []string
+	// Field is the name of the field in Go, such as A.B, by which the search param has it.
+	Field string
+}
+
+func newAggregationPath(fi *FieldInfo) aggregationPath {
+	return aggregationPath{Name: fi.FsTag, Segments: strings.Split(fi.FsTag, "."), Field: fi.Field}
+}
+
+// vectorEntry is a field of a struct in the layout of the vectors: its name, the index of the struct that
+// it holds, or -1 when it is a vector, and whether the vector is a firestore.Vector32.
+type vectorEntry struct {
+	Name    string
+	Next    int
+	Float32 bool
+}
+
+// Code is the value of the entry in the generated layout: the index of the struct, -1 for a
+// firestore.Vector32 or -2 for a firestore.Vector64.
+func (e vectorEntry) Code() int {
+	switch {
+	case e.Next >= 0:
+		return e.Next
+	case e.Float32:
+		return -1
+	default:
+		return -2
+	}
+}
+
+// VectorUpdates are the fields of the update param that StrictUpdate checks: those that are vectors in Go,
+// wherever the SDK stores them, and those that write to a path at which the SDK stores a vector, such as
+// a field of an embedded struct with the name of a vector, whatever its Firestore name, also one that
+// FindNearestByParam does not take.
+func (p templateParameter) VectorUpdates() []*FieldInfo {
+	if p.vectorOf == nil || p.storedVector == nil {
+		return nil
+	}
+
+	var res []*FieldInfo
+	for _, fi := range p.FieldInfos {
+		// The update param has no unique field and no key, as GenerateUpdateParam leaves them out.
+		if fi.IsUnique || fi.IsDocumentID {
+			continue
+		}
+		if p.vectorOf(fi.Field) != "" || p.storedVector(fi.Field) != "" {
+			res = append(res, fi)
+		}
+	}
+
+	return res
+}
+
+// Float32Update is whether StrictUpdate writes fi to a firestore.Vector32, which reads the numbers as
+// float32: fi itself, or the field that the SDK stores at its path.
+func (p templateParameter) Float32Update(fi *FieldInfo) bool {
+	if p.vectorOf == nil || p.storedVector == nil {
+		return false
+	}
+
+	return p.vectorOf(fi.Field) == vector32Name || p.storedVector(fi.Field) == vector32Name
 }
 
 // AggregationPaths are the NumericFields with their paths. A Firestore name of them has no dot but
@@ -230,7 +351,7 @@ func (p templateParameter) AggregationPaths() []aggregationPath {
 	fields := p.NumericFields()
 	res := make([]aggregationPath, 0, len(fields))
 	for _, fi := range fields {
-		res = append(res, aggregationPath{Name: fi.FsTag, Segments: strings.Split(fi.FsTag, ".")})
+		res = append(res, newAggregationPath(fi))
 	}
 
 	return res

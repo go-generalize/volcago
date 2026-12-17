@@ -1,0 +1,315 @@
+{{- /* The vector search of the documents that a search param finds, with -vector-search. Included by gen.go.tmpl.
+It needs cloud.google.com/go/firestore v1.23.0 or later: v1.16.0 added FindNearest, v1.17.0 DistanceThreshold and
+v1.23.0 the vector queries in a transaction. */}}
+
+// {{ .StructName }}NearestParam - the vector of FindNearestByParam and how to compare it with those of the documents
+type {{ .StructName }}NearestParam struct {
+	// Field is the Firestore name of a field of firestore.Vector32 or firestore.Vector64, or of a pointer
+	// to one, of the model, such as "embedding". A vector in a nested struct is not taken: the emulator
+	// finds none of them.
+	Field string
+	// Vector is the vector to compare with: a []float32, []float64, firestore.Vector32 or
+	// firestore.Vector64 of 1 to 2048 finite numbers. Firestore needs a vector index of the field with
+	// its dimension, without which the search fails; a document whose vector has another dimension is not
+	// found.
+	Vector interface{}
+	// Limit is the most documents to return, 1 to 1000.
+	Limit int
+	// Measure is firestore.DistanceMeasureEuclidean, firestore.DistanceMeasureCosine, which takes no vector
+	// of zeros, or firestore.DistanceMeasureDotProduct.
+	Measure firestore.DistanceMeasure
+	// DistanceThreshold, when set, leaves out the documents farther than it: those with a larger distance
+	// with Euclidean and Cosine, and those with a smaller dot product with DotProduct.
+	DistanceThreshold *float64
+}
+
+// FindNearestByParam - search the documents that the search param finds by the distance of their vector
+// in nearest.Field to nearest.Vector: at most nearest.Limit of them, the nearest first. The order of
+// documents at the same distance is not defined. The search param filters the documents before the
+// nearest are taken, but it takes no order, no cursor and no filter of a vector field, nor CursorKey,
+// CursorLimit, CursorBefore and CursorExclusive. A document is not found with an array in the field, as
+// the Firestore SDK stores a []float32 or a type defined on a vector, or a vector of another dimension:
+// write vectors as firestore.Vector32 or firestore.Vector64, also with StrictUpdate. Firestore needs a
+// vector index of the field with the dimension of the query vector, which the emulator does not check: a composite one with the fields that the
+// search param filters by, including DeletedAt unless IncludeSoftDeleted is set. It takes no index
+// filter, which queries a field of its own for each value. In a collection group, as with SearchByParam, the ID of a
+// document does not tell its parent, and documents under different parents can share it: keep what tells
+// the parent in a field of the model, or search under the parent.
+func (repo *{{ .RepositoryStructName }}) {{ template "FindNearestByParamFunc" . }} {
+	vq, err := repo.nearestQuery(param, nearest)
+	if err != nil {
+		return nil, err
+	}
+
+	return repo.readNearest(vq.Documents(ctx))
+}
+
+// FindNearestByParamWithTx - FindNearestByParam in a transaction, before its writes, which runs with the
+// context of the transaction, as SearchByParamWithTx does. A repository of a collection group keeps no
+// client, so that its RunInTransaction cannot run: take the transaction from the RunTransaction of the
+// client.
+func (repo *{{ .RepositoryStructName }}) {{ template "FindNearestByParamWithTxFunc" . }} {
+	if tx == nil {
+		return nil, xerrors.New("FindNearestByParamWithTx needs a transaction")
+	}
+
+	vq, err := repo.nearestQuery(param, nearest)
+	if err != nil {
+		return nil, err
+	}
+
+	return repo.readNearest(tx.Documents(vq))
+}
+
+// nearestQuery checks the params of a vector search and builds its query.
+func (repo *{{ .RepositoryStructName }}) nearestQuery(param *{{ .StructName }}SearchParam, nearest *{{ .StructName }}NearestParam) (firestore.VectorQuery, error) {
+	var vq firestore.VectorQuery
+	if param == nil {
+		return vq, xerrors.New("the vector search needs a search parameter")
+	}
+	if nearest == nil {
+		return vq, xerrors.New("the vector search needs a nearest parameter")
+	}
+{{- if .IsSubCollection }}
+	// GetCollection needs the parent document, which a repository made without one or freed has not.
+	if repo.parentDocument == nil && repo.collectionGroup == nil {
+		return vq, xerrors.New("the vector search needs a parent document or a collection group")
+	}
+{{- end }}
+
+	var path firestore.FieldPath
+	switch nearest.Field {
+{{- range .VectorPaths }}
+{{- 	if eq (len .Segments) 1 }}
+	case {{ printf "%q" .Name }}:
+		path = firestore.FieldPath{ {{- range $i, $s := .Segments }}{{ if $i }}, {{ end }}{{ printf "%q" $s }}{{ end -}} }
+{{- 	end }}
+{{- end }}
+	default:
+		return vq, xerrors.Errorf("%q is not a vector field of {{ .StructName }}", nearest.Field)
+	}
+	if nearest.Limit < 1 || nearest.Limit > 1000 {
+		return vq, xerrors.Errorf("invalid limit %d of the vector search: it is 1 to 1000", nearest.Limit)
+	}
+	switch nearest.Measure {
+	case firestore.DistanceMeasureEuclidean, firestore.DistanceMeasureCosine, firestore.DistanceMeasureDotProduct:
+	default:
+		return vq, xerrors.Errorf("invalid distance measure %d of the vector search", nearest.Measure)
+	}
+	if t := nearest.DistanceThreshold; t != nil && (math.IsNaN(*t) || math.IsInf(*t, 0)) {
+		return vq, xerrors.Errorf("invalid distance threshold %v of the vector search", *t)
+	}
+	if err := repo.checkNearestVector(nearest.Vector, nearest.Measure == firestore.DistanceMeasureCosine); err != nil {
+		return vq, err
+	}
+
+	// Firestore refuses a limit and a cursor with FindNearest.
+	if param.CursorKey != "" {
+		return vq, xerrors.New("the vector search takes no CursorKey")
+	}
+	if param.CursorLimit != 0 {
+		return vq, xerrors.New("the vector search takes no CursorLimit: nearest.Limit limits it")
+	}
+{{- if .CursorDirection }}
+	if param.CursorBefore {
+		return vq, xerrors.New("the vector search takes no CursorBefore")
+	}
+	if param.CursorExclusive {
+		return vq, xerrors.New("the vector search takes no CursorExclusive")
+	}
+{{- end }}
+{{- range .VectorPaths }}
+	// A filter of a vector field with a slice compares it with an array, which no vector equals.
+	if qc := param.{{ .Field }}; qc != nil && (len(qc.QueryGroup) != 0 || qc.Filter.Value != nil || len(qc.Filter.FilterTypes) != 0) {
+		return vq, xerrors.New("invalid filter of {{ .Field }}: the vector search takes no filter of a vector field")
+	}
+{{- end }}
+{{- if .EnableIndexes }}
+{{- 	range .FieldInfos }}
+{{- 		if ne (len .Indexes) 0 }}
+	// An index filter queries a field of its own for each token, which would need a composite vector index
+	// for each value.
+	if qc := param.{{ .Field }}; qc != nil && (len(qc.Filter.FilterTypes) != 0 || qc.Filter.Value != nil) {
+		return vq, xerrors.New("invalid filter of {{ .Field }}: the vector search takes no index filter, which Firestore would need a composite index for each value of")
+	}
+{{- 		end }}
+{{- 	end }}
+{{- end }}
+
+	query, lastDirection, _, bounded, _, err := repo.buildSearchQuery(param, true)
+	if err != nil {
+		return vq, err
+	}
+	// FindNearest orders the documents by the distance. A cursor without an order is refused by
+	// buildSearchQuery.
+	if lastDirection != 0 || bounded {
+		return vq, xerrors.New("the vector search takes no order and no cursor in the search param: it orders by the distance")
+	}
+
+	return query.FindNearestPath(path, nearest.Vector, nearest.Limit, nearest.Measure, &firestore.FindNearestOptions{
+		DistanceThreshold: nearest.DistanceThreshold,
+	}), nil
+}
+
+// readNearest reads the documents of a vector search, in the order of the iterator.
+func (repo *{{ .RepositoryStructName }}) readNearest(iter *firestore.DocumentIterator) ([]*{{ .StructNameRef }}, error) {
+	defer iter.Stop()
+
+	subjects := make([]*{{ .StructNameRef }}, 0)
+	for {
+		doc, err := iter.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return nil, xerrors.Errorf("error in Next method: %w", err)
+		}
+
+		subject := new({{ .StructNameRef }})
+		if err = doc.DataTo(&subject); err != nil {
+			return nil, xerrors.Errorf("error in DataTo method: %w", err)
+		}
+
+		subject.{{ .KeyFieldName }} = doc.Ref.ID
+		subjects = append(subjects, subject)
+	}
+
+	return subjects, nil
+}
+
+// checkNearestVector checks the vector of a vector search: one of the types that the Firestore SDK takes,
+// with 1 to 2048 finite numbers, not all zero for the cosine, which has no direction to compare.
+func (repo *{{ .RepositoryStructName }}) checkNearestVector(vector interface{}, cosine bool) error {
+	// The numbers are read in place, after the length is checked, so that a long vector is refused at once.
+	var (
+		n  int
+		at func(i int) float64
+	)
+	switch v := vector.(type) {
+	case []float32:
+		n, at = len(v), func(i int) float64 { return float64(v[i]) }
+	case firestore.Vector32:
+		n, at = len(v), func(i int) float64 { return float64(v[i]) }
+	case []float64:
+		n, at = len(v), func(i int) float64 { return v[i] }
+	case firestore.Vector64:
+		n, at = len(v), func(i int) float64 { return v[i] }
+	default:
+		return xerrors.Errorf("invalid vector of the vector search: %T is not a []float32, []float64, firestore.Vector32 or firestore.Vector64", vector)
+	}
+	if n == 0 || n > 2048 {
+		return xerrors.Errorf("invalid vector of the vector search: it has %d numbers, not 1 to 2048", n)
+	}
+	zero := true
+	for i := 0; i < n; i++ {
+		f := at(i)
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return xerrors.Errorf("invalid vector of the vector search: %v is not finite", f)
+		}
+		zero = zero && f == 0
+	}
+	if zero && cosine {
+		return xerrors.New("invalid vector of the vector search: the cosine takes no vector of zeros")
+	}
+
+	return nil
+}
+
+// checkVectorUpdates checks the values of the vector fields in the update param of StrictUpdate: the
+// Firestore SDK stores a slice or another value there as it is, which the field then cannot read, so
+// that the document is neither read nor found by the vector search.
+func (repo *{{ .RepositoryStructName }}) checkVectorUpdates(param *{{ .StructName }}UpdateParam) error {
+	if param == nil {
+		return nil
+	}
+{{- range .VectorUpdates }}
+	if err := repo.checkStoredVector(param.{{ .Field }}, {{ $.Float32Update . }}); err != nil {
+		return xerrors.Errorf("invalid update of {{ .Field }}: %w", err)
+	}
+{{- end }}
+
+	return nil
+}
+
+// checkVectorPaths checks the updates that StrictUpdate writes to a path at which the SDK stores a vector,
+// as checkVectorUpdates checks the fields, whatever field of the update param the updater writes there.
+func (repo *{{ .RepositoryStructName }}) checkVectorPaths(updates []firestore.Update) error {
+	// layout has the fields of the structs that the SDK stores as maps, the model first, that hold a
+	// vector: by name, the index of the struct, or -1 for a firestore.Vector32 and -2 for a
+	// firestore.Vector64.
+	layout := []map[string]int{
+{{- range .VectorLayout }}
+		{ {{- range $i, $e := . }}{{ if $i }}, {{ end }}{{ printf "%q" $e.Name }}: {{ $e.Code }}{{ end -}} },
+{{- end }}
+	}
+	for _, update := range updates {
+		at := 0
+		for i, name := range update.FieldPath {
+			next, ok := layout[at][name]
+			if !ok {
+				break
+			}
+			if next >= 0 {
+				at = next
+				continue
+			}
+			if i == len(update.FieldPath)-1 {
+				if err := repo.checkStoredVector(update.Value, next == -1); err != nil {
+					return xerrors.Errorf("invalid update of %q: %w", []string(update.FieldPath), err)
+				}
+			}
+			break
+		}
+	}
+
+	return nil
+}
+
+// checkStoredVector checks that the update of a vector field with v keeps it a vector that reads back as
+// written: no update, a deletion, or a firestore.Vector32 or firestore.Vector64 of 1 to 2048 finite
+// numbers, also through pointers and interfaces, which a field of firestore.Vector32, when narrow is set,
+// reads as they are: numbers of float32, which the caller rounds to before the write if it wants to. A nil
+// pointer or an empty vector would store null or an empty value, which firestore.Delete removes on purpose.
+func (repo *{{ .RepositoryStructName }}) checkStoredVector(v interface{}, narrow bool) error {
+	if v == nil || v == firestore.Delete {
+		return nil
+	}
+	// The SDK follows the pointers and the interfaces to the value, as this does, up to a cycle.
+	rv := reflect.ValueOf(v)
+	seen := map[uintptr]bool{}
+	for rv.Kind() == reflect.Ptr || rv.Kind() == reflect.Interface {
+		if rv.IsNil() {
+			return xerrors.New("a nil pointer would erase the vector: delete it with firestore.Delete")
+		}
+		if rv.Kind() == reflect.Ptr {
+			if seen[rv.Pointer()] {
+				return xerrors.New("the pointers make a cycle, which is no vector")
+			}
+			seen[rv.Pointer()] = true
+		}
+		rv = rv.Elem()
+	}
+	switch rv.Interface().(type) {
+	case firestore.Vector32, firestore.Vector64:
+	default:
+		return xerrors.Errorf("%T is not a firestore.Vector32 or firestore.Vector64, which the SDK would not store as a vector", v)
+	}
+	if rv.Len() == 0 {
+		return xerrors.New("an empty vector would erase the vector: delete it with firestore.Delete")
+	}
+	if rv.Len() > 2048 {
+		return xerrors.Errorf("a vector of %d numbers is more than the 2048 that Firestore stores", rv.Len())
+	}
+	for i := 0; i < rv.Len(); i++ {
+		f := rv.Index(i).Float()
+		if math.IsNaN(f) || math.IsInf(f, 0) {
+			return xerrors.Errorf("%v is not a finite number of the vector field", f)
+		}
+		if narrow && float64(float32(f)) != f {
+			return xerrors.Errorf("%v is not a float32, which the firestore.Vector32 field would read as another number", f)
+		}
+	}
+
+	return nil
+}
+{{- /* gen_unique.go.tmpl follows right after the closing brace. */ -}}
