@@ -156,7 +156,8 @@ jobs:
     # The CLI runs on Windows too, where paths and line endings differ. The emulator tests need the
     # Linux job.
     runs-on: windows-latest
-    timeout-minutes: 100
+    # The stable job takes about 100 minutes on master, and each release adds one to compare with.
+    timeout-minutes: 150
 
     strategy:
       fail-fast: false
