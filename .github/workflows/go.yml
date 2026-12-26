@@ -94,7 +94,8 @@ jobs:
     # On master, the api-compat-release check compares the API that the macOS CLI generates with the
     # releases.
     runs-on: macos-latest
-    timeout-minutes: 30
+    # Above the 30 minutes of go test below, which prints the stacks of a test that hangs.
+    timeout-minutes: 40
 
     strategy:
       fail-fast: false
