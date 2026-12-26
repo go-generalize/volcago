@@ -93,8 +93,7 @@ jobs:
     # The generated samples must not depend on the platform that generates them.
     # The api-compat-release check compares the API that the macOS CLI generates with the releases.
     runs-on: macos-latest
-    # About 28 minutes on master: the API check against every release on master takes 16 to 18.
-    timeout-minutes: 45
+    timeout-minutes: 30
 
     strategy:
       fail-fast: false
@@ -145,8 +144,7 @@ jobs:
     # Linux job.
     # The api-compat-release check compares the API that the Windows CLI generates with the releases.
     runs-on: windows-latest
-    # The stable job takes about 100 minutes on master, and each release adds one to compare with.
-    timeout-minutes: 150
+    timeout-minutes: 60
 
     strategy:
       fail-fast: false
