@@ -91,7 +91,8 @@ jobs:
 
   golden-macos:
     # The generated samples must not depend on the platform that generates them.
-    # The api-compat-release check compares the API that the macOS CLI generates with the releases.
+    # On master, the api-compat-release check compares the API that the macOS CLI generates with the
+    # releases.
     runs-on: macos-latest
     timeout-minutes: 30
 
@@ -142,7 +143,8 @@ jobs:
   test-windows:
     # The CLI runs on Windows too, where paths and line endings differ. The emulator tests need the
     # Linux job.
-    # The api-compat-release check compares the API that the Windows CLI generates with the releases.
+    # On master, the api-compat-release check compares the API that the Windows CLI generates with the
+    # releases.
     runs-on: windows-latest
     timeout-minutes: 60
 
