@@ -91,6 +91,7 @@ jobs:
 
   golden-macos:
     # The generated samples must not depend on the platform that generates them.
+    # The api-compat-release check compares the API that the macOS CLI generates with the releases.
     runs-on: macos-latest
     # About 28 minutes on master: the API check against every release on master takes 16 to 18.
     timeout-minutes: 45
@@ -103,9 +104,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-        with:
-          # scripts/api_compat.sh generates the fixtures of the release tags.
-          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -142,19 +140,10 @@ jobs:
             exit 1
           fi
 
-      - name: Check the generated API against the releases with the macOS CLI
-        # The api-compat job compares the root module for every platform already. On master only: on a
-        # pull request, the steps above require the macOS CLI to write the files of the Linux CLI, whose
-        # API the api-compat job compares.
-        if: github.event_name != 'pull_request'
-        env:
-          # scripts/api_compat.sh asks the GitHub API which tags have a release.
-          GITHUB_TOKEN: ${{ github.token }}
-        run: API_COMPAT_ROOT=0 scripts/api_compat.sh
-
   test-windows:
     # The CLI runs on Windows too, where paths and line endings differ. The emulator tests need the
     # Linux job.
+    # The api-compat-release check compares the API that the Windows CLI generates with the releases.
     runs-on: windows-latest
     # The stable job takes about 100 minutes on master, and each release adds one to compare with.
     timeout-minutes: 150
@@ -171,9 +160,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
-        with:
-          # scripts/api_compat.sh generates the fixtures of the release tags.
-          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -215,19 +201,6 @@ jobs:
           for m in examples generator/testfiles; do (cd "$m" && go build ./...) || exit 1; done
           go test ./generator -run '^TestGolden$' -count=1 -timeout 30m -v -require-mocks | tee "$RUNNER_TEMP/golden2.log"
           grep -q '^--- PASS: TestGolden ' "$RUNNER_TEMP/golden2.log"
-
-      - name: Check the generated API against the releases with the Windows CLI
-        # The api-compat job compares the root module for every platform already.
-        env:
-          # scripts/api_compat.sh asks the GitHub API which tags have a release.
-          GITHUB_TOKEN: ${{ github.token }}
-        # Once, with stable Go for amd64, on master: the api-compat-release check runs the CLIs of every
-        # Windows architecture of the release on master, on a pull request that changes the release
-        # files and before a release, and the Go workflow tests oldstable elsewhere. On a pull request,
-        # the steps above require the Windows CLI to write the files of the Linux CLI, whose API the
-        # api-compat job compares.
-        if: matrix.go == 'stable' && github.event_name != 'pull_request'
-        run: API_COMPAT_ROOT=0 GOARCH=amd64 scripts/api_compat.sh
 
   api-compat:
     # The Go API of the root module (generator, pkg) and the generated API must stay compatible
