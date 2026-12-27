@@ -264,6 +264,21 @@ func TestParentUniqueErrors(t *testing.T) {
 		}
 	})
 
+	t.Run("parent in another database", func(t *testing.T) {
+		parent := client.Collection("parent_unique_parents").NewDoc()
+		other := *parent
+		other.Path = strings.Replace(parent.Path, "/databases/(default)/", "/databases/other/", 1)
+		if other.Path == parent.Path {
+			t.Fatalf("no database in %s", parent.Path)
+		}
+		m := &moveParent{parent: &other}
+		m.repo = model.NewParentUniqueRepository(client, parent, m)
+		_, err := m.repo.Insert(ctx, &model.ParentUnique{Email: parentUniqueEmail})
+		if err == nil || !strings.Contains(err.Error(), "parent document changed") {
+			t.Errorf("want an error about the changed parent document, got %+v", err)
+		}
+	})
+
 	t.Run("parent overwritten by a middleware", func(t *testing.T) {
 		parent := client.Collection("parent_unique_parents").NewDoc()
 		m := &moveParent{overwrite: parent, parent: b}

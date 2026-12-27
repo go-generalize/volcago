@@ -31,7 +31,7 @@ type UniqueRepositoryMiddleware interface {
 type uniqueRepository struct {
 	collectionName   string
 	targetCollection string
-	// parentPath is the path of the parent document, relative to the database. withParent sets it.
+	// parentPath is the full path of the parent document. withParent sets it.
 	parentPath       string
 	firestoreClient  *firestore.Client
 	middleware       []UniqueRepositoryMiddleware
@@ -49,29 +49,18 @@ func newUniqueRepository(firestoreClient *firestore.Client, collection string) *
 // repo is shared by the repositories that NewRepositoryByParent returns for other parents, so it stays as it is.
 func (repo *uniqueRepository) withParent(parent *firestore.DocumentRef) *uniqueRepository {
 	scoped := *repo
-	scoped.parentPath = uniqueParentPath(parent)
+	scoped.parentPath = ""
+	if parent != nil {
+		scoped.parentPath = parent.Path
+	}
 
 	return &scoped
-}
-
-// uniqueParentPath returns the path of parent relative to the database, or an empty string without a parent.
-func uniqueParentPath(parent *firestore.DocumentRef) string {
-	if parent == nil {
-		return ""
-	}
-	// projects/{project}/databases/{database}/documents/{path}
-	s := strings.SplitN(parent.Path, "/", 6)
-	if len(s) < 6 {
-		return ""
-	}
-
-	return s[5]
 }
 
 // checkParent fails when parent, the parent document that the document is written under, is not the one given to
 // withParent, as a middleware changed it: the unique constraints were written for the other one.
 func (repo *uniqueRepository) checkParent(parent *firestore.DocumentRef) error {
-	if repo.parentPath == "" || uniqueParentPath(parent) != repo.parentPath {
+	if parent == nil || parent.Path != repo.parentPath {
 		return xerrors.New("the parent document changed after the unique constraints were checked")
 	}
 
@@ -135,13 +124,15 @@ func (repo *uniqueRepository) getUniqueItems(value interface{}) ([]*Unique, bool
 
 		collection, keyCollection := repo.targetCollection, repo.targetCollection
 		if f.Tag.Get("unique_scope") == "parent" {
-			if repo.parentPath == "" {
+			// projects/{project}/databases/{database}/documents/{path}: the records are the same in every database.
+			path := strings.SplitN(repo.parentPath, "/", 6)
+			if len(path) < 6 {
 				return nil, false, xerrors.Errorf("%s is unique within its parent document, but the repository has none", fieldName)
 			}
-			collection = repo.parentPath + "/" + repo.targetCollection
+			collection = path[5] + "/" + repo.targetCollection
 			// The length keeps apart the parents whose IDs have the separator, and the slash, which no
 			// collection ID has, the fields that are unique in every parent.
-			keyCollection = fmt.Sprintf("/%d:%s#%s", len(repo.parentPath), repo.parentPath, repo.targetCollection)
+			keyCollection = fmt.Sprintf("/%d:%s#%s", len(path[5]), path[5], repo.targetCollection)
 		}
 
 		keySet := []string{
