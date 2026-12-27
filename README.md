@@ -94,14 +94,17 @@ type Member struct {
 }
 ```
 The record of such a value has the path of the collection, with the parent, in `Collection`.
-A `Before` middleware must not change the parent document of the repository: the call then returns an error.
+A `Before` middleware must not change the parent document of the repository: the call then returns an error and leaves the
+document as it is. As with any error of a `Before` middleware, the records are already changed then, unless the call is in
+a transaction.
 
 Adding the tag to a model that already has data, or removing it, changes the document IDs of the records, and volcago does
 not move them:
 - A document has no record under the new ID until it is updated with `Update`, so a duplicate of its value is not found
 until then. Update every document once.
-- The records under the old IDs stay. Delete them from the collection `Unique`, or the values stay taken if you change the
-tag back.
+- The records under the old IDs stay, and their values stay taken if you change the tag back. When you added the tag, delete
+those whose `Data` is the Go name of the field and whose `Collection` is the name of the collection alone; when you
+removed it, those whose `Collection` is the path with the parent. The records of the other fields are still in use.
 - Before you remove the tag, make the values unique among all parents. Otherwise, documents with the same value share one
 record, and the value is free again when one of them is deleted.
 
