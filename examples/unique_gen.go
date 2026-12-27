@@ -31,8 +31,10 @@ type UniqueRepositoryMiddleware interface {
 type uniqueRepository struct {
 	collectionName   string
 	targetCollection string
-	firestoreClient  *firestore.Client
-	middleware       []UniqueRepositoryMiddleware
+	// parentPath is the full path of the parent document. withParent sets it.
+	parentPath      string
+	firestoreClient *firestore.Client
+	middleware      []UniqueRepositoryMiddleware
 }
 
 func newUniqueRepository(firestoreClient *firestore.Client, collection string) *uniqueRepository {
@@ -41,6 +43,28 @@ func newUniqueRepository(firestoreClient *firestore.Client, collection string) *
 		targetCollection: collection,
 		firestoreClient:  firestoreClient,
 	}
+}
+
+// withParent returns a copy of repo for the documents under parent, which the fields tagged unique_scope:"parent" need.
+// repo is shared by the repositories that NewRepositoryByParent returns for other parents, so it stays as it is.
+func (repo *uniqueRepository) withParent(parent *firestore.DocumentRef) *uniqueRepository {
+	scoped := *repo
+	scoped.parentPath = ""
+	if parent != nil {
+		scoped.parentPath = parent.Path
+	}
+
+	return &scoped
+}
+
+// checkParent fails when parent, the parent document that the document is written under, is not the one given to
+// withParent, as a middleware changed it: the unique constraints were written for the other one.
+func (repo *uniqueRepository) checkParent(parent *firestore.DocumentRef) error {
+	if parent == nil || parent.Path != repo.parentPath {
+		return xerrors.New("the parent document changed after the unique constraints were checked")
+	}
+
+	return nil
 }
 
 func (repo *uniqueRepository) setMiddleware(ctx context.Context) {
@@ -61,7 +85,7 @@ func (repo *uniqueRepository) wrapError(ctx context.Context, err error, uniques 
 	return err
 }
 
-func (repo *uniqueRepository) getUniqueItems(value interface{}) ([]*Unique, bool) {
+func (repo *uniqueRepository) getUniqueItems(value interface{}) ([]*Unique, bool, error) {
 	rv := reflect.Indirect(reflect.ValueOf(value))
 	rt := rv.Type()
 	uniques := make([]*Unique, 0)
@@ -75,7 +99,11 @@ func (repo *uniqueRepository) getUniqueItems(value interface{}) ([]*Unique, bool
 		}
 
 		if f.Anonymous {
-			if items, ok := repo.getUniqueItems(field.Interface()); ok {
+			items, ok, err := repo.getUniqueItems(field.Interface())
+			if err != nil {
+				return nil, false, err
+			}
+			if ok {
 				uniques = append(uniques, items...)
 			}
 			continue
@@ -94,8 +122,21 @@ func (repo *uniqueRepository) getUniqueItems(value interface{}) ([]*Unique, bool
 			continue
 		}
 
+		collection, keyCollection := repo.targetCollection, repo.targetCollection
+		if f.Tag.Get("unique_scope") == "parent" {
+			// projects/{project}/databases/{database}/documents/{path}: the records are the same in every database.
+			path := strings.SplitN(repo.parentPath, "/", 6)
+			if len(path) < 6 {
+				return nil, false, xerrors.Errorf("%s is unique within its parent document, but the repository has none", fieldName)
+			}
+			collection = path[5] + "/" + repo.targetCollection
+			// The length keeps apart the parents whose IDs have the separator, and the slash, which no
+			// collection ID has, the fields that are unique in every parent.
+			keyCollection = fmt.Sprintf("/%d:%s#%s", len(path[5]), path[5], repo.targetCollection)
+		}
+
 		keySet := []string{
-			repo.targetCollection,
+			keyCollection,
 			fieldName,
 			fieldValue,
 		}
@@ -103,7 +144,7 @@ func (repo *uniqueRepository) getUniqueItems(value interface{}) ([]*Unique, bool
 
 		u := &Unique{
 			ID:         fmt.Sprintf("%x", md5.Sum([]byte(key))),
-			Collection: repo.targetCollection,
+			Collection: collection,
 			Data:       fieldName,
 			Value:      fieldValue,
 		}
@@ -111,7 +152,7 @@ func (repo *uniqueRepository) getUniqueItems(value interface{}) ([]*Unique, bool
 		uniques = append(uniques, u)
 	}
 
-	return uniques, len(uniques) > 0
+	return uniques, len(uniques) > 0, nil
 }
 
 // CheckUnique - unique constraint check(Insert/Update)
@@ -139,7 +180,10 @@ func (repo *uniqueRepository) CheckUnique(ctx context.Context, old, subject inte
 				return xerrors.Errorf("different type: %v != %v", rt1, rt2)
 			}
 
-			items, ok := repo.getUniqueItems(old)
+			items, ok, err := repo.getUniqueItems(old)
+			if err != nil {
+				return err
+			}
 			if !ok {
 				break
 			}
@@ -163,7 +207,10 @@ func (repo *uniqueRepository) CheckUnique(ctx context.Context, old, subject inte
 			}
 		}
 
-		items, ok := repo.getUniqueItems(subject)
+		items, ok, err := repo.getUniqueItems(subject)
+		if err != nil {
+			return err
+		}
 		if !ok {
 			// NOTE(54m): If the struct does not have a `unique` tag
 			return nil
@@ -257,7 +304,10 @@ func (repo *uniqueRepository) DeleteUnique(ctx context.Context, subject interfac
 	cb := func(cx context.Context, tx *firestore.Transaction) error {
 		deleteTarget := make(map[Unique]struct{}, 0)
 
-		items, ok := repo.getUniqueItems(subject)
+		items, ok, err := repo.getUniqueItems(subject)
+		if err != nil {
+			return err
+		}
 		if !ok {
 			return nil
 		}

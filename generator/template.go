@@ -68,6 +68,8 @@ type templateParameter struct {
 
 	AutomaticGeneration bool
 	IsSubCollection     bool
+	// UniqueParentScope is whether a field of the model is unique within its parent (unique_scope).
+	UniqueParentScope bool
 
 	MetaFieldsEnabled bool
 

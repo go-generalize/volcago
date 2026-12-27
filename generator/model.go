@@ -85,6 +85,12 @@ func newModelBuilder(parsed *parsedStruct, modelDir, structName, appVersion stri
 	g.param.GeneratedFileName = g.param.FileName + "_gen"
 	g.param.MetaFieldsEnabled = hasMetaFields
 	g.param.IsSubCollection = g.opt.Subcollection
+	if g.parsed.goStruct != nil {
+		g.param.UniqueParentScope, err = hasUniqueParentScope(g.parsed.goStruct, g.opt.Subcollection)
+		if err != nil {
+			return nil, err
+		}
+	}
 	g.param.Aggregation = g.opt.Aggregation
 	g.param.VectorSearch = g.opt.VectorSearch
 	if (g.opt.Aggregation || g.opt.VectorSearch) && g.parsed.goStruct != nil {

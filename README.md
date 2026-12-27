@@ -81,6 +81,33 @@ If there is a tag called `unique`, a document for unique constraints will be gen
 Use when you do not want to allow duplicates such as phone numbers and email addresses.  
 The type of this element must be `string`.
 
+### Unique within a parent document
+In a subcollection, a value is unique among the documents of every parent.
+Add the tag `unique_scope:"parent"` to make it unique only among the documents of the same parent document.
+It needs the argument `-sub-collection`, and a field of the struct itself or of an embedded one.
+```go
+//go:generate volcago -sub-collection Member
+
+type Member struct {
+	ID    string `firestore:"-"     firestore_key:"auto"`
+	Email string `firestore:"email" unique:"" unique_scope:"parent"`
+}
+```
+The record of such a value has the path of the collection, with the parent, in `Collection`.
+A `Before` middleware must not change the parent document of the repository: the call then returns an error and leaves the
+document as it is. As with any error of a `Before` middleware, the records are already changed then, unless the call is in
+a transaction.
+
+Adding the tag to a model that already has data, or removing it, changes the document IDs of the records, and volcago does
+not move them:
+- A document has no record under the new ID until it is updated with `Update`, so a duplicate of its value is not found
+until then. Update every document once.
+- The records under the old IDs stay, and their values stay taken if you change the tag back. When you added the tag, delete
+those whose `Data` is the Go name of the field and whose `Collection` is the name of the collection alone; when you
+removed it, those whose `Collection` is the path with the parent. The records of the other fields are still in use.
+- Before you remove the tag, make the values unique among all parents. Otherwise, documents with the same value share one
+record, and the value is free again when one of them is deleted.
+
 ## Search diversity
 The existence of a field called `Indexes` (`map[string]bool` type) enables n-gram search using _**[xim](https://github.com/go-utils/xim)**_.  
 Corresponding search is prefix/suffix/partial/exact match. (tag: prefix/suffix/like/equal)  
