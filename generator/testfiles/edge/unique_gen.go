@@ -211,7 +211,7 @@ func (repo *uniqueRepository) CheckUnique(ctx context.Context, old, subject inte
 		if err != nil {
 			return err
 		}
-		if !ok {
+		if !ok && len(deleteTarget) == 0 {
 			// NOTE(54m): If the struct does not have a `unique` tag
 			return nil
 		}
