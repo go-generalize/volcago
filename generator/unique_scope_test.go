@@ -28,6 +28,10 @@ func TestUniqueScopeInvalid(t *testing.T) {
 	const (
 		scoped = "\tEmail string `unique:\"\" unique_scope:\"parent\"`\n"
 		end    = "}\n"
+
+		wantValue  = `only "parent"`
+		wantUnique = "needs the unique tag"
+		wantNested = "Profile.Email"
 	)
 
 	tests := []struct {
@@ -36,13 +40,15 @@ func TestUniqueScopeInvalid(t *testing.T) {
 		top  bool
 		want string
 	}{
-		{name: "unknown value", src: "\tEmail string `unique:\"\" unique_scope:\"group\"`\n" + end, want: `only "parent"`},
-		{name: "empty value", src: "\tEmail string `unique:\"\" unique_scope:\"\"`\n" + end, want: `only "parent"`},
-		{name: "without unique", src: "\tEmail string `unique_scope:\"parent\"`\n" + end, want: "needs the unique tag"},
+		{name: "unknown value", src: "\tEmail string `unique:\"\" unique_scope:\"group\"`\n" + end, want: wantValue},
+		{name: "empty value", src: "\tEmail string `unique:\"\" unique_scope:\"\"`\n" + end, want: wantValue},
+		{name: "without unique", src: "\tEmail string `unique_scope:\"parent\"`\n" + end, want: wantUnique},
 		{name: "not a subcollection", src: scoped + end, top: true, want: "-sub-collection"},
-		{name: "struct type without unique", src: "\tProfile Profile `unique_scope:\"parent\"`\n" + end + "type Profile struct {\n\tName string\n" + end, want: "needs the unique tag"},
-		{name: "nested struct", src: "\tProfile Profile\n" + end + "type Profile struct {\n" + scoped + end, want: "Profile.Email"},
-		{name: "pointer to a nested struct", src: "\tProfile *Profile\n" + end + "type Profile struct {\n" + scoped + end, want: "Profile.Email"},
+		{name: "struct type without unique", src: "\tProfile Profile `unique_scope:\"parent\"`\n" + end + "type Profile struct {\n\tName string\n" + end, want: wantUnique},
+		{name: "not a string", src: "\tCount int `firestore:\"-\" unique:\"\" unique_scope:\"parent\"`\n" + end, want: "needs a string"},
+		{name: "embedded struct", src: "\tProfile `unique:\"\" unique_scope:\"parent\"`\n" + end + "type Profile struct {\n\tName string\n" + end, want: "embedded field"},
+		{name: "nested struct", src: "\tProfile Profile\n" + end + "type Profile struct {\n" + scoped + end, want: wantNested},
+		{name: "pointer to a nested struct", src: "\tProfile *Profile\n" + end + "type Profile struct {\n" + scoped + end, want: wantNested},
 	}
 
 	for _, tt := range tests {

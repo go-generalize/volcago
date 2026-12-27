@@ -5,6 +5,8 @@ package tests
 
 import (
 	"context"
+	"crypto/md5"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -171,32 +173,64 @@ func TestParentUniqueSeparator(t *testing.T) {
 	insertParentUnique(t, model.NewParentUniqueRepository(client, long), &model.ParentUnique{Email: "c"})
 }
 
-// moveParent is a middleware that changes the parent of the repository that it runs in.
+// TestParentUniqueRecordIDs fixes the IDs of the records, which the data that is already stored has: another ID would
+// lose the constraints of it.
+func TestParentUniqueRecordIDs(t *testing.T) {
+	client, a, _, repoA, _ := parentUniqueRepos(t)
+	code := client.Collection("codes").NewDoc().ID
+	insertParentUnique(t, repoA, &model.ParentUnique{Email: parentUniqueEmail, Code: code})
+
+	path := "parent_unique_parents/" + a.ID
+	for _, tt := range []struct{ key, collection string }{
+		{key: "ParentUnique#Code#" + code, collection: "ParentUnique"},
+		{
+			key:        fmt.Sprintf("/%d:%s#ParentUnique#Email#%s", len(path), path, parentUniqueEmail),
+			collection: path + "/ParentUnique",
+		},
+	} {
+		doc, err := client.Collection("Unique").Doc(fmt.Sprintf("%x", md5.Sum([]byte(tt.key)))).Get(context.Background())
+		if err != nil {
+			t.Errorf("no record for the key %s: %+v", tt.key, err)
+			continue
+		}
+		if got := doc.Data()["Collection"]; got != tt.collection {
+			t.Errorf("Collection of the record for the key %s is %v, want %s", tt.key, got, tt.collection)
+		}
+	}
+}
+
+// moveParent is a middleware that changes the parent of the repository that it runs in, when it has one.
 type moveParent struct {
 	repo   model.ParentUniqueRepository
 	parent *firestore.DocumentRef
 }
 
-func (m *moveParent) BeforeInsert(context.Context, *model.ParentUnique) (bool, error) {
-	m.repo.SetParentDoc(m.parent)
+func (m *moveParent) move() (bool, error) {
+	if m.repo != nil {
+		m.repo.SetParentDoc(m.parent)
+	}
 
 	return true, nil
+}
+
+func (m *moveParent) BeforeInsert(context.Context, *model.ParentUnique) (bool, error) {
+	return m.move()
 }
 
 func (m *moveParent) BeforeUpdate(context.Context, *model.ParentUnique, *model.ParentUnique) (bool, error) {
-	return true, nil
+	return m.move()
 }
 
 func (m *moveParent) BeforeDelete(context.Context, *model.ParentUnique, ...model.DeleteOption) (bool, error) {
-	return true, nil
+	return m.move()
 }
 
 func (m *moveParent) BeforeDeleteByID(context.Context, []string, ...model.DeleteOption) (bool, error) {
 	return true, nil
 }
 
-// TestParentUniqueErrors checks that nothing is written when the parent that the constraint is for is
-// not that of the document.
+// TestParentUniqueErrors checks that no document is written, changed or deleted when the parent that the constraint is
+// for is not that of the document.
 func TestParentUniqueErrors(t *testing.T) {
 	ctx := context.Background()
 	client, a, b, _, _ := parentUniqueRepos(t)
@@ -224,4 +258,32 @@ func TestParentUniqueErrors(t *testing.T) {
 			}
 		}
 	})
+
+	for _, tt := range []struct {
+		name string
+		do   func(repo model.ParentUniqueRepository, id string) error
+	}{
+		{name: "update", do: func(repo model.ParentUniqueRepository, id string) error {
+			return repo.Update(ctx, &model.ParentUnique{ID: id, Email: "changed@example.com"})
+		}},
+		{name: "delete", do: func(repo model.ParentUniqueRepository, id string) error { return repo.DeleteByID(ctx, id) }},
+	} {
+		t.Run("parent changed by a middleware in "+tt.name, func(t *testing.T) {
+			parent := client.Collection("parent_unique_parents").NewDoc()
+			id := insertParentUnique(t, model.NewParentUniqueRepository(client, parent), &model.ParentUnique{Email: parentUniqueEmail})
+
+			m := &moveParent{parent: b}
+			m.repo = model.NewParentUniqueRepository(client, parent, m)
+			if err := tt.do(m.repo, id); err == nil || !strings.Contains(err.Error(), "parent document changed") {
+				t.Errorf("want an error about the changed parent document, got %+v", err)
+			}
+			got, err := model.NewParentUniqueRepository(client, parent).Get(ctx, id)
+			if err != nil {
+				t.Fatalf("%+v", err)
+			}
+			if got.Email != parentUniqueEmail {
+				t.Errorf("the email is %s, want %s", got.Email, parentUniqueEmail)
+			}
+		})
+	}
 }

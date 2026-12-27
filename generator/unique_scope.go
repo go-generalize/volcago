@@ -39,7 +39,11 @@ func hasUniqueParentScope(st *gotypes.Struct, subcollection bool) (bool, error) 
 			f, tag := s.Field(i), reflect.StructTag(s.Tag(i))
 			name := path + f.Name()
 			inner := goStructOf(f.Type())
+			scope, scoped := tag.Lookup(uniqueScopeTag)
 
+			if scoped && f.Embedded() {
+				return xerrors.Errorf("%s: unique_scope is not supported on an embedded field: add it to the fields of its struct", name)
+			}
 			if inner != nil && f.Embedded() {
 				if err := walk(inner, name+".", nested); err != nil {
 					return err
@@ -47,8 +51,8 @@ func hasUniqueParentScope(st *gotypes.Struct, subcollection bool) (bool, error) 
 				continue
 			}
 
-			if scope, ok := tag.Lookup(uniqueScopeTag); ok {
-				if err := checkUniqueScope(tag, scope, nested, subcollection); err != nil {
+			if scoped {
+				if err := checkUniqueScope(f.Type(), tag, scope, nested, subcollection); err != nil {
 					return xerrors.Errorf("%s: %w", name, err)
 				}
 				found = true
@@ -70,12 +74,16 @@ func hasUniqueParentScope(st *gotypes.Struct, subcollection bool) (bool, error) 
 }
 
 // checkUniqueScope returns an error when the tag of a field, whose unique_scope is scope, does not take effect.
-func checkUniqueScope(tag reflect.StructTag, scope string, nested, subcollection bool) error {
+func checkUniqueScope(typ gotypes.Type, tag reflect.StructTag, scope string, nested, subcollection bool) error {
 	if scope != uniqueScopeParent {
 		return xerrors.Errorf("unique_scope takes only %q, not %q", uniqueScopeParent, scope)
 	}
 	if _, ok := tag.Lookup(uniqueTag); !ok {
 		return xerrors.New("unique_scope needs the unique tag")
+	}
+	// As the generated code reads it, by its kind.
+	if b, ok := typ.Underlying().(*gotypes.Basic); !ok || b.Kind() != gotypes.String {
+		return xerrors.New("unique_scope needs a string")
 	}
 	if nested {
 		return xerrors.New("unique_scope is not supported in a nested struct, whose fields the unique constraints do not cover")
