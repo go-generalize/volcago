@@ -49,21 +49,29 @@ func newUniqueRepository(firestoreClient *firestore.Client, collection string) *
 // repo is shared by the repositories that NewRepositoryByParent returns for other parents, so it stays as it is.
 func (repo *uniqueRepository) withParent(parent *firestore.DocumentRef) *uniqueRepository {
 	scoped := *repo
-	scoped.parentPath = ""
-	if parent != nil {
-		// projects/{project}/databases/{database}/documents/{path}
-		if s := strings.SplitN(parent.Path, "/", 6); len(s) == 6 {
-			scoped.parentPath = s[5]
-		}
-	}
+	scoped.parentPath = uniqueParentPath(parent)
 
 	return &scoped
 }
 
-// sameUniqueParent fails when a middleware changed the parent document of the repository from checked, which the unique
-// constraints were written for, to current: the document would be under another parent than its constraints.
-func sameUniqueParent(checked, current *firestore.DocumentRef) error {
-	if checked == nil || current == nil || checked.Path != current.Path {
+// uniqueParentPath returns the path of parent relative to the database, or an empty string without a parent.
+func uniqueParentPath(parent *firestore.DocumentRef) string {
+	if parent == nil {
+		return ""
+	}
+	// projects/{project}/databases/{database}/documents/{path}
+	s := strings.SplitN(parent.Path, "/", 6)
+	if len(s) < 6 {
+		return ""
+	}
+
+	return s[5]
+}
+
+// checkParent fails when parent, the parent document that the document is written under, is not the one given to
+// withParent, as a middleware changed it: the unique constraints were written for the other one.
+func (repo *uniqueRepository) checkParent(parent *firestore.DocumentRef) error {
+	if repo.parentPath == "" || uniqueParentPath(parent) != repo.parentPath {
 		return xerrors.New("the parent document changed after the unique constraints were checked")
 	}
 

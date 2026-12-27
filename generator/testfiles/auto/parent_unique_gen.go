@@ -160,8 +160,8 @@ func (repo *parentUniqueRepository) isCollectionGroup() bool {
 
 func (repo *parentUniqueRepository) beforeInsert(ctx context.Context, subject *ParentUnique) error {
 	repo.uniqueRepository.setMiddleware(ctx)
-	parent := repo.parentDocument
-	err := repo.uniqueRepository.withParent(parent).CheckUnique(ctx, nil, subject)
+	uniques := repo.uniqueRepository.withParent(repo.parentDocument)
+	err := uniques.CheckUnique(ctx, nil, subject)
 	if err != nil {
 		return xerrors.Errorf("unique.middleware error: %w", err)
 	}
@@ -175,7 +175,7 @@ func (repo *parentUniqueRepository) beforeInsert(ctx context.Context, subject *P
 			continue
 		}
 	}
-	if err := sameUniqueParent(parent, repo.parentDocument); err != nil {
+	if err := uniques.checkParent(repo.parentDocument); err != nil {
 		return err
 	}
 
@@ -195,8 +195,8 @@ func (repo *parentUniqueRepository) beforeUpdate(ctx context.Context, old, subje
 		}
 	}
 	repo.uniqueRepository.setMiddleware(ctx)
-	parent := repo.parentDocument
-	err := repo.uniqueRepository.withParent(parent).CheckUnique(ctx, old, subject)
+	uniques := repo.uniqueRepository.withParent(repo.parentDocument)
+	err := uniques.CheckUnique(ctx, old, subject)
 	if err != nil {
 		return xerrors.Errorf("unique.middleware error: %w", err)
 	}
@@ -210,7 +210,7 @@ func (repo *parentUniqueRepository) beforeUpdate(ctx context.Context, old, subje
 			continue
 		}
 	}
-	if err := sameUniqueParent(parent, repo.parentDocument); err != nil {
+	if err := uniques.checkParent(repo.parentDocument); err != nil {
 		return err
 	}
 
@@ -219,8 +219,8 @@ func (repo *parentUniqueRepository) beforeUpdate(ctx context.Context, old, subje
 
 func (repo *parentUniqueRepository) beforeDelete(ctx context.Context, subject *ParentUnique, opts ...DeleteOption) error {
 	repo.uniqueRepository.setMiddleware(ctx)
-	parent := repo.parentDocument
-	err := repo.uniqueRepository.withParent(parent).DeleteUnique(ctx, subject)
+	uniques := repo.uniqueRepository.withParent(repo.parentDocument)
+	err := uniques.DeleteUnique(ctx, subject)
 	if err != nil {
 		return xerrors.Errorf("unique.middleware error: %w", err)
 	}
@@ -234,7 +234,7 @@ func (repo *parentUniqueRepository) beforeDelete(ctx context.Context, subject *P
 			continue
 		}
 	}
-	if err := sameUniqueParent(parent, repo.parentDocument); err != nil {
+	if err := uniques.checkParent(repo.parentDocument); err != nil {
 		return err
 	}
 

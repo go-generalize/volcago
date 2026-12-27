@@ -203,9 +203,14 @@ func TestParentUniqueRecordIDs(t *testing.T) {
 type moveParent struct {
 	repo   model.ParentUniqueRepository
 	parent *firestore.DocumentRef
+	// overwrite is the reference that it changes in place, when it is set.
+	overwrite *firestore.DocumentRef
 }
 
 func (m *moveParent) move() (bool, error) {
+	if m.overwrite != nil {
+		*m.overwrite = *m.parent
+	}
 	if m.repo != nil {
 		m.repo.SetParentDoc(m.parent)
 	}
@@ -256,6 +261,14 @@ func TestParentUniqueErrors(t *testing.T) {
 			if len(docs) != 0 {
 				t.Errorf("%d documents under %s, want none", len(docs), parent.ID)
 			}
+		}
+	})
+
+	t.Run("parent overwritten by a middleware", func(t *testing.T) {
+		parent := client.Collection("parent_unique_parents").NewDoc()
+		m := &moveParent{overwrite: parent, parent: b}
+		if _, err := model.NewParentUniqueRepository(client, parent, m).Insert(ctx, &model.ParentUnique{Email: "overwritten@example.com"}); err == nil {
+			t.Error("a document is inserted under another parent than its constraint")
 		}
 	})
 

@@ -242,8 +242,8 @@ func (repo *{{ .RepositoryStructName }}) beforeInsert(ctx context.Context, subje
 {{- end }}
 	repo.uniqueRepository.setMiddleware(ctx)
 {{- if .UniqueParentScope }}
-	parent := repo.parentDocument
-	err := repo.uniqueRepository.withParent(parent).CheckUnique(ctx, nil, subject)
+	uniques := repo.uniqueRepository.withParent(repo.parentDocument)
+	err := uniques.CheckUnique(ctx, nil, subject)
 {{- else }}
 	err := repo.uniqueRepository.CheckUnique(ctx, nil, subject)
 {{- end }}
@@ -261,7 +261,7 @@ func (repo *{{ .RepositoryStructName }}) beforeInsert(ctx context.Context, subje
 		}
 	}
 {{- if .UniqueParentScope }}
-	if err := sameUniqueParent(parent, repo.parentDocument); err != nil {
+	if err := uniques.checkParent(repo.parentDocument); err != nil {
 		return err
 	}
 {{- end }}
@@ -295,8 +295,8 @@ func (repo *{{ .RepositoryStructName }}) beforeUpdate(ctx context.Context, old, 
 {{- end }}
 	repo.uniqueRepository.setMiddleware(ctx)
 {{- if .UniqueParentScope }}
-	parent := repo.parentDocument
-	err := repo.uniqueRepository.withParent(parent).CheckUnique(ctx, old, subject)
+	uniques := repo.uniqueRepository.withParent(repo.parentDocument)
+	err := uniques.CheckUnique(ctx, old, subject)
 {{- else }}
 	err := repo.uniqueRepository.CheckUnique(ctx, old, subject)
 {{- end }}
@@ -314,7 +314,7 @@ func (repo *{{ .RepositoryStructName }}) beforeUpdate(ctx context.Context, old, 
 		}
 	}
 {{- if .UniqueParentScope }}
-	if err := sameUniqueParent(parent, repo.parentDocument); err != nil {
+	if err := uniques.checkParent(repo.parentDocument); err != nil {
 		return err
 	}
 {{- end }}
@@ -328,8 +328,8 @@ func (repo *{{ .RepositoryStructName }}) beforeDelete(ctx context.Context, subje
 {{- end }}
 	repo.uniqueRepository.setMiddleware(ctx)
 {{- if .UniqueParentScope }}
-	parent := repo.parentDocument
-	err := repo.uniqueRepository.withParent(parent).DeleteUnique(ctx, subject)
+	uniques := repo.uniqueRepository.withParent(repo.parentDocument)
+	err := uniques.DeleteUnique(ctx, subject)
 {{- else }}
 	err := repo.uniqueRepository.DeleteUnique(ctx, subject)
 {{- end }}
@@ -347,7 +347,7 @@ func (repo *{{ .RepositoryStructName }}) beforeDelete(ctx context.Context, subje
 		}
 	}
 {{- if .UniqueParentScope }}
-	if err := sameUniqueParent(parent, repo.parentDocument); err != nil {
+	if err := uniques.checkParent(repo.parentDocument); err != nil {
 		return err
 	}
 {{- end }}
