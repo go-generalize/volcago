@@ -170,6 +170,7 @@ func (repo *uniqueRepository) CheckUnique(ctx context.Context, old, subject inte
 			reserved = r[tx]
 		}
 	}
+	kept, _ := ctx.Value(struct{ uniqueKept struct{} }{}).(map[string]*Unique)
 	cb := func(cx context.Context, tx *firestore.Transaction) (err error) {
 		sustain := make(map[Unique]struct{}, 0)
 		deleteTarget := make(map[Unique]struct{}, 0)
@@ -220,6 +221,9 @@ func (repo *uniqueRepository) CheckUnique(ctx context.Context, old, subject inte
 		for _, u := range items {
 			if _, ok := deleteTarget[*u]; ok {
 				delete(deleteTarget, *u)
+				if kept != nil {
+					kept[repo.reservationKey(u.ID)] = u
+				}
 				continue
 			}
 
@@ -260,6 +264,7 @@ func (repo *uniqueRepository) CheckUnique(ctx context.Context, old, subject inte
 			if err := repo.deleteByID(tx, u.ID); err != nil {
 				return xerrors.Errorf("failed to delete(Tx): %w", err)
 			}
+			delete(kept, repo.reservationKey(u.ID))
 		}
 
 		// NOTE(54m): Insert unique item
@@ -289,6 +294,26 @@ func (repo *uniqueRepository) CheckUnique(ctx context.Context, old, subject inte
 			return repo.wrapError(ctx, ErrUniqueConstraint, []*Unique{&Unique{}})
 		}
 		return xerrors.Errorf("could not run transaction: %w", err)
+	}
+
+	return nil
+}
+
+// withKept returns ctx with kept, in which CheckUnique collects the records of the unique values that the updated
+// documents keep, for writeKept. Only CheckUnique gets it: a before middleware that updates other documents with its
+// ctx must not add their records.
+func (repo *uniqueRepository) withKept(ctx context.Context, kept map[string]*Unique) context.Context {
+	return context.WithValue(ctx, struct{ uniqueKept struct{} }{}, kept)
+}
+
+// writeKept writes the records of kept again. The reads of CheckUnique do not see the writes of tx, and a call before
+// in tx may have deleted the record of a value that the document has again. It is called after the documents are
+// written, so that the before middleware can still read in tx.
+func (repo *uniqueRepository) writeKept(tx *firestore.Transaction, kept map[string]*Unique) error {
+	for path, u := range kept {
+		if err := tx.Set(repo.firestoreClient.Doc(path), u); err != nil {
+			return xerrors.Errorf("error in Set method(Tx): %w", err)
+		}
 	}
 
 	return nil

@@ -155,7 +155,9 @@ func (repo *accountRepository) beforeInsert(ctx context.Context, subject *Accoun
 	return nil
 }
 
-func (repo *accountRepository) beforeUpdate(ctx context.Context, old, subject *Account) error {
+// beforeUpdate runs the checks and the before middleware of an update. kept collects the unique records that the caller
+// writes again after the documents; it is nil outside a transaction.
+func (repo *accountRepository) beforeUpdate(ctx context.Context, old, subject *Account, kept map[string]*Unique) error {
 	if ctx.Value(transactionInProgressKey{}) != nil && old == nil {
 		var err error
 		doc := repo.GetDocRef(subject.ID)
@@ -168,7 +170,7 @@ func (repo *accountRepository) beforeUpdate(ctx context.Context, old, subject *A
 		}
 	}
 	repo.uniqueRepository.setMiddleware(ctx)
-	err := repo.uniqueRepository.CheckUnique(ctx, old, subject)
+	err := repo.uniqueRepository.CheckUnique(repo.uniqueRepository.withKept(ctx, kept), old, subject)
 	if err != nil {
 		return xerrors.Errorf("unique.middleware error: %w", err)
 	}
@@ -389,7 +391,7 @@ func (repo *accountRepository) Update(ctx context.Context, subject *Account) (er
 		afterOld.ID = snapShot.Ref.ID
 	}
 
-	if err := repo.beforeUpdate(ctx, old, subject); err != nil {
+	if err := repo.beforeUpdate(ctx, old, subject, nil); err != nil {
 		return xerrors.Errorf("before update error: %w", err)
 	}
 
@@ -621,7 +623,7 @@ func (repo *accountRepository) UpdateMulti(ctx context.Context, subjects []*Acco
 			afterOld.ID = ref.ID
 		}
 
-		if err := repo.beforeUpdate(ctx, old, subject); err != nil {
+		if err := repo.beforeUpdate(ctx, old, subject, nil); err != nil {
 			return xerrors.Errorf("before update error(%d) [%v]: %w", i, subject.ID, err)
 		}
 
@@ -805,11 +807,16 @@ func (repo *accountRepository) InsertWithTx(ctx context.Context, tx *firestore.T
 
 // UpdateWithTx - update of `Account` in transaction
 func (repo *accountRepository) UpdateWithTx(ctx context.Context, tx *firestore.Transaction, subject *Account) (err error) {
-	if err := repo.beforeUpdate(context.WithValue(ctx, transactionInProgressKey{}, tx), nil, subject); err != nil {
+	kept := make(map[string]*Unique)
+	if err := repo.beforeUpdate(context.WithValue(ctx, transactionInProgressKey{}, tx), nil, subject, kept); err != nil {
 		return xerrors.Errorf("before update error: %w", err)
 	}
 
-	return repo.update(tx, subject)
+	if err := repo.update(tx, subject); err != nil {
+		return err
+	}
+
+	return repo.uniqueRepository.writeKept(tx, kept)
 }
 
 // StrictUpdateWithTx - strict update of `Account` in transaction
@@ -886,9 +893,10 @@ func (repo *accountRepository) InsertMultiWithTx(ctx context.Context, tx *firest
 // UpdateMultiWithTx - bulk update of `Account` in transaction
 func (repo *accountRepository) UpdateMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*Account) (er error) {
 	ctx = context.WithValue(ctx, transactionInProgressKey{}, tx)
+	kept := make(map[string]*Unique)
 
 	for i := range subjects {
-		if err := repo.beforeUpdate(ctx, nil, subjects[i]); err != nil {
+		if err := repo.beforeUpdate(ctx, nil, subjects[i], kept); err != nil {
 			return xerrors.Errorf("before update error(%d) [%v]: %w", i, subjects[i].ID, err)
 		}
 	}
@@ -899,7 +907,7 @@ func (repo *accountRepository) UpdateMultiWithTx(ctx context.Context, tx *firest
 		}
 	}
 
-	return nil
+	return repo.uniqueRepository.writeKept(tx, kept)
 }
 
 // DeleteMultiWithTx - bulk delete of `Account` in transaction

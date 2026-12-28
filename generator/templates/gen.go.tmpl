@@ -269,7 +269,9 @@ func (repo *{{ .RepositoryStructName }}) beforeInsert(ctx context.Context, subje
 	return nil
 }
 
-func (repo *{{ .RepositoryStructName }}) beforeUpdate(ctx context.Context, old, subject *{{ .StructNameRef }}) error {
+// beforeUpdate runs the checks and the before middleware of an update. kept collects the unique records that the caller
+// writes again after the documents; it is nil outside a transaction.
+func (repo *{{ .RepositoryStructName }}) beforeUpdate(ctx context.Context, old, subject *{{ .StructNameRef }}, kept map[string]*Unique) error {
 	if ctx.Value(transactionInProgressKey{}) != nil && old == nil {
 		var err error
 		doc := repo.GetDocRef(subject.{{ .KeyFieldName }})
@@ -296,9 +298,9 @@ func (repo *{{ .RepositoryStructName }}) beforeUpdate(ctx context.Context, old, 
 	repo.uniqueRepository.setMiddleware(ctx)
 {{- if .UniqueParentScope }}
 	uniques := repo.uniqueRepository.withParent(repo.parentDocument)
-	err := uniques.CheckUnique(ctx, old, subject)
+	err := uniques.CheckUnique(repo.uniqueRepository.withKept(ctx, kept), old, subject)
 {{- else }}
-	err := repo.uniqueRepository.CheckUnique(ctx, old, subject)
+	err := repo.uniqueRepository.CheckUnique(repo.uniqueRepository.withKept(ctx, kept), old, subject)
 {{- end }}
 	if err != nil {
 		return xerrors.Errorf("unique.middleware error: %w", err)

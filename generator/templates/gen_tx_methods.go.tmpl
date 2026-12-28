@@ -55,7 +55,8 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateWithTxFunc" . }} {
 		return ErrNotAvailableCG
 	}
 {{- end }}
-	if err := repo.beforeUpdate(context.WithValue(ctx, transactionInProgressKey{}, tx), nil, subject); err != nil {
+	kept := make(map[string]*Unique)
+	if err := repo.beforeUpdate(context.WithValue(ctx, transactionInProgressKey{}, tx), nil, subject, kept); err != nil {
 		return xerrors.Errorf("before update error: %w", err)
 	}
 {{ if eq .EnableIndexes true}}
@@ -63,7 +64,11 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateWithTxFunc" . }} {
 		return xerrors.Errorf("failed to saveIndexes: %w", err)
 	}
 {{ end }}
-	return repo.update(tx, subject)
+	if err := repo.update(tx, subject); err != nil {
+		return err
+	}
+
+	return repo.uniqueRepository.writeKept(tx, kept)
 }
 
 // StrictUpdateWithTx - strict update of `{{ .StructName }}` in transaction
@@ -194,9 +199,10 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiWithTxFunc" . }
 	}
 {{- end }}
 	ctx = context.WithValue(ctx, transactionInProgressKey{}, tx)
+	kept := make(map[string]*Unique)
 
 	for i := range subjects {
-		if err := repo.beforeUpdate(ctx, nil, subjects[i]); err != nil {
+		if err := repo.beforeUpdate(ctx, nil, subjects[i], kept); err != nil {
 			return xerrors.Errorf("before update error(%d) [%v]: %w", i, subjects[i].{{ .KeyFieldName }}, err)
 		}
 	}
@@ -212,7 +218,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiWithTxFunc" . }
 		}
 	}
 
-	return nil
+	return repo.uniqueRepository.writeKept(tx, kept)
 }
 
 // DeleteMultiWithTx - bulk delete of `{{ .StructName }}` in transaction
