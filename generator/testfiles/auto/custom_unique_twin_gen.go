@@ -157,7 +157,9 @@ func (repo *customUniqueTwinRepository) beforeInsert(ctx context.Context, subjec
 	return nil
 }
 
-func (repo *customUniqueTwinRepository) beforeUpdate(ctx context.Context, old, subject *CustomUniqueTwin) error {
+// beforeUpdate runs the checks and the before middleware of an update. kept collects the unique records that the caller
+// writes again after the documents; it is nil outside a transaction.
+func (repo *customUniqueTwinRepository) beforeUpdate(ctx context.Context, old, subject *CustomUniqueTwin, kept map[string]*Unique) error {
 	if ctx.Value(transactionInProgressKey{}) != nil && old == nil {
 		var err error
 		doc := repo.GetDocRef(subject.ID)
@@ -170,7 +172,7 @@ func (repo *customUniqueTwinRepository) beforeUpdate(ctx context.Context, old, s
 		}
 	}
 	repo.uniqueRepository.setMiddleware(ctx)
-	err := repo.uniqueRepository.CheckUnique(ctx, old, subject)
+	err := repo.uniqueRepository.CheckUnique(repo.uniqueRepository.withKept(ctx, kept), old, subject)
 	if err != nil {
 		return xerrors.Errorf("unique.middleware error: %w", err)
 	}
@@ -390,7 +392,7 @@ func (repo *customUniqueTwinRepository) Update(ctx context.Context, subject *Cus
 		afterOld.ID = snapShot.Ref.ID
 	}
 
-	if err := repo.beforeUpdate(ctx, old, subject); err != nil {
+	if err := repo.beforeUpdate(ctx, old, subject, nil); err != nil {
 		return xerrors.Errorf("before update error: %w", err)
 	}
 
@@ -622,7 +624,7 @@ func (repo *customUniqueTwinRepository) UpdateMulti(ctx context.Context, subject
 			afterOld.ID = ref.ID
 		}
 
-		if err := repo.beforeUpdate(ctx, old, subject); err != nil {
+		if err := repo.beforeUpdate(ctx, old, subject, nil); err != nil {
 			return xerrors.Errorf("before update error(%d) [%v]: %w", i, subject.ID, err)
 		}
 
@@ -806,8 +808,8 @@ func (repo *customUniqueTwinRepository) InsertWithTx(ctx context.Context, tx *fi
 
 // UpdateWithTx - update of `CustomUniqueTwin` in transaction
 func (repo *customUniqueTwinRepository) UpdateWithTx(ctx context.Context, tx *firestore.Transaction, subject *CustomUniqueTwin) (err error) {
-	ctx, kept := repo.uniqueRepository.withKept(context.WithValue(ctx, transactionInProgressKey{}, tx))
-	if err := repo.beforeUpdate(ctx, nil, subject); err != nil {
+	kept := make(map[string]*Unique)
+	if err := repo.beforeUpdate(context.WithValue(ctx, transactionInProgressKey{}, tx), nil, subject, kept); err != nil {
 		return xerrors.Errorf("before update error: %w", err)
 	}
 
@@ -891,10 +893,11 @@ func (repo *customUniqueTwinRepository) InsertMultiWithTx(ctx context.Context, t
 
 // UpdateMultiWithTx - bulk update of `CustomUniqueTwin` in transaction
 func (repo *customUniqueTwinRepository) UpdateMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*CustomUniqueTwin) (er error) {
-	ctx, kept := repo.uniqueRepository.withKept(context.WithValue(ctx, transactionInProgressKey{}, tx))
+	ctx = context.WithValue(ctx, transactionInProgressKey{}, tx)
+	kept := make(map[string]*Unique)
 
 	for i := range subjects {
-		if err := repo.beforeUpdate(ctx, nil, subjects[i]); err != nil {
+		if err := repo.beforeUpdate(ctx, nil, subjects[i], kept); err != nil {
 			return xerrors.Errorf("before update error(%d) [%v]: %w", i, subjects[i].ID, err)
 		}
 	}

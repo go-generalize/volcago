@@ -151,7 +151,9 @@ func (repo *restoredLabelsSpillRepository) beforeInsert(ctx context.Context, sub
 	return nil
 }
 
-func (repo *restoredLabelsSpillRepository) beforeUpdate(ctx context.Context, old, subject *RestoredLabelsSpill) error {
+// beforeUpdate runs the checks and the before middleware of an update. kept collects the unique records that the caller
+// writes again after the documents; it is nil outside a transaction.
+func (repo *restoredLabelsSpillRepository) beforeUpdate(ctx context.Context, old, subject *RestoredLabelsSpill, kept map[string]*Unique) error {
 	if ctx.Value(transactionInProgressKey{}) != nil && old == nil {
 		var err error
 		doc := repo.GetDocRef(subject.ID)
@@ -164,7 +166,7 @@ func (repo *restoredLabelsSpillRepository) beforeUpdate(ctx context.Context, old
 		}
 	}
 	repo.uniqueRepository.setMiddleware(ctx)
-	err := repo.uniqueRepository.CheckUnique(ctx, old, subject)
+	err := repo.uniqueRepository.CheckUnique(repo.uniqueRepository.withKept(ctx, kept), old, subject)
 	if err != nil {
 		return xerrors.Errorf("unique.middleware error: %w", err)
 	}
@@ -414,7 +416,7 @@ func (repo *restoredLabelsSpillRepository) Update(ctx context.Context, subject *
 		afterOld.ID = snapShot.Ref.ID
 	}
 
-	if err := repo.beforeUpdate(ctx, old, subject); err != nil {
+	if err := repo.beforeUpdate(ctx, old, subject, nil); err != nil {
 		return xerrors.Errorf("before update error: %w", err)
 	}
 
@@ -654,7 +656,7 @@ func (repo *restoredLabelsSpillRepository) UpdateMulti(ctx context.Context, subj
 			afterOld.ID = ref.ID
 		}
 
-		if err := repo.beforeUpdate(ctx, old, subject); err != nil {
+		if err := repo.beforeUpdate(ctx, old, subject, nil); err != nil {
 			return xerrors.Errorf("before update error(%d) [%v]: %w", i, subject.ID, err)
 		}
 
@@ -846,8 +848,8 @@ func (repo *restoredLabelsSpillRepository) InsertWithTx(ctx context.Context, tx 
 
 // UpdateWithTx - update of `RestoredLabelsSpill` in transaction
 func (repo *restoredLabelsSpillRepository) UpdateWithTx(ctx context.Context, tx *firestore.Transaction, subject *RestoredLabelsSpill) (err error) {
-	ctx, kept := repo.uniqueRepository.withKept(context.WithValue(ctx, transactionInProgressKey{}, tx))
-	if err := repo.beforeUpdate(ctx, nil, subject); err != nil {
+	kept := make(map[string]*Unique)
+	if err := repo.beforeUpdate(context.WithValue(ctx, transactionInProgressKey{}, tx), nil, subject, kept); err != nil {
 		return xerrors.Errorf("before update error: %w", err)
 	}
 
@@ -939,10 +941,11 @@ func (repo *restoredLabelsSpillRepository) InsertMultiWithTx(ctx context.Context
 
 // UpdateMultiWithTx - bulk update of `RestoredLabelsSpill` in transaction
 func (repo *restoredLabelsSpillRepository) UpdateMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*RestoredLabelsSpill) (er error) {
-	ctx, kept := repo.uniqueRepository.withKept(context.WithValue(ctx, transactionInProgressKey{}, tx))
+	ctx = context.WithValue(ctx, transactionInProgressKey{}, tx)
+	kept := make(map[string]*Unique)
 
 	for i := range subjects {
-		if err := repo.beforeUpdate(ctx, nil, subjects[i]); err != nil {
+		if err := repo.beforeUpdate(ctx, nil, subjects[i], kept); err != nil {
 			return xerrors.Errorf("before update error(%d) [%v]: %w", i, subjects[i].ID, err)
 		}
 	}

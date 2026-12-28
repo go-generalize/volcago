@@ -299,12 +299,11 @@ func (repo *uniqueRepository) CheckUnique(ctx context.Context, old, subject inte
 	return nil
 }
 
-// withKept returns ctx with a map in which CheckUnique collects the records of the unique values that the updated
-// documents keep, for writeKept.
-func (repo *uniqueRepository) withKept(ctx context.Context) (context.Context, map[string]*Unique) {
-	kept := make(map[string]*Unique)
-
-	return context.WithValue(ctx, struct{ uniqueKept struct{} }{}, kept), kept
+// withKept returns ctx with kept, in which CheckUnique collects the records of the unique values that the updated
+// documents keep, for writeKept. Only CheckUnique gets it: a before middleware that updates other documents with its
+// ctx must not add their records.
+func (repo *uniqueRepository) withKept(ctx context.Context, kept map[string]*Unique) context.Context {
+	return context.WithValue(ctx, struct{ uniqueKept struct{} }{}, kept)
 }
 
 // writeKept writes the records of kept again. The reads of CheckUnique do not see the writes of tx, and a call before

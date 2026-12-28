@@ -90,7 +90,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateFunc" . }} {
 		afterOld.{{ .KeyFieldName }} = snapShot.Ref.ID
 	}
 
-	if err := repo.beforeUpdate(ctx, old, subject); err != nil {
+	if err := repo.beforeUpdate(ctx, old, subject, nil); err != nil {
 		return xerrors.Errorf("before update error: %w", err)
 	}
 {{ if eq .EnableIndexes true}}
@@ -389,7 +389,7 @@ func (repo *{{ .RepositoryStructName }}) {{ template "UpdateMultiFunc" . }} {
 			afterOld.{{ .KeyFieldName }} = ref.ID
 		}
 
-		if err := repo.beforeUpdate(ctx, old, subject); err != nil {
+		if err := repo.beforeUpdate(ctx, old, subject, nil); err != nil {
 			return xerrors.Errorf("before update error(%d) [%v]: %w", i, subject.{{ .KeyFieldName }}, err)
 		}
 {{ if eq .EnableIndexes true}}

@@ -121,14 +121,14 @@ func TestReplacedUniqueValue(t *testing.T) {
 	}
 }
 
-// readInUpdate is a middleware that reads each document in the transaction before it is updated.
-type readInUpdate struct {
+// callInUpdate is a middleware that calls a function before each document is updated.
+type callInUpdate struct {
 	model.CustomUniqueRepositoryMiddleware
-	read func(id string) error
+	call func(ctx context.Context, id string) error
 }
 
-func (m *readInUpdate) BeforeUpdate(_ context.Context, _, subject *model.CustomUnique) (bool, error) {
-	return true, m.read(subject.ID)
+func (m *callInUpdate) BeforeUpdate(ctx context.Context, _, subject *model.CustomUnique) (bool, error) {
+	return true, m.call(ctx, subject.ID)
 }
 
 // TestUniqueMiddlewareReadsInTx checks that a before middleware can read in the transaction when the unique values do
@@ -160,7 +160,7 @@ func TestUniqueMiddlewareReadsInTx(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			if err := client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
-				return update(cx, tx, model.NewCustomUniqueRepository(client, &readInUpdate{read: func(id string) error {
+				return update(cx, tx, model.NewCustomUniqueRepository(client, &callInUpdate{call: func(_ context.Context, id string) error {
 					_, err := plain.GetWithTx(tx, id)
 					return err
 				}}))
@@ -168,5 +168,40 @@ func TestUniqueMiddlewareReadsInTx(t *testing.T) {
 				t.Errorf("failed to update: %+v", err)
 			}
 		})
+	}
+}
+
+// TestUniqueMiddlewareUpdatesAnother checks that the value of a document that a before middleware updates and then
+// deletes is free: the call that runs the middleware writes only the records of its own documents.
+func TestUniqueMiddlewareUpdatesAnother(t *testing.T) {
+	client := initFirestoreClient(t)
+	defer client.Close()
+
+	ctx := context.Background()
+	plain := model.NewCustomUniqueRepository(client)
+
+	subject := &model.CustomUnique{Email: fmt.Sprintf("subject-%d@example.com", time.Now().UnixNano())}
+	another := &model.CustomUnique{Email: "another-" + subject.Email}
+	for _, s := range []*model.CustomUnique{subject, another} {
+		id, err := plain.Insert(ctx, s)
+		if err != nil {
+			t.Fatalf("failed to insert: %+v", err)
+		}
+		s.ID = id
+	}
+
+	if err := client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+		repo := model.NewCustomUniqueRepository(client, &callInUpdate{call: func(mctx context.Context, _ string) error {
+			if err := plain.Update(mctx, another); err != nil {
+				return err
+			}
+			return plain.DeleteWithTx(mctx, tx, another)
+		}})
+		return repo.UpdateWithTx(cx, tx, subject)
+	}); err != nil {
+		t.Fatalf("failed to update: %+v", err)
+	}
+	if _, err := plain.Insert(ctx, &model.CustomUnique{Email: another.Email}); err != nil {
+		t.Errorf("the value of the deleted document is still taken: %+v", err)
 	}
 }

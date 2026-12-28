@@ -181,7 +181,9 @@ func (repo *vectoredRepository) beforeInsert(ctx context.Context, subject *Vecto
 	return nil
 }
 
-func (repo *vectoredRepository) beforeUpdate(ctx context.Context, old, subject *Vectored) error {
+// beforeUpdate runs the checks and the before middleware of an update. kept collects the unique records that the caller
+// writes again after the documents; it is nil outside a transaction.
+func (repo *vectoredRepository) beforeUpdate(ctx context.Context, old, subject *Vectored, kept map[string]*Unique) error {
 	if ctx.Value(transactionInProgressKey{}) != nil && old == nil {
 		var err error
 		doc := repo.GetDocRef(subject.ID)
@@ -204,7 +206,7 @@ func (repo *vectoredRepository) beforeUpdate(ctx context.Context, old, subject *
 	}
 	repo.setMeta(subject, false)
 	repo.uniqueRepository.setMiddleware(ctx)
-	err := repo.uniqueRepository.CheckUnique(ctx, old, subject)
+	err := repo.uniqueRepository.CheckUnique(repo.uniqueRepository.withKept(ctx, kept), old, subject)
 	if err != nil {
 		return xerrors.Errorf("unique.middleware error: %w", err)
 	}
@@ -478,7 +480,7 @@ func (repo *vectoredRepository) Update(ctx context.Context, subject *Vectored) (
 		afterOld.ID = snapShot.Ref.ID
 	}
 
-	if err := repo.beforeUpdate(ctx, old, subject); err != nil {
+	if err := repo.beforeUpdate(ctx, old, subject, nil); err != nil {
 		return xerrors.Errorf("before update error: %w", err)
 	}
 
@@ -734,7 +736,7 @@ func (repo *vectoredRepository) UpdateMulti(ctx context.Context, subjects []*Vec
 			afterOld.ID = ref.ID
 		}
 
-		if err := repo.beforeUpdate(ctx, old, subject); err != nil {
+		if err := repo.beforeUpdate(ctx, old, subject, nil); err != nil {
 			return xerrors.Errorf("before update error(%d) [%v]: %w", i, subject.ID, err)
 		}
 
@@ -927,8 +929,8 @@ func (repo *vectoredRepository) InsertWithTx(ctx context.Context, tx *firestore.
 
 // UpdateWithTx - update of `Vectored` in transaction
 func (repo *vectoredRepository) UpdateWithTx(ctx context.Context, tx *firestore.Transaction, subject *Vectored) (err error) {
-	ctx, kept := repo.uniqueRepository.withKept(context.WithValue(ctx, transactionInProgressKey{}, tx))
-	if err := repo.beforeUpdate(ctx, nil, subject); err != nil {
+	kept := make(map[string]*Unique)
+	if err := repo.beforeUpdate(context.WithValue(ctx, transactionInProgressKey{}, tx), nil, subject, kept); err != nil {
 		return xerrors.Errorf("before update error: %w", err)
 	}
 
@@ -1030,10 +1032,11 @@ func (repo *vectoredRepository) InsertMultiWithTx(ctx context.Context, tx *fires
 
 // UpdateMultiWithTx - bulk update of `Vectored` in transaction
 func (repo *vectoredRepository) UpdateMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*Vectored) (er error) {
-	ctx, kept := repo.uniqueRepository.withKept(context.WithValue(ctx, transactionInProgressKey{}, tx))
+	ctx = context.WithValue(ctx, transactionInProgressKey{}, tx)
+	kept := make(map[string]*Unique)
 
 	for i := range subjects {
-		if err := repo.beforeUpdate(ctx, nil, subjects[i]); err != nil {
+		if err := repo.beforeUpdate(ctx, nil, subjects[i], kept); err != nil {
 			return xerrors.Errorf("before update error(%d) [%v]: %w", i, subjects[i].ID, err)
 		}
 	}
