@@ -217,9 +217,11 @@ func (repo *uniqueRepository) CheckUnique(ctx context.Context, old, subject inte
 		}
 
 		surveyTarget := make([]*Unique, 0)
+		kept := make([]*Unique, 0)
 		for _, u := range items {
 			if _, ok := deleteTarget[*u]; ok {
 				delete(deleteTarget, *u)
+				kept = append(kept, u)
 				continue
 			}
 
@@ -259,6 +261,16 @@ func (repo *uniqueRepository) CheckUnique(ctx context.Context, old, subject inte
 			delete(sustain, u)
 			if err := repo.deleteByID(tx, u.ID); err != nil {
 				return xerrors.Errorf("failed to delete(Tx): %w", err)
+			}
+		}
+
+		// NOTE: The reads above do not see the writes of a transaction in progress, and a call before this one in it may
+		// have deleted the record of a value that the document keeps. Writing the record again leaves it in place.
+		if ctx.Value(transactionInProgressKey{}) != nil {
+			for _, u := range kept {
+				if err := tx.Set(repo.getDocRef(u.ID), u); err != nil {
+					return xerrors.Errorf("failed to keep(Tx): %w", err)
+				}
 			}
 		}
 
