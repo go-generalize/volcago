@@ -902,7 +902,8 @@ func (repo *taskRepository) InsertWithTx(ctx context.Context, tx *firestore.Tran
 
 // UpdateWithTx - update of `Task` in transaction
 func (repo *taskRepository) UpdateWithTx(ctx context.Context, tx *firestore.Transaction, subject *model.Task) (err error) {
-	if err := repo.beforeUpdate(context.WithValue(ctx, transactionInProgressKey{}, tx), nil, subject); err != nil {
+	ctx, kept := repo.uniqueRepository.withKept(context.WithValue(ctx, transactionInProgressKey{}, tx))
+	if err := repo.beforeUpdate(ctx, nil, subject); err != nil {
 		return xerrors.Errorf("before update error: %w", err)
 	}
 
@@ -910,7 +911,11 @@ func (repo *taskRepository) UpdateWithTx(ctx context.Context, tx *firestore.Tran
 		return xerrors.Errorf("failed to saveIndexes: %w", err)
 	}
 
-	return repo.update(tx, subject)
+	if err := repo.update(tx, subject); err != nil {
+		return err
+	}
+
+	return repo.uniqueRepository.writeKept(tx, kept)
 }
 
 // StrictUpdateWithTx - strict update of `Task` in transaction
@@ -990,7 +995,7 @@ func (repo *taskRepository) InsertMultiWithTx(ctx context.Context, tx *firestore
 
 // UpdateMultiWithTx - bulk update of `Task` in transaction
 func (repo *taskRepository) UpdateMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*model.Task) (er error) {
-	ctx = context.WithValue(ctx, transactionInProgressKey{}, tx)
+	ctx, kept := repo.uniqueRepository.withKept(context.WithValue(ctx, transactionInProgressKey{}, tx))
 
 	for i := range subjects {
 		if err := repo.beforeUpdate(ctx, nil, subjects[i]); err != nil {
@@ -1007,7 +1012,7 @@ func (repo *taskRepository) UpdateMultiWithTx(ctx context.Context, tx *firestore
 		}
 	}
 
-	return nil
+	return repo.uniqueRepository.writeKept(tx, kept)
 }
 
 // DeleteMultiWithTx - bulk delete of `Task` in transaction

@@ -51,6 +51,9 @@ func TestRestoredUniqueValue(t *testing.T) {
 			}
 			return repo.UpdateMultiWithTx(cx, tx, []*model.CustomUnique{{ID: id, Email: email}})
 		}},
+		{name: "UpdateMultiWithTx once", write: func(cx context.Context, tx *firestore.Transaction, id, email, other string) error {
+			return repo.UpdateMultiWithTx(cx, tx, []*model.CustomUnique{{ID: id, Email: other}, {ID: id, Email: email}})
+		}},
 		{name: "unchanged", write: func(cx context.Context, tx *firestore.Transaction, id, email, _ string) error {
 			return repo.UpdateWithTx(cx, tx, &model.CustomUnique{ID: id, Email: email, Name: "renamed"})
 		}},
@@ -86,6 +89,83 @@ func TestRestoredUniqueValue(t *testing.T) {
 			}
 			if _, err := repo.Insert(ctx, &model.CustomUnique{Email: email}); err != nil {
 				t.Errorf("the value is still taken after an update: %+v", err)
+			}
+		})
+	}
+}
+
+// TestReplacedUniqueValue checks that a unique value is free after a call that updates the document twice, first with
+// the value and then with another one.
+func TestReplacedUniqueValue(t *testing.T) {
+	client := initFirestoreClient(t)
+	defer client.Close()
+
+	ctx := context.Background()
+	repo := model.NewCustomUniqueRepository(client)
+
+	email := fmt.Sprintf("replaced-%d@example.com", time.Now().UnixNano())
+	id, err := repo.Insert(ctx, &model.CustomUnique{Email: email})
+	if err != nil {
+		t.Fatalf("failed to insert: %+v", err)
+	}
+	if err := client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+		return repo.UpdateMultiWithTx(cx, tx, []*model.CustomUnique{{ID: id, Email: email}, {ID: id, Email: "other-" + email}})
+	}); err != nil {
+		t.Fatalf("failed to update: %+v", err)
+	}
+	if _, err := repo.Insert(ctx, &model.CustomUnique{Email: email}); err != nil {
+		t.Errorf("the replaced value is still taken: %+v", err)
+	}
+	if _, err := repo.Insert(ctx, &model.CustomUnique{Email: "other-" + email}); !xerrors.Is(err, model.ErrUniqueConstraint) {
+		t.Errorf("another document with the new value: %v, want ErrUniqueConstraint", err)
+	}
+}
+
+// readInUpdate is a middleware that reads each document in the transaction before it is updated.
+type readInUpdate struct {
+	model.CustomUniqueRepositoryMiddleware
+	read func(id string) error
+}
+
+func (m *readInUpdate) BeforeUpdate(_ context.Context, _, subject *model.CustomUnique) (bool, error) {
+	return true, m.read(subject.ID)
+}
+
+// TestUniqueMiddlewareReadsInTx checks that a before middleware can read in the transaction when the unique values do
+// not change: Firestore refuses a read after a write.
+func TestUniqueMiddlewareReadsInTx(t *testing.T) {
+	client := initFirestoreClient(t)
+	defer client.Close()
+
+	ctx := context.Background()
+	plain := model.NewCustomUniqueRepository(client)
+
+	subjects := make([]*model.CustomUnique, 2)
+	for i := range subjects {
+		subjects[i] = &model.CustomUnique{Email: fmt.Sprintf("read-%d-%d@example.com", i, time.Now().UnixNano())}
+		id, err := plain.Insert(ctx, subjects[i])
+		if err != nil {
+			t.Fatalf("failed to insert: %+v", err)
+		}
+		subjects[i].ID = id
+	}
+
+	for name, update := range map[string]func(context.Context, *firestore.Transaction, model.CustomUniqueRepository) error{
+		"UpdateWithTx": func(cx context.Context, tx *firestore.Transaction, repo model.CustomUniqueRepository) error {
+			return repo.UpdateWithTx(cx, tx, subjects[0])
+		},
+		"UpdateMultiWithTx": func(cx context.Context, tx *firestore.Transaction, repo model.CustomUniqueRepository) error {
+			return repo.UpdateMultiWithTx(cx, tx, subjects)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := client.RunTransaction(ctx, func(cx context.Context, tx *firestore.Transaction) error {
+				return update(cx, tx, model.NewCustomUniqueRepository(client, &readInUpdate{read: func(id string) error {
+					_, err := plain.GetWithTx(tx, id)
+					return err
+				}}))
+			}); err != nil {
+				t.Errorf("failed to update: %+v", err)
 			}
 		})
 	}

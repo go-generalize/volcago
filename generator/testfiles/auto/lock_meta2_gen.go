@@ -884,11 +884,16 @@ func (repo *lockMeta2Repository) InsertWithTx(ctx context.Context, tx *firestore
 
 // UpdateWithTx - update of `LockMeta2` in transaction
 func (repo *lockMeta2Repository) UpdateWithTx(ctx context.Context, tx *firestore.Transaction, subject *LockMeta2) (err error) {
-	if err := repo.beforeUpdate(context.WithValue(ctx, transactionInProgressKey{}, tx), nil, subject); err != nil {
+	ctx, kept := repo.uniqueRepository.withKept(context.WithValue(ctx, transactionInProgressKey{}, tx))
+	if err := repo.beforeUpdate(ctx, nil, subject); err != nil {
 		return xerrors.Errorf("before update error: %w", err)
 	}
 
-	return repo.update(tx, subject)
+	if err := repo.update(tx, subject); err != nil {
+		return err
+	}
+
+	return repo.uniqueRepository.writeKept(tx, kept)
 }
 
 // StrictUpdateWithTx - strict update of `LockMeta2` in transaction
@@ -982,7 +987,7 @@ func (repo *lockMeta2Repository) InsertMultiWithTx(ctx context.Context, tx *fire
 
 // UpdateMultiWithTx - bulk update of `LockMeta2` in transaction
 func (repo *lockMeta2Repository) UpdateMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*LockMeta2) (er error) {
-	ctx = context.WithValue(ctx, transactionInProgressKey{}, tx)
+	ctx, kept := repo.uniqueRepository.withKept(context.WithValue(ctx, transactionInProgressKey{}, tx))
 
 	for i := range subjects {
 		if err := repo.beforeUpdate(ctx, nil, subjects[i]); err != nil {
@@ -996,7 +1001,7 @@ func (repo *lockMeta2Repository) UpdateMultiWithTx(ctx context.Context, tx *fire
 		}
 	}
 
-	return nil
+	return repo.uniqueRepository.writeKept(tx, kept)
 }
 
 // DeleteMultiWithTx - bulk delete of `LockMeta2` in transaction

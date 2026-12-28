@@ -887,7 +887,8 @@ func (repo *nullableRepository) InsertWithTx(ctx context.Context, tx *firestore.
 
 // UpdateWithTx - update of `Nullable` in transaction
 func (repo *nullableRepository) UpdateWithTx(ctx context.Context, tx *firestore.Transaction, subject *Nullable) (err error) {
-	if err := repo.beforeUpdate(context.WithValue(ctx, transactionInProgressKey{}, tx), nil, subject); err != nil {
+	ctx, kept := repo.uniqueRepository.withKept(context.WithValue(ctx, transactionInProgressKey{}, tx))
+	if err := repo.beforeUpdate(ctx, nil, subject); err != nil {
 		return xerrors.Errorf("before update error: %w", err)
 	}
 
@@ -895,7 +896,11 @@ func (repo *nullableRepository) UpdateWithTx(ctx context.Context, tx *firestore.
 		return xerrors.Errorf("failed to saveIndexes: %w", err)
 	}
 
-	return repo.update(tx, subject)
+	if err := repo.update(tx, subject); err != nil {
+		return err
+	}
+
+	return repo.uniqueRepository.writeKept(tx, kept)
 }
 
 // StrictUpdateWithTx - strict update of `Nullable` in transaction
@@ -975,7 +980,7 @@ func (repo *nullableRepository) InsertMultiWithTx(ctx context.Context, tx *fires
 
 // UpdateMultiWithTx - bulk update of `Nullable` in transaction
 func (repo *nullableRepository) UpdateMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*Nullable) (er error) {
-	ctx = context.WithValue(ctx, transactionInProgressKey{}, tx)
+	ctx, kept := repo.uniqueRepository.withKept(context.WithValue(ctx, transactionInProgressKey{}, tx))
 
 	for i := range subjects {
 		if err := repo.beforeUpdate(ctx, nil, subjects[i]); err != nil {
@@ -992,7 +997,7 @@ func (repo *nullableRepository) UpdateMultiWithTx(ctx context.Context, tx *fires
 		}
 	}
 
-	return nil
+	return repo.uniqueRepository.writeKept(tx, kept)
 }
 
 // DeleteMultiWithTx - bulk delete of `Nullable` in transaction

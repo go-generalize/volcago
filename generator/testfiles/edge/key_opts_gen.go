@@ -800,11 +800,16 @@ func (repo *keyOptsRepository) InsertWithTx(ctx context.Context, tx *firestore.T
 
 // UpdateWithTx - update of `KeyOpts` in transaction
 func (repo *keyOptsRepository) UpdateWithTx(ctx context.Context, tx *firestore.Transaction, subject *KeyOpts) (err error) {
-	if err := repo.beforeUpdate(context.WithValue(ctx, transactionInProgressKey{}, tx), nil, subject); err != nil {
+	ctx, kept := repo.uniqueRepository.withKept(context.WithValue(ctx, transactionInProgressKey{}, tx))
+	if err := repo.beforeUpdate(ctx, nil, subject); err != nil {
 		return xerrors.Errorf("before update error: %w", err)
 	}
 
-	return repo.update(tx, subject)
+	if err := repo.update(tx, subject); err != nil {
+		return err
+	}
+
+	return repo.uniqueRepository.writeKept(tx, kept)
 }
 
 // StrictUpdateWithTx - strict update of `KeyOpts` in transaction
@@ -880,7 +885,7 @@ func (repo *keyOptsRepository) InsertMultiWithTx(ctx context.Context, tx *firest
 
 // UpdateMultiWithTx - bulk update of `KeyOpts` in transaction
 func (repo *keyOptsRepository) UpdateMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*KeyOpts) (er error) {
-	ctx = context.WithValue(ctx, transactionInProgressKey{}, tx)
+	ctx, kept := repo.uniqueRepository.withKept(context.WithValue(ctx, transactionInProgressKey{}, tx))
 
 	for i := range subjects {
 		if err := repo.beforeUpdate(ctx, nil, subjects[i]); err != nil {
@@ -894,7 +899,7 @@ func (repo *keyOptsRepository) UpdateMultiWithTx(ctx context.Context, tx *firest
 		}
 	}
 
-	return nil
+	return repo.uniqueRepository.writeKept(tx, kept)
 }
 
 // DeleteMultiWithTx - bulk delete of `KeyOpts` in transaction

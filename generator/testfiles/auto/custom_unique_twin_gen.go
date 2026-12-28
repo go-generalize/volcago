@@ -806,11 +806,16 @@ func (repo *customUniqueTwinRepository) InsertWithTx(ctx context.Context, tx *fi
 
 // UpdateWithTx - update of `CustomUniqueTwin` in transaction
 func (repo *customUniqueTwinRepository) UpdateWithTx(ctx context.Context, tx *firestore.Transaction, subject *CustomUniqueTwin) (err error) {
-	if err := repo.beforeUpdate(context.WithValue(ctx, transactionInProgressKey{}, tx), nil, subject); err != nil {
+	ctx, kept := repo.uniqueRepository.withKept(context.WithValue(ctx, transactionInProgressKey{}, tx))
+	if err := repo.beforeUpdate(ctx, nil, subject); err != nil {
 		return xerrors.Errorf("before update error: %w", err)
 	}
 
-	return repo.update(tx, subject)
+	if err := repo.update(tx, subject); err != nil {
+		return err
+	}
+
+	return repo.uniqueRepository.writeKept(tx, kept)
 }
 
 // StrictUpdateWithTx - strict update of `CustomUniqueTwin` in transaction
@@ -886,7 +891,7 @@ func (repo *customUniqueTwinRepository) InsertMultiWithTx(ctx context.Context, t
 
 // UpdateMultiWithTx - bulk update of `CustomUniqueTwin` in transaction
 func (repo *customUniqueTwinRepository) UpdateMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*CustomUniqueTwin) (er error) {
-	ctx = context.WithValue(ctx, transactionInProgressKey{}, tx)
+	ctx, kept := repo.uniqueRepository.withKept(context.WithValue(ctx, transactionInProgressKey{}, tx))
 
 	for i := range subjects {
 		if err := repo.beforeUpdate(ctx, nil, subjects[i]); err != nil {
@@ -900,7 +905,7 @@ func (repo *customUniqueTwinRepository) UpdateMultiWithTx(ctx context.Context, t
 		}
 	}
 
-	return nil
+	return repo.uniqueRepository.writeKept(tx, kept)
 }
 
 // DeleteMultiWithTx - bulk delete of `CustomUniqueTwin` in transaction

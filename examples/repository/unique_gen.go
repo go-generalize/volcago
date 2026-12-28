@@ -170,6 +170,7 @@ func (repo *uniqueRepository) CheckUnique(ctx context.Context, old, subject inte
 			reserved = r[tx]
 		}
 	}
+	kept, _ := ctx.Value(struct{ uniqueKept struct{} }{}).(map[string]*Unique)
 	cb := func(cx context.Context, tx *firestore.Transaction) (err error) {
 		sustain := make(map[Unique]struct{}, 0)
 		deleteTarget := make(map[Unique]struct{}, 0)
@@ -217,11 +218,12 @@ func (repo *uniqueRepository) CheckUnique(ctx context.Context, old, subject inte
 		}
 
 		surveyTarget := make([]*Unique, 0)
-		kept := make([]*Unique, 0)
 		for _, u := range items {
 			if _, ok := deleteTarget[*u]; ok {
 				delete(deleteTarget, *u)
-				kept = append(kept, u)
+				if kept != nil {
+					kept[repo.reservationKey(u.ID)] = u
+				}
 				continue
 			}
 
@@ -262,16 +264,7 @@ func (repo *uniqueRepository) CheckUnique(ctx context.Context, old, subject inte
 			if err := repo.deleteByID(tx, u.ID); err != nil {
 				return xerrors.Errorf("failed to delete(Tx): %w", err)
 			}
-		}
-
-		// NOTE: The reads above do not see the writes of a transaction in progress, and a call before this one in it may
-		// have deleted the record of a value that the document keeps. Writing the record again leaves it in place.
-		if ctx.Value(transactionInProgressKey{}) != nil {
-			for _, u := range kept {
-				if err := tx.Set(repo.getDocRef(u.ID), u); err != nil {
-					return xerrors.Errorf("failed to keep(Tx): %w", err)
-				}
-			}
+			delete(kept, repo.reservationKey(u.ID))
 		}
 
 		// NOTE(54m): Insert unique item
@@ -301,6 +294,27 @@ func (repo *uniqueRepository) CheckUnique(ctx context.Context, old, subject inte
 			return repo.wrapError(ctx, ErrUniqueConstraint, []*Unique{&Unique{}})
 		}
 		return xerrors.Errorf("could not run transaction: %w", err)
+	}
+
+	return nil
+}
+
+// withKept returns ctx with a map in which CheckUnique collects the records of the unique values that the updated
+// documents keep, for writeKept.
+func (repo *uniqueRepository) withKept(ctx context.Context) (context.Context, map[string]*Unique) {
+	kept := make(map[string]*Unique)
+
+	return context.WithValue(ctx, struct{ uniqueKept struct{} }{}, kept), kept
+}
+
+// writeKept writes the records of kept again. The reads of CheckUnique do not see the writes of tx, and a call before
+// in tx may have deleted the record of a value that the document has again. It is called after the documents are
+// written, so that the before middleware can still read in tx.
+func (repo *uniqueRepository) writeKept(tx *firestore.Transaction, kept map[string]*Unique) error {
+	for path, u := range kept {
+		if err := tx.Set(repo.firestoreClient.Doc(path), u); err != nil {
+			return xerrors.Errorf("error in Set method(Tx): %w", err)
+		}
 	}
 
 	return nil

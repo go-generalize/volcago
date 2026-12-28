@@ -798,11 +798,16 @@ func (repo *cursorNamedVectorRepository) InsertWithTx(ctx context.Context, tx *f
 
 // UpdateWithTx - update of `CursorNamedVector` in transaction
 func (repo *cursorNamedVectorRepository) UpdateWithTx(ctx context.Context, tx *firestore.Transaction, subject *CursorNamedVector) (err error) {
-	if err := repo.beforeUpdate(context.WithValue(ctx, transactionInProgressKey{}, tx), nil, subject); err != nil {
+	ctx, kept := repo.uniqueRepository.withKept(context.WithValue(ctx, transactionInProgressKey{}, tx))
+	if err := repo.beforeUpdate(ctx, nil, subject); err != nil {
 		return xerrors.Errorf("before update error: %w", err)
 	}
 
-	return repo.update(tx, subject)
+	if err := repo.update(tx, subject); err != nil {
+		return err
+	}
+
+	return repo.uniqueRepository.writeKept(tx, kept)
 }
 
 // StrictUpdateWithTx - strict update of `CursorNamedVector` in transaction
@@ -878,7 +883,7 @@ func (repo *cursorNamedVectorRepository) InsertMultiWithTx(ctx context.Context, 
 
 // UpdateMultiWithTx - bulk update of `CursorNamedVector` in transaction
 func (repo *cursorNamedVectorRepository) UpdateMultiWithTx(ctx context.Context, tx *firestore.Transaction, subjects []*CursorNamedVector) (er error) {
-	ctx = context.WithValue(ctx, transactionInProgressKey{}, tx)
+	ctx, kept := repo.uniqueRepository.withKept(context.WithValue(ctx, transactionInProgressKey{}, tx))
 
 	for i := range subjects {
 		if err := repo.beforeUpdate(ctx, nil, subjects[i]); err != nil {
@@ -892,7 +897,7 @@ func (repo *cursorNamedVectorRepository) UpdateMultiWithTx(ctx context.Context, 
 		}
 	}
 
-	return nil
+	return repo.uniqueRepository.writeKept(tx, kept)
 }
 
 // DeleteMultiWithTx - bulk delete of `CursorNamedVector` in transaction
